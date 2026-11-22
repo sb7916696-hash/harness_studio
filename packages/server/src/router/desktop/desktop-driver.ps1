@@ -1,0 +1,422 @@
+# THE-VEL desktop driver (Windows UI Automation). One persistent process, line-delimited JSON on stdin/stdout.
+# Request:  {"id":1,"op":"snapshot",...}   Reply: {"id":1,"ok":true,"result":{...}} or {"id":1,"ok":false,"error":"...","code":"GUARD"}
+# All non-ASCII characters are written as \uXXXX in both directions, so the console code page never matters.
+# Rules kept here, whatever the caller asks:
+#  - before every key and every paste the foreground window must be the target (hwnd, or a window of the same process);
+#  - password fields are never read, written or listed;
+#  - only InvokePattern on a Button is used to "click", and never on Regenerate/Retry/Redo-like buttons;
+#  - no mouse input at all.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Win {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
+  public static uint Key(ushort vk, bool up) {
+    INPUT[] a = new INPUT[1];
+    a[0].type = 1;
+    a[0].u.ki.wVk = vk;
+    a[0].u.ki.dwFlags = up ? 2u : 0u;
+    return SendInput(1, a, Marshal.SizeOf(typeof(INPUT)));
+  }
+}
+'@
+
+$UIA = [System.Windows.Automation.AutomationElement]
+$script:snapSeq = 0
+$script:els = @{}
+$script:snapHwnd = 0
+
+function ConvertTo-AsciiJson($o) {
+  $s = ConvertTo-Json -InputObject $o -Depth 8 -Compress
+  return [regex]::Replace($s, '[^\x00-\x7F]', { param($m) ('\u{0:x4}' -f [int][char]$m.Value) })
+}
+function Send-Line($o) {
+  [Console]::Out.WriteLine((ConvertTo-AsciiJson $o))
+  [Console]::Out.Flush()
+}
+function Fail($code, $msg) { throw ($code + ': ' + $msg) }
+
+function Short-Type($e) { return ($e.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', '') }
+
+function Rect-Of($b) {
+  if ($b.IsEmpty -or [double]::IsInfinity($b.X) -or [double]::IsInfinity($b.Y) -or [double]::IsInfinity($b.Width)) { return @(0, 0, 0, 0) }
+  return @([int]$b.Left, [int]$b.Top, [int]$b.Right, [int]$b.Bottom)
+}
+
+# ---------- foreground guard ----------
+function Test-Guard($g) {
+  if ($null -eq $g) { Fail 'GUARD' 'no guard given: nothing is sent without one' }
+  $fg = [Win]::GetForegroundWindow()
+  if ($g.hwnd -and ([int64]$fg -eq [int64]$g.hwnd)) { return $true }
+  [uint32]$fpid = 0
+  [void][Win]::GetWindowThreadProcessId($fg, [ref]$fpid)
+  return (@($g.pids) -contains [int]$fpid)
+}
+function Foreground-Info() {
+  $fg = [Win]::GetForegroundWindow()
+  [uint32]$fpid = 0
+  [void][Win]::GetWindowThreadProcessId($fg, [ref]$fpid)
+  $name = ''
+  try { $name = [System.Diagnostics.Process]::GetProcessById([int]$fpid).ProcessName } catch { }
+  return @{ hwnd = [int64]$fg; pid = [int]$fpid; exe = $name }
+}
+function Assert-Guard($g) {
+  if (-not (Test-Guard $g)) {
+    $f = Foreground-Info
+    Fail 'GUARD' ('the foreground window is not the target (it belongs to ' + $f.exe + ' pid ' + $f.pid + '); nothing was sent')
+  }
+}
+
+function Set-Foreground($hwnd) {
+  $h = [IntPtr][int64]$hwnd
+  if ([Win]::IsIconic($h)) { [void][Win]::ShowWindow($h, 9) }
+  $fg = [Win]::GetForegroundWindow()
+  [uint32]$d = 0
+  $fgThread = [Win]::GetWindowThreadProcessId($fg, [ref]$d)
+  $cur = [Win]::GetCurrentThreadId()
+  $attached = $false
+  if ($fgThread -ne 0 -and $fgThread -ne $cur) { $attached = [Win]::AttachThreadInput($cur, $fgThread, $true) }
+  [void][Win]::BringWindowToTop($h)
+  [void][Win]::SetForegroundWindow($h)
+  if ($attached) { [void][Win]::AttachThreadInput($cur, $fgThread, $false) }
+  Start-Sleep -Milliseconds 200
+  return ([int64][Win]::GetForegroundWindow() -eq [int64]$h)
+}
+
+# ---------- keys ----------
+$VK = @{ 'ENTER' = 0x0D; 'RETURN' = 0x0D; 'TAB' = 0x09; 'ESC' = 0x1B; 'ESCAPE' = 0x1B; 'SPACE' = 0x20; 'CTRL' = 0x11; 'SHIFT' = 0x10; 'ALT' = 0x12; 'DELETE' = 0x2E; 'BACKSPACE' = 0x08 }
+for ($c = [int][char]'A'; $c -le [int][char]'Z'; $c++) { $VK[[string][char]$c] = $c }
+for ($c = [int][char]'0'; $c -le [int][char]'9'; $c++) { $VK[[string][char]$c] = $c }
+for ($i = 1; $i -le 12; $i++) { $VK['F' + $i] = 0x6F + $i }
+
+function Send-Chord($keys, $g) {
+  $parts = @(($keys.ToUpper() -split '\+') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+  if ($parts.Count -eq 0) { Fail 'BAD_REQUEST' 'empty key chord' }
+  $codes = @()
+  foreach ($p in $parts) { if (-not $VK.ContainsKey($p)) { Fail 'BAD_REQUEST' ('unknown key ' + $p) }; $codes += [ushort]$VK[$p] }
+  $mods = @()
+  if ($codes.Count -gt 1) { $mods = @($codes[0..($codes.Count - 2)]) }
+  $key = $codes[$codes.Count - 1]
+  $down = New-Object System.Collections.ArrayList
+  try {
+    foreach ($m in $mods) { Assert-Guard $g; [void][Win]::Key([ushort]$m, $false); [void]$down.Add($m) }
+    Assert-Guard $g
+    [void][Win]::Key([ushort]$key, $false)
+    Start-Sleep -Milliseconds 30
+    [void][Win]::Key([ushort]$key, $true)
+  } finally {
+    $down.Reverse()
+    foreach ($m in $down) { [void][Win]::Key([ushort]$m, $true) }
+  }
+}
+
+# ---------- clipboard (saved and restored) ----------
+function Save-Clip() {
+  $saved = @{ text = $null; image = $null; files = $null; lossy = $false; had = $false }
+  for ($try = 0; $try -lt 5; $try++) {
+    try {
+      $d = [System.Windows.Forms.Clipboard]::GetDataObject()
+      if ($null -ne $d) {
+        $formats = @($d.GetFormats())
+        if ($formats.Count -gt 0) { $saved.had = $true }
+        if ($d.GetDataPresent([System.Windows.Forms.DataFormats]::UnicodeText)) { $saved.text = [string]$d.GetData([System.Windows.Forms.DataFormats]::UnicodeText) }
+        elseif ($d.GetDataPresent([System.Windows.Forms.DataFormats]::Bitmap)) { $saved.image = New-Object System.Drawing.Bitmap ([System.Drawing.Image]$d.GetData([System.Windows.Forms.DataFormats]::Bitmap)) }
+        elseif ($d.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)) { $saved.files = @($d.GetData([System.Windows.Forms.DataFormats]::FileDrop)) }
+        elseif ($formats.Count -gt 0) { $saved.lossy = $true }
+      }
+      return $saved
+    } catch { Start-Sleep -Milliseconds 80 }
+  }
+  $saved.lossy = $true
+  return $saved
+}
+function Restore-Clip($saved) {
+  for ($try = 0; $try -lt 6; $try++) {
+    try {
+      if ($null -ne $saved.text) { [System.Windows.Forms.Clipboard]::SetText($saved.text) }
+      elseif ($null -ne $saved.image) { [System.Windows.Forms.Clipboard]::SetImage($saved.image) }
+      elseif ($null -ne $saved.files) {
+        $col = New-Object System.Collections.Specialized.StringCollection
+        foreach ($f in $saved.files) { [void]$col.Add([string]$f) }
+        [System.Windows.Forms.Clipboard]::SetFileDropList($col)
+      } else { [System.Windows.Forms.Clipboard]::Clear() }
+      return (-not $saved.lossy)
+    } catch { Start-Sleep -Milliseconds 100 }
+  }
+  return $false
+}
+
+# ---------- elements ----------
+function Get-El($snap, $id) {
+  if ([int]$snap -ne $script:snapSeq) { Fail 'STALE' 'the window was read again since; take a new snapshot first' }
+  $e = $script:els[[string]$id]
+  if ($null -eq $e) { Fail 'NO_ELEMENT' ('no element ' + $id) }
+  return $e
+}
+function Assert-NotPassword($e) {
+  $pw = $false
+  try { $pw = [bool]$e.Current.IsPassword } catch { }
+  if ($pw) { Fail 'PASSWORD' 'a password field is never read or written' }
+}
+function Read-Value($e) {
+  $p = $null
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { return [string]$p.Current.Value }
+  $t = $null
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$t)) { return [string]$t.DocumentRange.GetText(20000) }
+  return $null
+}
+
+function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
+  $root = $UIA::FromHandle([IntPtr][int64]$hwnd)
+  $cr = New-Object System.Windows.Automation.CacheRequest
+  foreach ($p in @($UIA::NameProperty, $UIA::ControlTypeProperty, $UIA::AutomationIdProperty, $UIA::ClassNameProperty, $UIA::BoundingRectangleProperty, $UIA::IsKeyboardFocusableProperty, $UIA::IsEnabledProperty, $UIA::IsPasswordProperty, $UIA::IsOffscreenProperty, [System.Windows.Automation.ValuePattern]::ValueProperty, [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty, [System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty, [System.Windows.Automation.TogglePattern]::ToggleStateProperty, [System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty)) { $cr.Add($p) }
+  $cr.TreeScope = [System.Windows.Automation.TreeScope]::Element
+  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+  $script:snapSeq++
+  $script:els = @{}
+  $script:snapHwnd = [int64]$hwnd
+  $nodes = New-Object System.Collections.ArrayList
+  $chars = 0
+  $truncated = $false
+  $walked = 0
+  $r = $root.GetUpdatedCache($cr)
+  $stack = New-Object System.Collections.Stack
+  $stack.Push(@($r, 0))
+  while ($stack.Count -gt 0) {
+    if ($nodes.Count -ge $maxNodes -or $chars -ge $maxChars) { $truncated = $true; break }
+    $item = $stack.Pop()
+    $e = $item[0]; $d = [int]$item[1]
+    $walked++
+    $c = $e.Cached
+    if ($c.IsPassword) { continue }
+    $name = [string]$c.Name
+    $val = $e.GetCachedPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true)
+    $value = $null
+    if ($val -is [string]) { $value = $val }
+    $ro = $e.GetCachedPropertyValue([System.Windows.Automation.ValuePattern]::IsReadOnlyProperty, $true)
+    $sel = $e.GetCachedPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty, $true)
+    $tog = $e.GetCachedPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty, $true)
+    $exp = $e.GetCachedPropertyValue([System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty, $true)
+    $focusable = [bool]$c.IsKeyboardFocusable
+    $type = Short-Type $e
+    if ($name -ne '' -or ($null -ne $value -and $value -ne '') -or $focusable -or $type -eq 'Edit') {
+      if ($name.Length -gt 20000) { $name = $name.Substring(0, 20000); $truncated = $true }
+      if ($null -ne $value -and $value.Length -gt 20000) { $value = $value.Substring(0, 20000); $truncated = $true }
+      $id = 'n' + $nodes.Count
+      $script:els[$id] = $e
+      $chars += $name.Length
+      if ($null -ne $value) { $chars += $value.Length }
+      $n = [ordered]@{ id = $id; type = $type; name = $name; automationId = [string]$c.AutomationId; className = [string]$c.ClassName; rect = (Rect-Of $c.BoundingRectangle); focusable = $focusable; enabled = [bool]$c.IsEnabled; offscreen = [bool]$c.IsOffscreen; depth = $d }
+      if ($null -ne $value) { $n.value = $value }
+      if ($ro -is [bool]) { $n.readOnly = $ro }
+      if ($sel -is [bool]) { $n.selected = $sel }
+      if ($tog -is [System.Windows.Automation.ToggleState]) { $n.toggled = ($tog -eq [System.Windows.Automation.ToggleState]::On) }
+      if ($exp -is [System.Windows.Automation.ExpandCollapseState] -and $exp -ne [System.Windows.Automation.ExpandCollapseState]::LeafNode) { $n.expanded = ($exp -ne [System.Windows.Automation.ExpandCollapseState]::Collapsed) }
+      [void]$nodes.Add($n)
+    }
+    if ($d -lt $maxDepth) {
+      $kids = New-Object System.Collections.ArrayList
+      $k = $walker.GetFirstChild($e, $cr)
+      while ($null -ne $k) { [void]$kids.Add($k); $k = $walker.GetNextSibling($k, $cr) }
+      for ($i = $kids.Count - 1; $i -ge 0; $i--) { $stack.Push(@($kids[$i], ($d + 1))) }
+    } elseif ($null -ne $walker.GetFirstChild($e, $cr)) { $truncated = $true }
+  }
+  return @{ seq = $script:snapSeq; hwnd = [int64]$hwnd; title = [string]$r.Cached.Name; rect = (Rect-Of $r.Cached.BoundingRectangle); nodes = @($nodes); truncated = $truncated; walked = $walked }
+}
+
+function Pids-Of($req) {
+  $set = New-Object 'System.Collections.Generic.HashSet[int]'
+  foreach ($p in @($req.pids)) { if ($null -ne $p) { [void]$set.Add([int]$p) } }
+  if ($req.exe) {
+    $n = [System.IO.Path]::GetFileNameWithoutExtension([string]$req.exe)
+    foreach ($p in [System.Diagnostics.Process]::GetProcessesByName($n)) { [void]$set.Add($p.Id) }
+  }
+  return ,$set
+}
+
+$versions = @{}
+function Version-Of($procId) {
+  if ($versions.ContainsKey($procId)) { return $versions[$procId] }
+  $v = @{ exePath = ''; version = '' }
+  try {
+    $m = [System.Diagnostics.Process]::GetProcessById($procId).MainModule
+    $v.exePath = [string]$m.FileName
+    $v.version = [string]$m.FileVersionInfo.ProductVersion
+  } catch { }
+  $versions[$procId] = $v
+  return $v
+}
+
+function Handle($req) {
+  switch ($req.op) {
+    'ping' { return @{ pong = $true; pid = $PID; ps = $PSVersionTable.PSVersion.ToString() } }
+    'listWindows' {
+      $set = Pids-Of $req
+      $out = New-Object System.Collections.ArrayList
+      if ($set.Count -eq 0) { return @{ windows = @() } }
+      $kids = $UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+      foreach ($k in $kids) {
+        $cur = $k.Current
+        if (-not $set.Contains([int]$cur.ProcessId)) { continue }
+        $h = [int64]$cur.NativeWindowHandle
+        if ($h -eq 0) { continue }
+        $ver = Version-Of ([int]$cur.ProcessId)
+        [void]$out.Add([ordered]@{ hwnd = $h; pid = [int]$cur.ProcessId; title = [string]$cur.Name; className = [string]$cur.ClassName; rect = (Rect-Of $cur.BoundingRectangle); visible = (-not $cur.IsOffscreen); exePath = $ver.exePath; version = $ver.version })
+      }
+      return @{ windows = @($out) }
+    }
+    'ancestors' {
+      $all = @{}
+      foreach ($p in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name)) { $all[[int]$p.ProcessId] = $p }
+      $chain = New-Object System.Collections.ArrayList
+      $id = [int]$req.pid
+      $seen = @{}
+      while ($id -gt 0 -and $all.ContainsKey($id) -and -not $seen.ContainsKey($id)) {
+        $seen[$id] = $true
+        [void]$chain.Add(@{ pid = $id; exe = [string]$all[$id].Name })
+        $id = [int]$all[$id].ParentProcessId
+      }
+      return @{ chain = @($chain) }
+    }
+    'foregroundInfo' { return (Foreground-Info) }
+    'foreground' {
+      $ok = Set-Foreground $req.hwnd
+      return @{ ok = $ok; foreground = (Foreground-Info) }
+    }
+    'snapshot' {
+      $mn = 1500; if ($req.maxNodes) { $mn = [int]$req.maxNodes }
+      $md = 50; if ($req.maxDepth) { $md = [int]$req.maxDepth }
+      $mc = 80000; if ($req.maxChars) { $mc = [int]$req.maxChars }
+      return (Take-Snapshot $req.hwnd $mn $md $mc)
+    }
+    'value' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      return @{ value = (Read-Value $e) }
+    }
+    'insert' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      $text = [string]$req.text
+      $cur = Read-Value $e
+      # A placeholder ("Message ChatGPT") that an editor reports as its value is not the user's text.
+      $curNorm = (([string]$cur -replace '\s+', ' ')).Trim()
+      $nameNorm = (([string]$e.Current.Name -replace '\s+', ' ')).Trim()
+      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
+      $norm = { param($s) (([string]$s -replace "`r`n", "`n") -replace "`r", "`n").Trim() }
+      if ($req.mode -ne 'paste') {
+        $vp = $null
+        if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) {
+          $vp.SetValue($text)
+          Start-Sleep -Milliseconds 250
+          $back = Read-Value $e
+          if ($null -ne $back -and (& $norm $back) -eq (& $norm $text)) { return @{ method = 'value'; clipboardRestored = $true } }
+          try { $vp.SetValue('') } catch { }
+          if ($req.mode -eq 'value') { Fail 'INSERT' 'the app did not take the text through its value pattern' }
+        } elseif ($req.mode -eq 'value') { Fail 'INSERT' 'the message box has no writable value pattern' }
+      }
+      $saved = Save-Clip
+      $restored = $false
+      try {
+        for ($try = 0; $try -lt 5; $try++) { try { [System.Windows.Forms.Clipboard]::SetText($text); break } catch { Start-Sleep -Milliseconds 100 } }
+        Assert-Guard $req.guard
+        $e.SetFocus()
+        Start-Sleep -Milliseconds 150
+        Assert-Guard $req.guard
+        Send-Chord 'CTRL+V' $req.guard
+        Start-Sleep -Milliseconds 400
+      } finally {
+        $restored = Restore-Clip $saved
+      }
+      $back = Read-Value $e
+      if ($null -ne $back -and ((& $norm $back).Length -lt [Math]::Min(20, (& $norm $text).Length))) { Fail 'INSERT' 'the paste did not reach the message box' }
+      return @{ method = 'paste'; clipboardRestored = $restored }
+    }
+    'clear' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      $vp = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) { $vp.SetValue(''); return @{ cleared = $true } }
+      return @{ cleared = $false }
+    }
+    'press' {
+      if ($req.node) {
+        $e = Get-El $req.snap $req.node
+        Assert-NotPassword $e
+        Assert-Guard $req.guard
+        $e.SetFocus()
+        Start-Sleep -Milliseconds 120
+      }
+      Send-Chord ([string]$req.keys) $req.guard
+      return @{ sent = $true }
+    }
+    'invoke' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      $type = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+      if (@('Button', 'MenuItem', 'Hyperlink', 'TabItem', 'ListItem', 'SplitButton', 'RadioButton', 'CheckBox') -notcontains $type) { Fail 'REFUSED' ('a ' + $type + ' is never clicked') }
+      $name = [string]$e.Current.Name
+      if ($name -match '(?i)regenerat|retry|try again|redo|delete|remove|clear chat|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe|get (plus|pro)') { Fail 'REFUSED' ('"' + $name + '" is never clicked') }
+      if (-not $e.Current.IsEnabled) { Fail 'REFUSED' 'the control is disabled' }
+      Assert-Guard $req.guard
+      $ip = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return @{ invoked = $name } }
+      $sp = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp)) { $sp.Select(); return @{ invoked = $name } }
+      $tp = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) { $tp.Toggle(); return @{ invoked = $name } }
+      Fail 'REFUSED' 'the control cannot be invoked'
+    }
+    'expand' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      $name = [string]$e.Current.Name
+      if ($name -match '(?i)regenerat|retry|delete|remove|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe') { Fail 'REFUSED' ('"' + $name + '" is never opened') }
+      Assert-Guard $req.guard
+      $xp = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$xp)) { $xp.Expand(); return @{ opened = $name; how = 'expand' } }
+      $ip = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return @{ opened = $name; how = 'invoke' } }
+      Fail 'REFUSED' 'the control cannot be opened'
+    }
+    'quit' { return @{ bye = $true; quit = $true } }
+    default { Fail 'BAD_REQUEST' ('unknown op ' + $req.op) }
+  }
+}
+
+Send-Line @{ ready = $true; pid = $PID }
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  if ($line.Trim() -eq '') { continue }
+  $id = $null
+  try {
+    $req = $line | ConvertFrom-Json
+    $id = $req.id
+    $res = Handle $req
+    $quit = $false
+    if ($res -is [hashtable] -and $res.ContainsKey('quit')) { $quit = $true }
+    Send-Line @{ id = $id; ok = $true; result = $res }
+    if ($quit) { break }
+  } catch {
+    $msg = [string]$_.Exception.Message
+    $code = 'ERROR'
+    if ($msg -match '^([A-Z_]+): (.*)$') { $code = $Matches[1]; $msg = $Matches[2] }
+    Send-Line @{ id = $id; ok = $false; code = $code; error = $msg }
+  }
+}

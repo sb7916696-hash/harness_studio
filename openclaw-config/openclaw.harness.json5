@@ -1,0 +1,32 @@
+// OpenClaw Gateway config for UNIVERSAL-HARNESS. Use with an ISOLATED state dir so existing OpenClaw setups are untouched:
+//   OPENCLAW_STATE_DIR=C:\REA-ClaudeCode\harness-studio\openclaw-config\state
+//   OPENCLAW_CONFIG_PATH=C:\REA-ClaudeCode\harness-studio\openclaw-config\openclaw.harness.json5
+//   OPENCLAW_GATEWAY_TOKEN=<random secret, set in the environment only, never in this file>
+// The model behind the worker is a placeholder: swap it by changing `backend` / `model` below.
+{
+  gateway: {
+    port: 18789,
+    bind: "loopback",
+    auth: { mode: "token" }, // token comes from OPENCLAW_GATEWAY_TOKEN
+    http: { endpoints: { chatCompletions: { enabled: true } } },
+  },
+  plugins: {
+    entries: {
+      "vci-router": {
+        enabled: true,
+        config: {
+          python: "python",
+          cwd: "C:/REA-ClaudeCode/harness-studio",
+          backend: "hf-llm",
+          model: "Qwen/Qwen2.5-0.5B-Instruct",
+          threads: 4,
+          startupTimeoutMs: 120000,
+          requestTimeoutMs: 20000,
+        },
+      },
+    },
+  },
+  agents: {
+    defaults: { decisionModel: "vci-router/routing-facts" },
+  },
+}

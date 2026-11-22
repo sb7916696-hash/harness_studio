@@ -1,0 +1,91 @@
+/**
+ * Desktop apps as models: the DESKTOP transport (docs/engineering/DESKTOP_AGENTS.md).
+ */
+import path from "node:path";
+import { APP_REGISTRY, type DiscoveredApp } from "../../desktop-scan.js";
+import { DesktopManager, type DesktopAppInfo, type DesktopManagerOptions } from "./desktop-agent.js";
+import type { AppControl } from "../control.js";
+import type { DesktopDriver } from "./driver.js";
+import { ProfileStore } from "./profiles.js";
+import { UiaDriver } from "./uia-driver.js";
+
+export { DesktopManager, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
+import type { CalibrationResult } from "./calibrate.js";
+export { calibrate, converse, DesktopRunError, PROBE_PROMPT, type CalibrationResult, type Stage } from "./calibrate.js";
+export { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNode, type WindowSnapshot } from "./driver.js";
+export { ProfileStore, type DesktopProfile } from "./profiles.js";
+export { UiaDriver } from "./uia-driver.js";
+
+/** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
+export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
+  return () => {
+    const found = scan();
+    return APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a) => {
+      const hit = found.find((f) => f.id === a.id);
+      const exe = a.desktop!.exe ?? (hit?.path != null && /\.exe$/i.test(hit.path) ? path.basename(hit.path) : null);
+      const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
+      return { id: a.id, name: a.name, exe, installed, running: hit?.running === true, desktop: a.desktop! };
+    });
+  };
+}
+
+let current: DesktopManager | null = null;
+let scanSource: () => DiscoveredApp[] = () => [];
+
+/** Where the manager reads what the system scan found (routes/router.ts sets it). */
+export function setDesktopScanSource(fn: () => DiscoveredApp[]): void {
+  scanSource = fn;
+}
+
+/** The manager the server built (context.ts). The router's controls (router/controls.ts) reach desktop apps through it. */
+export function setDesktopManager(manager: DesktopManager | null): void {
+  current = manager;
+}
+
+export function desktopManager(): DesktopManager | null {
+  return current;
+}
+
+export interface DesktopWiring {
+  dataDir: string | null;
+  grants: DesktopManagerOptions["grants"];
+  scan?: () => DiscoveredApp[];
+  driver?: DesktopDriver;
+  timing?: DesktopManagerOptions["timing"];
+}
+
+/** Builds the manager. Creating it starts nothing: the PowerShell driver starts on its first call. */
+export function createDesktopManager(w: DesktopWiring): DesktopManager {
+  return new DesktopManager({
+    driver: w.driver ?? new UiaDriver(),
+    profiles: new ProfileStore(w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json")),
+    grants: w.grants,
+    apps: desktopAppsFrom(w.scan ?? (() => scanSource())),
+    ...(w.timing !== undefined ? { timing: w.timing } : {}),
+  });
+}
+
+/** The control surface of one desktop app, or null when no desktop manager exists or the app is not a desktop app. */
+export function desktopControlFor(appId: string): AppControl | null {
+  const m = current;
+  if (m === null || m.app(appId) === undefined) return null;
+  return makeControl(m, appId);
+}
+
+// Filled in by desktop-control.ts (imported lazily to keep this module free of cycles).
+import { makeControl } from "./desktop-control.js";
+
+/** What the autopilot (and the routes) call. Nothing here runs by itself: connect() is an explicit calibration + probe and refuses an app that is not allowed. */
+export const desktopService = {
+  list(): Array<{ id: string; name: string; installed: boolean | null; running: boolean; allowed: boolean; calibrated: boolean; status: string }> {
+    const m = current;
+    if (m === null) return [];
+    return m.view().map((a) => ({ id: a.id, name: a.name, installed: a.installed, running: a.running, allowed: a.allowed, calibrated: a.profile !== null, status: a.state }));
+  },
+  async connect(appId: string, opts: { signal?: AbortSignal } = {}): Promise<CalibrationResult> {
+    const m = current;
+    if (m === null) throw new Error("desktop apps are not available");
+    if (!m.allowed(appId)) return { ok: false, status: "failed", reason: "not allowed: the app is off, or the desktop consent is off and the app was not turned on by itself", stages: [], at: Date.now() };
+    return m.connect(appId, opts);
+  },
+};

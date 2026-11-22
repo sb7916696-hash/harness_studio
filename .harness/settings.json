@@ -1,0 +1,204 @@
+{
+  "$comment": "Harness Studio project settings. Providers sourced from https://opencode.ai/docs/providers/ and C:\\Users\\sb791\\.config\\opencode\\opencode.json. Native adapters (anthropic/openai/gemini/openrouter/zai/ollama) are registered in code; the entries below are OpenAI-compatible gateways loaded via the openai-compat adapter and are live-imported from GET {baseUrl}/models as soon as a key is stored in the vault. Keys are vault references (`provider:<id>`), never plaintext. Free models surface as \"Name (free)\".",
+  "customProviders": {
+    "google": {
+      "displayName": "Google Gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "apiKeyEnv": "provider:google",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "supportsTools": true,
+          "supportsVision": true,
+          "supportsThinking": true
+        }
+      ]
+    },
+    "deepseek": {
+      "displayName": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "provider:deepseek",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 8192,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": true
+        }
+      ]
+    },
+    "groq": {
+      "displayName": "Groq",
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "apiKeyEnv": "provider:groq",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    },
+    "xai": {
+      "displayName": "xAI",
+      "baseUrl": "https://api.x.ai/v1",
+      "apiKeyEnv": "provider:xai",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 256000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": true,
+          "supportsThinking": true
+        }
+      ]
+    },
+    "moonshot": {
+      "displayName": "Moonshot AI (Kimi)",
+      "baseUrl": "https://api.moonshot.ai/v1",
+      "apiKeyEnv": "provider:moonshot",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 256000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    },
+    "minimax": {
+      "displayName": "MiniMax",
+      "baseUrl": "https://api.minimax.io/v1",
+      "apiKeyEnv": "provider:minimax",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 200000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": true
+        }
+      ]
+    },
+    "cerebras": {
+      "displayName": "Cerebras",
+      "baseUrl": "https://api.cerebras.ai/v1",
+      "apiKeyEnv": "provider:cerebras",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    },
+    "nvidia": {
+      "displayName": "NVIDIA NIM",
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "apiKeyEnv": "provider:nvidia",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": true
+        }
+      ]
+    },
+    "lmstudio": {
+      "displayName": "LM Studio (local)",
+      "baseUrl": "http://127.0.0.1:1234/v1",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 8192,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    },
+    "llama.cpp": {
+      "displayName": "llama-server (local)",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 128000,
+          "maxOutputTokens": 65536,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    },
+    "opencode-zen": {
+      "displayName": "OpenCode Zen",
+      "baseUrl": "https://opencode.ai/zen/v1",
+      "apiKeyEnv": "provider:opencode-zen",
+      "models": [
+        {
+          "id": "*",
+          "contextWindow": 256000,
+          "maxOutputTokens": 32768,
+          "supportsTools": true,
+          "supportsVision": false,
+          "supportsThinking": false
+        }
+      ]
+    }
+  },
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    },
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"]
+    },
+    "github": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${secret:github-token}" }
+    },
+    "sequential-thinking": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"]
+    },
+    "memory": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"]
+    },
+    "postman": {
+      "type": "streamable-http",
+      "url": "https://mcp.postman.com/minimal"
+    },
+    "supabase": {
+      "type": "streamable-http",
+      "url": "https://mcp.supabase.com/mcp"
+    }
+  }
+}

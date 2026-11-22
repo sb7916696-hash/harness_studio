@@ -1,0 +1,179 @@
+/**
+ * Routing → Autopilot: what THE-VEL does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
+ * connect CLI apps, and desktop apps only with your one-time consent). Nothing here needs a click except the consent switch.
+ */
+import { useCallback, useEffect, useState } from "react";
+import type { AutopilotReportView, AutopilotStepView, AutopilotView } from "../../lib/routing-types";
+import { api } from "../../lib/api";
+import { errorText, useApp } from "../../store/app";
+import { Badge } from "../primitives";
+import { BUTTON } from "./shared";
+
+const STEP_LABEL: Record<AutopilotStepView["step"], string> = {
+  scan: "Find apps", inventory: "Read models and effort", benchmarks: "Public benchmarks", levels: "Set levels", "cli-wiring": "Connect command-line apps",
+  "desktop-wiring": "Connect desktop apps", brain: "OpenClaw brain", report: "Save report",
+};
+const STATUS_TONE = { ok: "ok", skipped: "neutral", failed: "danger" } as const;
+const BASIS_LABEL = { measured: "measured", estimated: "estimated", unmeasured: "unmeasured", manual: "set by you" } as const;
+
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const duration = (ms: number) => (ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : ms + " ms");
+
+/** Polls the autopilot while it is on screen (fast while a run goes). */
+function useAutopilot(): [AutopilotView | null, (v: AutopilotView) => void, string | null] {
+  const [view, setView] = useState<AutopilotView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const running = view?.running === true;
+  const load = useCallback(() => {
+    void api.autopilot().then((v) => { setView(v); setError(null); }).catch((e: unknown) => setError(errorText(e)));
+  }, []);
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(load, running ? 1500 : 10_000);
+    return () => window.clearInterval(timer);
+  }, [load, running]);
+  return [view, setView, error];
+}
+
+/** One line at the top of the Live tab. */
+export function AutopilotLine() {
+  const [view] = useAutopilot();
+  if (view === null) return null;
+  const failed = view.report?.steps.filter((s) => s.status === "failed").length ?? 0;
+  const text = view.running
+    ? "Autopilot is checking this computer now."
+    : view.report === null
+      ? view.scheduled ? "Autopilot has not run yet; its first check is coming." : "Autopilot has not run yet."
+      : "Autopilot checked this computer at " + clock(view.report.finishedAt) + (failed > 0 ? ": " + failed + " step" + (failed === 1 ? "" : "s") + " failed" : ": all good") + (view.waiting.length > 0 ? ", " + view.waiting.length + " waiting for you" : "") + ".";
+  return (
+    <p className="text-[11px] leading-4 text-muted" data-testid="autopilot-line" role="status">
+      {text} <span className="text-faint">Details under Autopilot.</span>
+    </p>
+  );
+}
+
+function StepRow({ s }: { s: AutopilotStepView }) {
+  return (
+    <li className="flex flex-col gap-0.5 border-t border-line/60 py-0.5 text-[10px]" data-testid="autopilot-step" data-step={s.step} data-status={s.status}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={STATUS_TONE[s.status]}>{s.status}</Badge>
+        <span className="text-fg">{STEP_LABEL[s.step]}</span>
+        <span className="text-faint">{duration(s.durationMs)}</span>
+      </div>
+      <div className="break-words text-muted">{s.summary}</div>
+    </li>
+  );
+}
+
+function NewSince({ report }: { report: AutopilotReportView | null }) {
+  const n = report?.new;
+  const empty = n === undefined || (n.apps.length === 0 && n.models.length === 0);
+  return (
+    <section className="flex flex-col gap-1" data-testid="autopilot-new">
+      <h3 className="text-[12px] text-fg">New since last run</h3>
+      {report === null && <div className="text-[11px] text-faint">Nothing yet: the first run has not finished.</div>}
+      {report !== null && empty && <div className="text-[11px] text-faint">Nothing new: the same apps and models as the run before.</div>}
+      {n !== undefined && n.firstRun && !empty && <div className="text-[10px] text-faint">First run: everything found counts as new.</div>}
+      {n !== undefined && n.apps.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted" data-testid="autopilot-new-apps">
+          Apps:
+          {n.apps.map((a) => <Badge key={a.id}>{a.name}</Badge>)}
+        </div>
+      )}
+      {n !== undefined && n.models.length > 0 && (
+        <ul className="flex flex-col" data-testid="autopilot-new-models">
+          {n.models.slice(0, 40).map((m) => (
+            <li key={m.key} className="flex flex-wrap items-center gap-1.5 border-t border-line/60 py-0.5 text-[10px]" data-testid="autopilot-new-model">
+              <span className="min-w-0 break-all font-mono text-fg">{m.key}</span>
+              <Badge tone={m.basis === "measured" ? "ok" : "neutral"}>{m.level.toUpperCase()}</Badge>
+              <span className="text-faint">{BASIS_LABEL[m.basis]}</span>
+            </li>
+          ))}
+          {n.models.length > 40 && <li className="text-[10px] text-faint">and {n.models.length - 40} more</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function AutopilotTab() {
+  const toastNow = useApp((s) => s.toastNow);
+  const [view, setView, error] = useAutopilot();
+  const [busy, setBusy] = useState<"run" | "consent" | null>(null);
+
+  if (view === null) return <div className="text-[11px] text-faint">{error !== null ? "Autopilot is not reachable: " + error : "Loading…"}</div>;
+  const report = view.report;
+  const runNow = () => {
+    setBusy("run");
+    void api.runAutopilot().then(setView).catch((e: unknown) => toastNow(errorText(e), "error")).finally(() => setBusy(null));
+  };
+  const setConsent = (on: boolean) => {
+    setBusy("consent");
+    void api.setAutopilotConsent(on).then(setView).catch((e: unknown) => toastNow(errorText(e), "error")).finally(() => setBusy(null));
+  };
+  const lv = report?.levels;
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="autopilot-tab">
+      <p className="text-[11px] leading-4 text-muted">
+        THE-VEL looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
+        each model's level and connects what it can. It never sends your prompts anywhere and never spends paid quota.
+      </p>
+
+      <section className="flex flex-col gap-1" data-testid="autopilot-consent">
+        <label className="flex items-start gap-1.5 text-[11px] text-fg">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={view.desktopConsent}
+            disabled={busy === "consent"}
+            onChange={(e) => setConsent(e.target.checked)}
+            data-testid="autopilot-consent-toggle"
+          />
+          <span>
+            Let THE-VEL use my desktop apps
+            <span className="block text-[10px] leading-4 text-muted">THE-VEL may bring my consented desktop apps to the front and type a short test message into them.</span>
+          </span>
+        </label>
+      </section>
+
+      <section className="flex flex-col gap-1.5" data-testid="autopilot-status">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className={BUTTON} disabled={view.running || busy === "run"} onClick={runNow} data-testid="autopilot-run">
+            {view.running ? "Running…" : "Run now"}
+          </button>
+          <span className="text-[10px] text-muted" data-testid="autopilot-times">
+            {view.running ? "Running now." : report === null ? "No run yet." : "Last run " + clock(report.finishedAt) + " (" + duration(report.durationMs) + ", " + report.trigger + ")."}{" "}
+            {view.nextRunAt !== null && !view.running ? "Next run about " + clock(view.nextRunAt) + "." : view.scheduled || view.running ? "" : "No automatic runs on this server."}
+          </span>
+        </div>
+        {lv !== undefined && lv.total > 0 && (
+          <div className="text-[10px] text-muted" data-testid="autopilot-levels">
+            {lv.total} model{lv.total === 1 ? "" : "s"}: {lv.measured} measured by benchmarks, {lv.estimated} estimated from the name, {lv.unmeasured} unmeasured{lv.manual > 0 ? ", " + lv.manual + " set by you" : ""}.
+          </div>
+        )}
+        {report === null ? (
+          <div className="text-[11px] text-faint" data-testid="autopilot-empty">No run has finished yet. The first one starts shortly after THE-VEL starts, or press Run now.</div>
+        ) : (
+          <ol className="flex flex-col" data-testid="autopilot-steps">
+            {report.steps.map((s) => <StepRow key={s.step} s={s} />)}
+          </ol>
+        )}
+      </section>
+
+      <NewSince report={report} />
+
+      <section className="flex flex-col gap-1" data-testid="autopilot-waiting">
+        <h3 className="text-[12px] text-fg">Waiting for you</h3>
+        {report === null && <div className="text-[11px] text-faint">Nothing is known yet.</div>}
+        {report !== null && view.waiting.length === 0 && <div className="text-[11px] text-faint">Nothing is waiting for you.</div>}
+        {view.waiting.map((w, i) => (
+          <div key={w.kind + (w.appId ?? "") + i} className="flex items-start gap-1.5 text-[11px] text-muted" data-testid="autopilot-waiting-item" data-kind={w.kind}>
+            <Badge tone="warn">{w.kind === "sign-in" ? "sign in" : w.kind === "desktop-consent" ? "consent" : "source"}</Badge>
+            <span className="min-w-0 break-words">{w.text}</span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}

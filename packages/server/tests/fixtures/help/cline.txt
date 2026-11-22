@@ -1,0 +1,14 @@
+# Trimmed from `cline --help` (option blocks about names, sessions, models, effort and config only)
+  -p, --plan                    Run in plan mode
+  --thinking <level>            Set reasoning effort:
+                                none|low|medium|high|xhigh. Bare --thinking uses
+                                medium; omitted uses the level last chosen with
+                                /model, or the provider default.
+  -i, --tui                     Open the terminal user interface (TUI) for
+                                interactive sessions
+  --id <session-id>             Resume an existing session by ID
+  -P, --provider <id>           Provider id (default: cline)
+  -m, --model <model-id>        Model to use for the session with the selected
+                                provider
+  -z, --zen                     Start a session that runs in the background hub
+  --config <path>               Configuration directory (default: ~/.cline)

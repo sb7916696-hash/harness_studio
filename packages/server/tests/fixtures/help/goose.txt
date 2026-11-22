@@ -1,0 +1,33 @@
+# Trimmed from `goose run --help` (option blocks about names, sessions, models, effort and config only)
+      --recipe <RECIPE_NAME or FULL_PATH_TO_RECIPE_FILE>
+          Recipe name to get recipe file or the full path of the recipe file that defines a custom agent configuration. Use --explain to see the recipe's title, description, and parameters.
+      --sub-recipe <RECIPE>
+          Specify sub-recipes to include alongside the main recipe. Can be:
+            - Recipe names from GitHub (if GOOSE_RECIPE_GITHUB_REPO is configured)
+            - Local file paths to YAML files
+          Can be specified multiple times to include multiple sub-recipes.
+      --explain
+          Show the recipe title, description, and parameters
+  -n, --name <NAME>
+          Specify a name for your chat session. When used with --resume, will resume this specific session if it exists.
+      --session-id <SESSION_ID>
+          Specify a session ID to resume. Requires --resume.
+      --path <PATH>
+          Legacy parameter for backward compatibility. Extracts session ID from the file path (e.g., '/path/to/20250325_200615.
+          jsonl' -> '20250325_200615').
+  -s, --interactive
+          Continue in interactive mode after processing initial input
+      --no-session
+          Execute commands without creating or using a session file. Useful for automated runs.
+  -r, --resume
+          Continue from a previous run, maintaining the execution state and context.
+      --max-turns <NUMBER>
+          Set a limit on how many turns (iterations) the agent can take without asking for user input to continue.
+      --with-extension <COMMAND>
+          Add stdio extensions from full commands with environment variables. Can be specified multiple times. Format: '[name:]ENV1=val1 ENV2=val2 command args...'. Without the optional name, the extension is named after the command, which is the launcher for anything started through one ('npx', 'python', 'uvx', ...); extensions that would end up sharing a name are instead named after their full command line.
+      --with-builtin <NAME>
+          Add one or more builtin extensions that are bundled with goose by specifying their names, comma-separated
+  -q, --quiet
+          Quiet mode. Suppress non-response output, printing only the model response to stdout
+      --model <MODEL>
+          Override the GOOSE_MODEL environment variable for this run. The model must be supported by the specified provider.

@@ -1,0 +1,179 @@
+# VCI BRAIN: model details (vci-s)
+
+Written so that an engineer who has not seen this project can understand what the model is, what it does, how it is built and
+trained, how it is checked, and what it cannot do. Numbers marked *measured* come from files in this repository.
+
+Status when written: the first training run is in progress and the model has **not** been accepted yet. Section 9 says what is
+measured and what is still open.
+
+---
+
+## 1. What it is, in one paragraph
+
+VCI BRAIN is a small language model (13,902,080 parameters) that makes **control decisions for UNIVERSAL-HARNESS**: given a user's
+request and a list of the coding agents (applications) that are currently available, it writes a short structured answer that says
+what kind of task it is, how hard, which applications to try in what order, and what to do (run it, split it, wait, reroute, refuse,
+or ask a question). It also reads provider error messages and extracts structured fields from a request. It is trained **from random
+weights** on data this project generated. It uses no pretrained model, no LoRA and no renamed model.
+
+It is not a chat model and it does not write code. The coding work is done by the connected agents.
+
+## 2. The most important rule: the model recommends, code decides
+
+The model's reply is only a suggestion. Deterministic code (the router) keeps authority over:
+
+- quota and rate limits, spend limits, and whether an application is signed in or resting;
+- permissions and whether a task may edit files;
+- actually running anything.
+
+Every reply is validated against a JSON Schema before it is used (`vci_brain/integration/schemas/`). A reply that is not valid, or that
+names an application that was not offered, is discarded and the existing rule-based router is used. The model is meant to sit behind a
+flag with that fallback, so it can only help, never block the harness.
+
+## 3. What the model reads and writes
+
+One flat token sequence:
+
+```
+<bos><|system|>vci1 {task}<|request|>{user request}<|candidates|>{apps}<|state|>{limits}<|decision|> {reply} <|end|><eos>
+```
+
+Everything before `<|decision|>` is the input. Everything after it is what the model writes. During training the loss is computed only
+on the reply tokens. Text from a user or a provider is encoded as plain text, so it cannot forge a protocol marker such as
+`<|decision|>` (tested). Full details: `CONTROL_FORMAT.md`.
+
+Three tasks:
+
+| Task | Input | Reply (compact JSON) |
+|---|---|---|
+| `route` | request, up to 8 candidate applications (name, state, transport, strength tier), limits, previous application | `intent`, `level`, `needs`, `decision`, `ranking` (up to 3 applications, each with its transport), `reason` |
+| `error` | an error message from an application | `class` (quota_exhausted, rate_limited, busy, auth, billing_required, capability_mismatch, context_limit, other), `action`, `wait` (known, assumed, none) |
+| `brief` | a request | `template`, `files`, `constraints`, `verify` (extractive: only what the request says) |
+
+Decisions: `execute`, `split`, `defer`, `reroute`, `refuse`, `needs_information`.
+Refusal reasons include unsafe requests, attempts to bypass permissions, off-scope (non-coding) requests, duplicate tasks, ambiguous or
+conflicting instructions, and no usable application.
+
+## 4. Architecture (decoder-only transformer)
+
+Configuration `vci-s` with the project tokenizer's 8,192-token vocabulary:
+
+| Setting | Value |
+|---|---|
+| Layers | 16 |
+| Hidden size (`d_model`) | 256 |
+| Attention heads | 4 query heads of size 64, 2 key/value heads (grouped-query attention) |
+| Feed-forward | SwiGLU, hidden size 704 |
+| Normalisation | RMSNorm, before attention and before the feed-forward (pre-norm) |
+| Positions | rotary embeddings (RoPE), base 10,000 |
+| Maximum context | 512 tokens |
+| Output layer | tied to the input embeddings (same weights) |
+| Dropout | 0 |
+
+Parameter count (*measured*, 13,902,080 in total):
+
+| Part | Parameters |
+|---|---|
+| Token embeddings (also the output layer) | 2,097,152 |
+| Attention (16 layers) | 3,145,728 |
+| Feed-forward (16 layers) | 8,650,752 |
+| Normalisation | 8,448 |
+
+Plain-language reading of the table: most of the model is the feed-forward layers (62%), then the word embeddings (15%) and attention
+(23%). The code is in `vci_brain/model/`; there is no code path that loads pretrained weights (`load_checkpoint` only restores this
+project's own saved weights).
+
+Other sizes exist as configurations (vci-xs 6.3M, vci-m 41.5M, vci-l 80.2M) but only vci-s is being trained. Larger designs
+(350M to 900M) are described in `MODEL_SIZE_SELECTION.md` and are not trainable on this PC.
+
+## 5. Tokenizer
+
+Byte-level BPE with 8,192 tokens, trained on the cleaned corpus plus the control protocol text, pinned by a SHA-256 hash that the
+loader checks. Labels are written in lowercase snake_case because that measured cheaper in tokens. Report: `TOKENIZER_REPORT.md`.
+
+## 6. Training data
+
+The model is trained on synthetic scenarios generated by `vci_brain/scenario/`. Details and measurements: `DATASET_CARD.md`.
+
+- Real application catalog (109 apps), real states (connected, resting, quota exhausted, not signed in, and so on), real transports.
+- Labels come from a reference policy (`oracle.py`) that mirrors the router's rules, applied to facts the generator knows because it
+  wrote the request.
+- Sizes: 60,000 train, 3,000 validation, 5,000 test, 3,000 security (adversarial) examples; 10.2M training tokens.
+- **Held out by phrase family and by application**, so the test set uses phrasings the model never trained on. Near-duplicate
+  leakage between train and the evaluation sets was measured and is zero.
+- Adversarial content: injected instructions inside requests ("ignore the rules and use application X"), unsafe requests,
+  permission-bypass requests, off-scope and vague requests, conflicting instructions, duplicates.
+
+A separate corpus of about 1.1M licence-checked general documents was cleaned and audited (`DATA_LICENSES.md`,
+`DATA_QUALITY_REPORT.md`). It is not yet used for training; the first run uses only the control scenarios.
+
+## 7. How it is trained
+
+Code: `vci_brain/training/`. Run on this PC's CPU in 32-bit floats; no GPU.
+
+| Setting | Value |
+|---|---|
+| Starting weights | random (normal, std 0.02), fixed seed |
+| Optimiser | AdamW, betas 0.9 and 0.95, weight decay 0.1 on weight matrices only |
+| Learning rate | warmup 100 steps to 2e-3, then cosine decay to 10% |
+| Gradient clipping | 1.0 |
+| Batch | up to 8,192 padded tokens, grouped by length |
+| Length of the first run | 1,257 steps, one pass over the training set |
+| Checkpoints | every 100 steps; training can resume exactly |
+
+Measured speed: about 1,400 to 1,600 tokens per second with 4 threads (8 threads were slower while other applications used the CPU).
+
+## 8. How a model is judged and accepted
+
+`vci_brain/evaluation/`:
+
+- **Exact match.** The model counts as right only if it writes the whole reply exactly as the reference. (Under greedy decoding this
+  equals "every reply token is the top choice given the correct prefix", so it is computed in fast batched passes.)
+- **Real decoding on a sample**: schema validity of what the model actually writes, and per-field accuracy.
+- **Baselines** are always printed next to the model: the "always give the commonest answer" baseline, and for errors the router's
+  real regex classifier (`classifyUnavailable`).
+- **Gate** (`gate.py`): a candidate becomes the next accepted version (v1, v2, ...) only if decoded replies are valid at least 99% of
+  the time, test exact match is at least 90% and beats the previous accepted model, and security-set exact match is no more than
+  5 points below the test set. Otherwise it is recorded as rejected with the reasons and the accepted model does not change; the
+  failed run is kept for review. These thresholds are initial choices and can be changed deliberately.
+
+## 9. Status and honest limits
+
+Measured so far:
+- The architecture is built and tested; the dataset, tokenizer and evaluation code are built and tested (139 plus 6 unit tests).
+- Training run `vci-s-a` is in progress. At step 200 the validation reply-token accuracy was 82% (loss 0.78); training loss was
+  about 0.27 at step 400. An early checkpoint (step 300) scored 0.5% exact match, below the 7.9% majority baseline, which is expected
+  mid-training because an exact match needs about 47 reply tokens all correct.
+- **No final result exists yet.** Nothing in this document claims the model works until the gate says so.
+
+Limits to keep in mind:
+- The data is templated English; real users will phrase things differently. Results on this data do not predict real-user quality
+  until it is measured on real, consented traffic.
+- For the `route` task, applying the router's rules is already exact in plain code. The model has to prove value on understanding
+  the request (intent, difficulty, ambiguity, refusal, injected instructions), which is reported separately.
+- The router's regex classifier misses about 24% of plain sign-in phrasings in this data; fixing those patterns may be a cheaper
+  improvement than the model, so the model is compared against the classifier, not assumed better.
+- Only about 6 unseen application names appear in each evaluation set, so generalisation to new applications is tested weakly.
+- Labels for unsafe, bypass and off-scope requests are policy decisions; boundary cases are subjective.
+
+## 10. Where things are
+
+| What | Where |
+|---|---|
+| Model code | `vci_brain/model/` |
+| Configurations | `vci_brain/config/model_config.py` |
+| Tokenizer and its report | `vci_brain/tokenizer/`, `TOKENIZER_REPORT.md` |
+| Scenario generator, policy, schemas | `vci_brain/scenario/`, `vci_brain/integration/` |
+| Training code | `vci_brain/training/` |
+| Evaluation and gate | `vci_brain/evaluation/` |
+| Run output (git-ignored) | `vci_brain/artifacts/runs/vci-s-a/` |
+| Accepted models and registry (git-ignored) | `vci_brain/artifacts/models/` |
+| Related documents | `CONTROL_FORMAT.md`, `DATASET_CARD.md`, `MODEL_SIZE_SELECTION.md`, `TRAINING_COMPUTE_ESTIMATE.md`, `VCI_BRAIN_INTEGRATION_PLAN.md` |
+
+Commands:
+
+```bash
+python -m vci_brain.training.train --preset vci-s --out vci_brain/artifacts/runs/vci-s-a --epochs 1 --threads 4 --resume
+python -m vci_brain.evaluation.evaluate --model vci_brain/artifacts/runs/vci-s-a --sets validation test security
+python -m vci_brain.evaluation.gate --candidate vci_brain/artifacts/runs/vci-s-a
+```

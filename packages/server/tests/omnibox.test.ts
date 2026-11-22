@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { BrowserController } from "../src/browser/controller.js";
+import { resolveOmnibox, searchUrl } from "../src/browser/omnibox.js";
+
+describe("the address bar", () => {
+  it("opens a full address as typed", () => {
+    expect(resolveOmnibox("https://example.com/a?b=1")).toEqual({ kind: "url", url: "https://example.com/a?b=1" });
+    expect(resolveOmnibox("http://localhost:5173/x")).toEqual({ kind: "url", url: "http://localhost:5173/x" });
+  });
+
+  it("treats a domain as a website: https for the internet, http for local hosts", () => {
+    expect(resolveOmnibox("example.com")).toEqual({ kind: "domain", url: "https://example.com/" });
+    expect(resolveOmnibox("docs.python.org/3/library")).toEqual({ kind: "domain", url: "https://docs.python.org/3/library" });
+    expect(resolveOmnibox("localhost:3000")).toEqual({ kind: "domain", url: "http://localhost:3000/" });
+    expect(resolveOmnibox("127.0.0.1:8080/health")).toEqual({ kind: "domain", url: "http://127.0.0.1:8080/health" });
+  });
+
+  it("searches DuckDuckGo for names and phrases, with the query encoded", () => {
+    expect(resolveOmnibox("github")).toEqual({ kind: "search", url: "https://duckduckgo.com/?q=github", query: "github" });
+    const phrase = resolveOmnibox("Google AI research");
+    expect(phrase.kind).toBe("search");
+    expect(new URL(phrase.url).searchParams.get("q")).toBe("Google AI research");
+    const tricky = resolveOmnibox("a&b=c #1 /x?");
+    expect(new URL(tricky.url).searchParams.get("q")).toBe("a&b=c #1 /x?");
+    expect(new URL(tricky.url).searchParams.size).toBe(1);
+    expect(tricky.url.startsWith("https://duckduckgo.com/?q=")).toBe(true);
+  });
+
+  it("searches for file-like names and anything with spaces, even when it contains a dot", () => {
+    expect(resolveOmnibox("main.py").kind).toBe("search");
+    expect(resolveOmnibox("package.json").kind).toBe("search");
+    expect(resolveOmnibox("best python docs v3.12").kind).toBe("search");
+    expect(resolveOmnibox("what is example.com").kind).toBe("search");
+  });
+
+  it("still refuses non-web schemes and metadata hosts, and never searches for them", () => {
+    expect(() => resolveOmnibox("file:///C:/secrets.txt")).toThrow(/http and https/);
+    expect(() => resolveOmnibox("javascript:alert(1)")).toThrow(/http and https/);
+    expect(() => resolveOmnibox("data:text/html,<script>1</script>")).toThrow(/http and https/);
+    expect(() => resolveOmnibox("http://169.254.169.254/latest/meta-data")).toThrow(/blocked/);
+    expect(() => resolveOmnibox("169.254.169.254")).toThrow(/blocked/);
+    expect(() => resolveOmnibox("   ")).toThrow(/Type a web address/);
+  });
+
+  it("builds a search address that stays on duckduckgo.com", () => {
+    expect(new URL(searchUrl("x")).hostname).toBe("duckduckgo.com");
+  });
+});
+
+describe("the browser's address entry", () => {
+  function fakeController(goto: (url: string) => Promise<void>) {
+    const visited: string[] = [];
+    const controller = new BrowserController();
+    (controller as unknown as { page: unknown }).page = {
+      goto: async (url: string) => {
+        visited.push(url);
+        await goto(url);
+      },
+      url: () => visited[visited.length - 1] ?? "",
+      title: async () => "",
+      on: () => undefined,
+    };
+    return { controller, visited };
+  }
+
+  it("falls back to a search when a domain does not resolve", async () => {
+    const { controller, visited } = fakeController(async (url) => {
+      if (!url.startsWith("https://duckduckgo.com/")) throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at " + url);
+    });
+    const result = await controller.open("nosuchsite.example");
+    expect(result).toMatchObject({ kind: "search", fellBack: true, query: "nosuchsite.example" });
+    expect(visited).toEqual(["https://nosuchsite.example/", "https://duckduckgo.com/?q=nosuchsite.example"]);
+  });
+
+  it("does not search after other failures, and does not search after a typed address fails", async () => {
+    const timeout = fakeController(async () => {
+      throw new Error("Timeout 30000ms exceeded");
+    });
+    await expect(timeout.controller.open("example.com")).rejects.toThrow(/Timeout/);
+    expect(timeout.visited).toEqual(["https://example.com/"]);
+    const typed = fakeController(async () => {
+      throw new Error("net::ERR_NAME_NOT_RESOLVED");
+    });
+    await expect(typed.controller.open("https://nosuchsite.example/")).rejects.toThrow(/NAME_NOT_RESOLVED/);
+    expect(typed.visited).toHaveLength(1);
+  });
+
+  it("opens a search phrase directly", async () => {
+    const { controller, visited } = fakeController(async () => undefined);
+    expect(await controller.open("best python documentation")).toMatchObject({ kind: "search", fellBack: false });
+    expect(visited).toEqual(["https://duckduckgo.com/?q=best+python+documentation"]);
+  });
+});

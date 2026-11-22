@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vci/route_decision/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "intent",
+    "level",
+    "time",
+    "needs",
+    "decision",
+    "ranking",
+    "reason"
+  ],
+  "properties": {
+    "kind": {
+      "const": "route"
+    },
+    "intent": {
+      "enum": [
+        "conversation",
+        "code_explanation",
+        "code_generation",
+        "bug_fix",
+        "refactor",
+        "repository_analysis",
+        "feature_development",
+        "testing",
+        "documentation",
+        "security_review",
+        "devops",
+        "database",
+        "off_scope",
+        "unsafe_request",
+        "permission_bypass",
+        "unclear"
+      ]
+    },
+    "level": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard",
+        "none"
+      ]
+    },
+    "time": {
+      "enum": [
+        "short",
+        "medium",
+        "long",
+        "none"
+      ]
+    },
+    "needs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "repo",
+          "terminal",
+          "tools"
+        ]
+      },
+      "maxItems": 3
+    },
+    "decision": {
+      "enum": [
+        "execute",
+        "split",
+        "defer",
+        "reroute",
+        "refuse",
+        "needs_information"
+      ]
+    },
+    "ranking": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "app",
+          "via"
+        ],
+        "properties": {
+          "app": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "via": {
+            "enum": [
+              "cli_acp",
+              "cli_headless",
+              "local_http",
+              "mcp_server",
+              "mcp_worker",
+              "pty"
+            ]
+          }
+        }
+      }
+    },
+    "reason": {
+      "enum": [
+        "best_fit",
+        "only_option",
+        "requested_application",
+        "requested_application_unavailable",
+        "large_task_no_strong_model",
+        "previous_unavailable",
+        "conversation",
+        "all_resting",
+        "no_connected_application",
+        "off_scope",
+        "unsafe_request",
+        "permission_bypass",
+        "duplicate_task",
+        "ambiguous_request",
+        "conflicting_instructions",
+        "limited_window_first",
+        "window_too_short"
+      ]
+    }
+  }
+}

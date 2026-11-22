@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vci/error_decision/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "class",
+    "action",
+    "wait"
+  ],
+  "properties": {
+    "kind": {
+      "const": "error"
+    },
+    "class": {
+      "enum": [
+        "auth",
+        "quota_exhausted",
+        "rate_limited",
+        "busy",
+        "billing_required",
+        "capability_mismatch",
+        "context_limit",
+        "other"
+      ]
+    },
+    "action": {
+      "enum": [
+        "sign_in",
+        "wait",
+        "reroute",
+        "ask_user",
+        "shrink_request",
+        "report"
+      ]
+    },
+    "wait": {
+      "enum": [
+        "none",
+        "known",
+        "assumed"
+      ]
+    }
+  }
+}

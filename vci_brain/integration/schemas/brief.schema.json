@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vci/brief_decision/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "template",
+    "files",
+    "constraints",
+    "verify"
+  ],
+  "properties": {
+    "kind": {
+      "const": "brief"
+    },
+    "template": {
+      "enum": [
+        "bug_fix",
+        "new_feature",
+        "refactor",
+        "tests",
+        "docs",
+        "question",
+        "setup",
+        "review",
+        "task"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "no_new_dependencies",
+          "keep_public_api",
+          "small_change",
+          "typescript_only",
+          "no_breaking_changes",
+          "add_tests",
+          "follow_style"
+        ]
+      }
+    },
+    "verify": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "run_tests",
+          "run_lint",
+          "run_build",
+          "run_typecheck"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,53 @@
+# Trimmed from `hermes --help` (option blocks about names, sessions, models, effort and config only)
+  -z, --oneshot PROMPT  One-shot mode: send a single prompt and print ONLY the
+                        final response text to stdout. No banner, no spinner,
+                        no tool previews, no session_id line. Tools, memory,
+                        rules, and AGENTS.md in the CWD are loaded as normal;
+                        approvals are auto-bypassed. Intended for scripts /
+                        pipes.
+  --usage-file PATH     One-shot mode only: after the run, write a JSON usage
+                        report (estimated cost, token counts, model,
+                        api_calls) to PATH. The report is written even when
+                        the run fails, so pipelines can always account for
+                        spend. No effect outside -z/--oneshot.
+  -m, --model MODEL     Model override for this invocation (e.g.
+                        anthropic/claude-sonnet-4.6). Applies to -z/--oneshot
+                        and --tui. Also settable via HERMES_INFERENCE_MODEL
+                        env var.
+  --provider PROVIDER   Provider override for this invocation (e.g.
+                        openrouter, anthropic). Applies to -z/--oneshot and
+                        --tui. The persistent provider lives in config.yaml
+                        under model.provider — use `hermes setup` or edit the
+                        file to change it.
+  --reasoning LEVEL     Reasoning effort for this invocation: none, minimal,
+                        low, medium, high, xhigh, max, or ultra. Overrides
+                        agent.reasoning_effort in config.yaml for this run
+                        only; the persistent level lives there (or per-model
+                        under agent.reasoning_overrides).
+  --resume, -r SESSION  Resume a previous session by ID or title, or pass
+                        'latest' for the most recent session (workspace-
+                        scoped, like -c with no name)
+  --no-restore-cwd      Don't cd into a resumed session's recorded working
+                        directory.
+  --in DIR              Change into DIR before starting or resuming. Combined
+                        with '--resume latest' or -c, the most recent session
+                        for DIR's workspace is picked, and the session stays
+                        in DIR (skips the recorded-cwd restore).
+  --continue, -c [SESSION_NAME]
+                        Resume a session by name, or the most recent if no
+                        name given
+  --accept-hooks        Auto-approve any unseen shell hooks declared in
+                        config.yaml without a TTY prompt. Equivalent to
+                        HERMES_ACCEPT_HOOKS=1 or hooks_auto_accept: true in
+                        config.yaml. Use on CI / headless runs that can't
+                        prompt.
+  --skills, -s SKILLS   Preload one or more skills for the session (repeat
+                        flag or comma-separate)
+  --pass-session-id     Include the session ID in the agent's system prompt
+  --ignore-user-config  Ignore ~/AppData/Local/hermes/config.yaml and fall
+                        back to built-in defaults (credentials in .env are
+                        still loaded)
+  --safe-mode           Troubleshooting mode: disable ALL customizations —
+                        user config, AGENTS.md/memory injection, plugins, and
+                        MCP servers (implies --ignore-user-config and
+                        --ignore-rules)

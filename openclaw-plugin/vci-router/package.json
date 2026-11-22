@@ -1,0 +1,28 @@
+{
+  "name": "@openclaw/vci-router",
+  "version": "2026.11.3",
+  "description": "Routing-facts decision provider backed by a replaceable local worker",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/openclaw/openclaw"
+  },
+  "type": "module",
+  "dependencies": {
+    "typebox": "1.4.3"
+  },
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*"
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.3"
+    },
+    "build": {
+      "bundledDist": false,
+      "openclawVersion": "2026.11.3"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vci/route_reply/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "intent",
+    "level",
+    "time"
+  ],
+  "properties": {
+    "kind": {
+      "const": "route"
+    },
+    "intent": {
+      "enum": [
+        "conversation",
+        "code_explanation",
+        "code_generation",
+        "bug_fix",
+        "refactor",
+        "repository_analysis",
+        "feature_development",
+        "testing",
+        "documentation",
+        "security_review",
+        "devops",
+        "database",
+        "off_scope",
+        "unsafe_request",
+        "permission_bypass",
+        "unclear"
+      ]
+    },
+    "level": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard",
+        "none"
+      ]
+    },
+    "time": {
+      "enum": [
+        "short",
+        "medium",
+        "long",
+        "none"
+      ]
+    },
+    "unclear": {
+      "enum": [
+        "ambiguous_request",
+        "conflicting_instructions"
+      ]
+    },
+    "named": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        {
+          "const": "absent"
+        }
+      ]
+    }
+  }
+}

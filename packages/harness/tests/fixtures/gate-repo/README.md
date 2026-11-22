@@ -1,0 +1,1 @@
+Gate repo fixture: multiply() intentionally breaks add2+4 vs add/mul. The scripted agent steps live in agent-steps.json.

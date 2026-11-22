@@ -1,0 +1,100 @@
+# Trimmed from `aider --help` (option blocks about names, sessions, models, effort and config only)
+  --model MODEL         Specify the model to use for the main chat [env var:
+                        AIDER_MODEL]
+  --set-env ENV_VAR_NAME=value
+                        Set an environment variable (to control API settings,
+                        can be used multiple times) [env var: AIDER_SET_ENV]
+  --list-models MODEL, --models MODEL
+                        List known models which match the (partial) MODEL name
+                        [env var: AIDER_LIST_MODELS]
+  --model-settings-file MODEL_SETTINGS_FILE
+                        Specify a file with aider model settings for unknown
+                        models [env var: AIDER_MODEL_SETTINGS_FILE]
+  --model-metadata-file MODEL_METADATA_FILE
+                        Specify a file with context window and costs for
+                        unknown models [env var: AIDER_MODEL_METADATA_FILE]
+  --alias ALIAS:MODEL   Add a model alias (can be used multiple times) [env
+                        var: AIDER_ALIAS]
+  --reasoning-effort REASONING_EFFORT
+                        Set the reasoning_effort API parameter (default: not
+                        set) [env var: AIDER_REASONING_EFFORT]
+  --thinking-tokens THINKING_TOKENS
+                        Set the thinking token budget for models that support
+                        it. Use 0 to disable. (default: not set) [env var:
+                        AIDER_THINKING_TOKENS]
+  --verify-ssl, --no-verify-ssl
+                        Verify the SSL cert when connecting to models
+                        (default: True) [env var: AIDER_VERIFY_SSL]
+  --edit-format EDIT_FORMAT, --chat-mode EDIT_FORMAT
+                        Specify what edit format the LLM should use (default
+                        depends on model) [env var: AIDER_EDIT_FORMAT]
+  --weak-model WEAK_MODEL
+                        Specify the model to use for commit messages and chat
+                        history summarization (default depends on --model)
+                        [env var: AIDER_WEAK_MODEL]
+  --editor-model EDITOR_MODEL
+                        Specify the model to use for editor tasks (default
+                        depends on --model) [env var: AIDER_EDITOR_MODEL]
+  --editor-edit-format EDITOR_EDIT_FORMAT
+                        Specify the edit format for the editor model (default:
+                        depends on editor model) [env var:
+                        AIDER_EDITOR_EDIT_FORMAT]
+  --show-model-warnings, --no-show-model-warnings
+                        Only work with models that have meta-data available
+                        (default: True) [env var: AIDER_SHOW_MODEL_WARNINGS]
+  --check-model-accepts-settings, --no-check-model-accepts-settings
+                        Check if model accepts settings like
+                        reasoning_effort/thinking_tokens (default: True) [env
+                        var: AIDER_CHECK_MODEL_ACCEPTS_SETTINGS]
+  --max-chat-history-tokens MAX_CHAT_HISTORY_TOKENS
+                        Soft limit on tokens for chat history, after which
+                        summarization begins. If unspecified, defaults to the
+                        model's max_chat_history_tokens. [env var:
+                        AIDER_MAX_CHAT_HISTORY_TOKENS]
+  --attribute-author, --no-attribute-author
+                        Attribute aider code changes in the git author name
+                        (default: True). If explicitly set to True, overrides
+                        --attribute-co-authored-by precedence. [env var:
+                        AIDER_ATTRIBUTE_AUTHOR]
+  --attribute-committer, --no-attribute-committer
+                        Attribute aider commits in the git committer name
+                        (default: True). If explicitly set to True, overrides
+                        --attribute-co-authored-by precedence for aider edits.
+                        [env var: AIDER_ATTRIBUTE_COMMITTER]
+  --analytics, --no-analytics
+                        Enable/disable analytics for current session (default:
+                        random) [env var: AIDER_ANALYTICS]
+  --apply-clipboard-edits
+                        Apply clipboard contents as edits using the main
+                        model's editor format [env var:
+                        AIDER_APPLY_CLIPBOARD_EDITS]
+  --voice-input-device VOICE_INPUT_DEVICE
+                        Specify the input device name for voice recording [env
+                        var: AIDER_VOICE_INPUT_DEVICE]
+  -c CONFIG_FILE, --config CONFIG_FILE
+                        Specify the config file (default: search for
+                        .aider.conf.yml in git root, cwd or home directory)
+  --opus                Use claude-3-opus-20240229 model for the main chat
+                        (deprecated, use --model) [env var: AIDER_OPUS]
+  --sonnet              Use anthropic/claude-3-7-sonnet-20250219 model for the
+                        main chat (deprecated, use --model) [env var:
+                        AIDER_SONNET]
+  --haiku               Use claude-3-5-haiku-20241022 model for the main chat
+                        (deprecated, use --model) [env var: AIDER_HAIKU]
+  --4, -4               Use gpt-4-0613 model for the main chat (deprecated,
+                        use --model) [env var: AIDER_4]
+  --4o                  Use gpt-4o model for the main chat (deprecated, use
+                        --model) [env var: AIDER_4O]
+  --mini                Use gpt-4o-mini model for the main chat (deprecated,
+                        use --model) [env var: AIDER_MINI]
+  --4-turbo             Use gpt-4-1106-preview model for the main chat
+                        (deprecated, use --model) [env var: AIDER_4_TURBO]
+  --35turbo, --35-turbo, --3, -3
+                        Use gpt-3.5-turbo model for the main chat (deprecated,
+                        use --model) [env var: AIDER_35TURBO]
+  --deepseek            Use deepseek/deepseek-chat model for the main chat
+                        (deprecated, use --model) [env var: AIDER_DEEPSEEK]
+  --o1-mini             Use o1-mini model for the main chat (deprecated, use
+                        --model) [env var: AIDER_O1_MINI]
+  --o1-preview          Use o1-preview model for the main chat (deprecated,
+                        use --model) [env var: AIDER_O1_PREVIEW]

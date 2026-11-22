@@ -1,0 +1,140 @@
+{
+  "id": "vci-router",
+  "name": "VCI Router",
+  "description": "Routing facts for coding requests from a replaceable local worker model.",
+  "categories": [
+    "developer-tools"
+  ],
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": false
+  },
+  "contracts": {
+    "decisionProviders": [
+      "vci-router"
+    ]
+  },
+  "providers": [
+    "vci-router"
+  ],
+  "nonSecretAuthMarkers": [
+    "vci-router-local"
+  ],
+  "uiHints": {
+    "python": {
+      "label": "Python command",
+      "help": "Interpreter that runs the worker, for example python or a virtualenv python path."
+    },
+    "cwd": {
+      "label": "Worker folder",
+      "help": "Folder that contains the vci_brain package (the harness folder)."
+    },
+    "backend": {
+      "label": "Worker backend",
+      "help": "Passed to --backend, for example vci, hf-llm or gliclass."
+    },
+    "model": {
+      "label": "Model path or id",
+      "help": "Passed to --model: a local checkpoint path or a Hugging Face model id."
+    },
+    "threads": {
+      "label": "CPU threads",
+      "advanced": true
+    },
+    "startupTimeoutMs": {
+      "label": "Startup timeout (ms)",
+      "advanced": true
+    },
+    "requestTimeoutMs": {
+      "label": "Request timeout (ms)",
+      "advanced": true
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "python": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "default": "python"
+      },
+      "cwd": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "backend": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "threads": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "startupTimeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000,
+        "default": 120000
+      },
+      "requestTimeoutMs": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000,
+        "default": 20000
+      }
+    }
+  },
+  "modelCatalog": {
+    "providers": {
+      "vci-router": {
+        "authScope": "plugin",
+        "models": [
+          {
+            "id": "routing-facts",
+            "name": "VCI routing facts",
+            "input": [
+              "text"
+            ],
+            "inference": {
+              "chat": false,
+              "decision": {
+                "protocol": "vci-worker",
+                "input": [
+                  "text"
+                ],
+                "questions": {
+                  "choice": {
+                    "probabilities": "none",
+                    "abstention": false,
+                    "minOptions": 2,
+                    "maxOptions": 16
+                  }
+                },
+                "confidence": "none",
+                "reasoning": {
+                  "modes": [
+                    "auto"
+                  ]
+                },
+                "limits": {
+                  "maxQuestions": 6
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

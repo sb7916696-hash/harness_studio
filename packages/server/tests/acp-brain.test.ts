@@ -1,0 +1,64 @@
+/**
+ * A CLI agent as THE-VEL's brain over one live ACP session, with a stand-in agent (no real CLI):
+ * its own command is refused, THE-VEL gets the command instead, the session stays alive between
+ * steps, and the second step sends only what is new.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it } from "vitest";
+import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
+import { acpBrainStream, closeAllBrains, useAcpCommand } from "../src/router/acp-brain.js";
+
+const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
+const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "acp-log-")), "log.jsonl");
+process.env.FAKE_ACP_LOG = log;
+useAcpCommand(async () => ({ file: process.execPath, args: [fixture], shell: false }));
+afterAll(() => closeAllBrains());
+
+async function collect(stream: AsyncIterable<ProviderEvent>): Promise<ProviderEvent[]> {
+  const out: ProviderEvent[] = [];
+  for await (const e of stream) out.push(e);
+  return out;
+}
+
+const tools = [{ name: "Bash", description: "Run a command", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } as never }];
+
+describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
+  it("refuses the agent's own command, gets it as a THE-VEL command, and keeps the session", async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));
+    const req1: HarnessModelRequest = { model: "m", system: "You are THE-VEL.", tools, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text: "clear the folder" }] }] };
+    const first = await collect(acpBrainStream("chat-1", "fake", null, req1, cwd, new AbortController().signal));
+    // Who answered: the agent reports its model over ACP.
+    expect(first.find((e) => e.type === "answered-by")).toMatchObject({ appId: "fake", modelId: "fake-model", transport: "CLI-ACP", modelSource: "reported" });
+    // Its thinking streams, and its own command was refused, visibly.
+    const thinking = first.filter((e) => e.type === "thinking-delta").map((e) => (e as { text: string }).text).join("");
+    expect(thinking).toContain("Planning the change.");
+    expect(thinking).toContain("Refused rm -rf old");
+    // The same command comes to THE-VEL to run with its own tools.
+    const call = first.find((e) => e.type === "tool-call") as { name: string; argsDelta: string } | undefined;
+    expect(call?.name).toBe("Bash");
+    expect(JSON.parse(call!.argsDelta)).toEqual({ command: "rm -rf old" });
+
+    // Step 2: THE-VEL ran it and sends the result; only that goes to the agent, in the same process.
+    const req2: HarnessModelRequest = {
+      ...req1,
+      messages: [
+        ...req1.messages,
+        { id: "a1", role: "assistant", blocks: [{ kind: "tool_use", toolUseId: "t1", toolName: "Bash", input: { command: "rm -rf old" } }] },
+        { id: "u2", role: "user", blocks: [{ kind: "tool_result", toolUseId: "t1", content: [{ kind: "text", text: "removed old/" }] }] },
+      ],
+    };
+    const second = await collect(acpBrainStream("chat-1", "fake", null, req2, cwd, new AbortController().signal));
+    expect(second.filter((e) => e.type === "text-delta").map((e) => (e as { text: string }).text).join("")).toBe("Done: the folder is cleared.");
+    const lines = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { prompt?: number; pid?: number; text?: string; permission?: string });
+    const prompts = lines.filter((l) => l.prompt !== undefined);
+    expect(lines.find((l) => l.permission !== undefined)?.permission).toBe("no");
+    expect(prompts.map((p) => p.prompt)).toEqual([1, 2]);
+    expect(new Set(prompts.map((p) => p.pid)).size).toBe(1);
+    expect(prompts[0]!.text).toContain("You are THE-VEL.");
+    expect(prompts[1]!.text).not.toContain("You are THE-VEL.");
+    expect(prompts[1]!.text).toContain("RESULT (ok): removed old/");
+  }, 60_000);
+});

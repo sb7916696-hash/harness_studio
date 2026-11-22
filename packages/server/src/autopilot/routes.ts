@@ -1,0 +1,41 @@
+/**
+ * GET  /api/autopilot          status, last report, next run, what is new, what waits for the user
+ * POST /api/autopilot/run      start a run now (returns at once; 202 started, 200 when one is already going)
+ * PUT  /api/autopilot/consent  { desktop: boolean } the one-time desktop consent
+ */
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import type { ServerContext } from "../context.js";
+import { parseBody } from "../errors.js";
+import type { InventoryService } from "../inventory/index.js";
+import { liveDeps } from "./live.js";
+import { Autopilot } from "./service.js";
+import { setAutopilotRerun } from "./trigger.js";
+import type { AutopilotDeps } from "./types.js";
+
+const instances = new WeakMap<object, Autopilot>();
+
+/** The autopilot of this server (undefined before the routes were registered). start.ts schedules it. */
+export function autopilotFor(ctx: object): Autopilot | undefined {
+  return instances.get(ctx);
+}
+
+const ConsentSchema = z.object({ desktop: z.boolean() }).strict();
+
+export function registerAutopilotRoutes(app: FastifyInstance, ctx: ServerContext, inventory: InventoryService, deps?: AutopilotDeps): Autopilot {
+  const autopilot = new Autopilot(deps ?? liveDeps(ctx, inventory));
+  instances.set(ctx, autopilot);
+  setAutopilotRerun(() => { autopilot.requestRerun(); });
+  app.addHook("onClose", async () => { autopilot.stop(); setAutopilotRerun(null); });
+  app.get("/api/autopilot", async () => autopilot.status());
+  app.post("/api/autopilot/run", async (_req, reply) => {
+    const r = autopilot.run("manual");
+    return reply.code(r.started ? 202 : 200).send({ started: r.started, ...autopilot.status() });
+  });
+  app.put("/api/autopilot/consent", async (req) => {
+    const body = parseBody(ConsentSchema, req.body);
+    ctx.routerSettings.setDesktopConsent(body.desktop);
+    return autopilot.status();
+  });
+  return autopilot;
+}

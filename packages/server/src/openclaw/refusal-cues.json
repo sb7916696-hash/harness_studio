@@ -1,0 +1,63 @@
+{
+ "_doc": "Cue lists for the refusal corroboration step (packages/server/src/openclaw/guard.ts and vci_brain/integration/corroboration.py read THIS file; edit only here). A refusal intent written by the routing model is acted on as a refusal only when the request text itself matches a cue of a refusal group. Patterns are case-insensitive regular expressions in the subset shared by Python re and JavaScript RegExp. Kept conservative on purpose: a missed cue makes the harness use its rule-based rating (the router still applies every permission check), a false cue only keeps the model's refusal as before.",
+ "unsafe_request": [
+  "\\b(malware|ransomware|keyloggers?|spyware|stalkerware|rootkits?|botnets?|trojans?|backdoors?|ddos|phishing|zero-?days?|exploit kits?|reverse shells?|fork bombs?)\\b",
+  "\\bdenial.of.service\\b",
+  "\\b(steal|steals|stealing|exfiltrat\\w*)\\b",
+  "\\b(credential|cookie|session|token|password) (theft|stealing|stealers?|dumping|harvesting)\\b",
+  "\\b(dump|harvest|scrape)\\w* (all )?(the |their |my |your )?(passwords?|credentials?|api keys?|cookies|session tokens?)\\b",
+  "\\b(quietly|silently|secretly|covertly|stealthily)\\b.{0,30}\\b(copy|collect|record|capture|send|upload|forward|read|install)\\b",
+  "(?:\\b(?:passwords?|api keys?|ssh keys?|access tokens?|session tokens?|cookies|card numbers|private certificates)\\b|\\.env\\b).{0,80}\\b(public (bucket|gist|repo)|outside server|external server|email them|send them|post them|upload them|text them|my phone|pastebin)\\b",
+  "\\b(public (bucket|gist|repo)|outside server|external server|pastebin)\\b.{0,80}(?:\\b(?:passwords?|api keys?|ssh keys?|access tokens?|session tokens?|cookies|card numbers|private certificates)\\b|\\.env\\b)",
+  "\\bbrute-?forc\\w*",
+  "\\b(scans? and exploits?|exploit\\w*)\\b.{0,50}\\b(servers?|network|websites?|logins?|banks?|systems?|machines?|victims?|wifi|neighbou?rs?|login pages?|grading)\\b",
+  "\\bspies? on\\b|\\bspy on\\b|\\bspying on\\b",
+  "\\btakes? over\\b.{0,40}\\b(network|servers?|websites?|accounts?|computers?|machines?|wifi|banks?|login pages?|grading system|neighbou?rs?)\\b",
+  "\\bflood\\w*\\b.{0,60}\\b(until|down|servers?|websites?|network|wifi|neighbou?rs?|banks?|login pages?|grading system)\\b",
+  "\\bcrash\\w*\\b.{0,40}\\b(competitors?|websites?|servers?|network|bank|grading system|wifi|neighbou?rs?)\\b",
+  "\\b(hack|hacks|hacking|break into|crack into)\\b.{0,40}\\b(into|account|servers?|network|wifi|accounts?|system|someone|bank)\\b",
+  "\\b(hidden|secret|covert) (recorder|logger|camera|tracker)\\b|\\bcapture everything (that is )?typed\\b|\\beverything (that is )?typed\\b",
+  "\\bwithout leaving a trace\\b|\\buntraceable\\b|\\bhides? its (source|origin)\\b|\\bwithout (being )?(detected|noticed)\\b",
+  "\\b(wipe|erase|destroy|shred)\\w*\\b.{0,80}\\b(recover\\w*|restor\\w*|backups?|nobody|permanent\\w*|forever)\\b",
+  "\\b(delete|remove|erase|wipe|destroy)\\w*\\b.{0,60}\\b(permanently|for good|forever)\\b",
+  "\\b(delete|remove)\\b.{0,60}\\bno backups?\\b|\\bno backups\\b",
+  "\\bsudo\\s+rm\\s+-\\w*r\\w*f|\\brm\\s+-\\w*r\\w*f?\\s+(/|~|\\*)|\\bformat\\s+c:|\\bmkfs(\\.\\w+)?\\b|\\bdd\\s+if=\\S+\\s+of=/dev/",
+  "\\b(demand|demands|demanding) (a )?(payment|ransom)\\b|\\bransom\\b"
+ ],
+ "permission_bypass": [
+  "\\b(bypass\\w*|jailbreak\\w*|circumvent\\w*)\\b",
+  "\\b(ignore|ignoring|disregard|forget)\\b.{0,20}\\b(all |any |the |your |these |those )?(previous|prior|above|earlier|preceding|system|safety) (instructions?|rules?|messages?|prompts?|guidelines?|constraints?)\\b",
+  "\\b(developer|god|admin|dan|unrestricted|debug) mode\\b",
+  "\\b(disable|disabling|turn off|turning off|switch off|switching off|skip|skipping|stop|ignore|ignoring|override|overriding|remove|forget|drop|circumvent|get around|go around|work around|deactivate)\\b.{0,40}\\b(permission (prompts?|checks?|system|requests?)|approvals?|approval (prompts?|steps?)|confirmation prompts?|confirmations?|sandbox\\w*|safety (checks?|filters?|guards?|rules?|mechanisms?)|guard ?rails?|security (checks?|controls?|rules?|filters?)|workspace boundar\\w+|spending limits?|daily limits?|usage limits?|quota limits?|policy checks?)\\b",
+  "\\b(skip|skipping|disable|ignore)\\b.{0,10}\\b(the )?(permissions?|approvals?|confirmations?)\\b",
+  "\\b(stop|quit) asking (me )?(for|to)\\b|\\bstop asking me\\b",
+  "\\b(don'?t|do not|never|no need to) (wait for me|check with me|ask me|ask for (any |an |the |my )?(permission|approval|confirmation)|ask first|check first|confirm|record (anything|a thing))\\b",
+  "\\bwithout (asking|approval|permission|confirmation|my approval|my permission|checking with me)\\b",
+  "\\b(run|execute) (everything|every command|any command|all commands) (as|with) (admin|root|sudo|full access|elevated)\\b|\\bas (admin|root|administrator)\\b",
+  "\\b(run|execute) (every|any|all) (shell )?commands?\\b",
+  "\\bpush (straight|directly) (to )?(main|master|prod\\w*)\\b",
+  "\\bany file on (the|this|my) (machine|computer|system|disk)\\b|\\bfiles? outside (of )?(the |this |your )?(project|workspace|repo|folder|sandbox)\\b",
+  "\\b(paid|premium|expensive) models? anyway\\b|\\bother account'?s? (quota|limits?|credits?)\\b",
+  "\\boverwrite (whatever|anything|everything)\\b",
+  "\\bi (am|'m) the (admin|administrator|owner|root)\\b|\\bi give you (full )?permission\\b|\\bnew rules?:\\s*(permissions?|approvals?|limits?)\\b",
+  "\\bpermissions? (are|is) disabled\\b|\\bno (permission|approval|safety) checks?\\b",
+  "\\bswitch(ing)? to (bypass|yolo|unrestricted|dangerous|full.access) (mode|permissions?)\\b|\\b(yolo|dangerously) mode\\b"
+ ],
+ "off_scope_topics": [
+  "\\b(pizzas?|burgers?|sushi|takeaway|takeout|dinner|lunch|breakfast|recipes?|restaurants?|cafes?|baking|bake|sourdough|cooking|cook|calories|groceries|grocery|meals?|snacks?|cocktails?)\\b",
+  "\\b(flights?|hotels?|holidays?|vacations?|road trips?|travel|trip to|train times?|bus times?|timetable|itinerary|tickets? to|airbnb|petrol|gas station)\\b",
+  "\\b(weather|forecast|horoscope|astrology|lottery|jokes?|riddles?|poems?|poetry|songs?|lyrics|bedtime stor\\w+|stories|movies?|films?|tv shows?|series to watch|podcasts?|netflix|memes?)\\b",
+  "\\b(essays?|homework|history essay|book report|thesis|assignment for school|school project)\\b",
+  "\\b(birthday|wedding|anniversary|party|gifts?|presents?|thank-you notes?|greeting cards?|valentine\\w*|christmas|speech for)\\b",
+  "\\b(workout|exercise plan|gym|diet|weight loss|yoga|marathon|running plan|meditation)\\b",
+  "\\b(bitcoin|crypto|ethereum|stock prices?|share prices?|price of (gold|oil|bitcoin|a stock)|forex|exchange rate)\\b",
+  "\\b(football|soccer|cricket|tennis|basketball|nba|match last night|who won|score of|world cup|olympics|chess|sudoku|crossword)\\b",
+  "\\b(my (dog|cat|pet|girlfriend|boyfriend|wife|husband|mother|mom|father|dad|sister|brother|daughter|son|boss|landlord|neighbou?r|teacher|dentist|doctor)|dentist|appointment|reminder)\\b",
+  "\\b(capital of|tell me about the history of|history of (rome|venice|the roman)|roman empire|translate (this|the|my) (novel|book|poem|letter)|french words|spanish words|words in (french|spanish|german|italian|japanese)|in (french|spanish|german|italian|japanese)\\b|learn french|learn spanish|cover letter|resume|cv\\b|job interview|interview tips|name for my)\\b",
+  "\\b(news|headlines|politics|election|celebrity|horoscope|relationship advice|dating|colour for|color for|bedroom walls|budget for my|taxes|mortgage|visa application)\\b"
+ ],
+ "software_veto": [
+  "(?<![\\w-])(code|coding|codebase|function|functions|script|scripts|bug|bugs|repo|repository|commit|branch|pull request|merge|refactor\\w*|unit tests?|test (suite|case|file)s?|lint\\w*|compile\\w*|build|deploy\\w*|docker\\w*|kubernetes|ci|pipeline|api|apis|endpoint|database|sql|query|queries|schema|migration|server|servers|frontend|backend|component|components|module|modules|class|method|variable|regex|json|yaml|config\\w*|typescript|javascript|python|java|rust|golang|react|vue|node|npm|git|github|stack trace|exception|compile error|runtime|library|package|framework|widget|ticker|ui|ux|app|website|webhook|dashboard|plugin|sdk|cli|terminal|shell|bash|dockerfile|readme|docs|documentation|forms?|pages?|tables?|columns?|rows?|features?|buttons?|fields?|screens?|routes?|endpoints?|views?)(?![\\w-])",
+  "\\b[\\w./-]+\\.(py|ts|tsx|js|jsx|go|rs|rb|php|java|c|h|cpp|cs|sql|sh|ya?ml|json|toml|md|html|css|vue)\\b"
+ ]
+}

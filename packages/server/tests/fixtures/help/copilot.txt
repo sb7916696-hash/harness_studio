@@ -1,0 +1,86 @@
+# Trimmed from `copilot --help` (option blocks about names, sessions, models, effort and config only)
+      --fleet
+          Run the prompt in fleet mode (parallel subagent
+          orchestration); combine with -i, -p, or piped stdin
+  -p, --prompt <text>
+          Execute a prompt in non-interactive mode (exits after
+          completion)
+      --trust-folder
+          Trust the resolved working directory's configuration for
+          one new prompt-mode session only (no saved trust or tool,
+          path, or URL approvals)
+      --model <model>
+          Set the AI model to use (use 'auto' to let Copilot pick
+          automatically)
+      --reasoning-effort <level>
+          Set the reasoning effort level; supported levels depend on the model [possible values: none, minimal, low, medium, high, xhigh, max]
+  -r, --resume [<value>]
+          Resume from a previous session (optionally specify existing
+          session ID, task ID, ID prefix, or name; name matching is
+          exact, case-insensitive)
+      --continue
+          Resume the most recent session
+  -n, --name <name>
+          Set a name for the new session
+      --session-id <id>
+          Resume an existing session or task by ID, or set the UUID
+          for a new session
+      --connect [<sessionId>]
+          Connect directly to a remote session (optionally specify
+          session ID or task ID)
+      --plain-diff
+          Disable rich diff rendering (syntax highlighting via diff
+          tool specified by git config)
+      --share [<path>]
+          Share session to markdown file after completion in
+          non-interactive mode (default: ./copilot-session-<id>.md)
+      --share-gist
+          Share session to a secret GitHub gist after completion in
+          non-interactive mode
+      --add-dir <directory>
+          Allow file access to a directory and load its .github/skills
+          and .github/agents as trusted configuration (can be used
+          multiple times). A relative path resolves against the
+          session working directory (the --resume/--worktree/-C
+          directory), whatever order the options appear in
+      --disable-mcp-server <server-name>
+          Disable a specific MCP server (can be used multiple times)
+      --plugin-dir <directory>
+          Load a plugin from a local directory (can be used multiple
+          times). A relative path resolves against the session working
+          directory (the --resume/--worktree/-C directory), whatever
+          order the options appear in
+      --additional-mcp-config <json>
+          Additional MCP servers configuration as JSON string or file
+          path (prefix with @) (can be used multiple times; augments
+          config from ~/.copilot/mcp-config.json for this session). A
+          relative @ path resolves against the session working
+          directory (the --resume/--worktree/-C directory) and a
+          leading ~/ expands to your home directory
+      --mcp-github-auth <server=origin>
+          Send the signed-in GitHub account credential only to this
+          explicit --additional-mcp-config server and approved origin.
+          HTTPS is required except for literal loopback HTTP. Never
+          put a token in this argument. Can be used multiple times.
+      --available-tools [<tools>...]
+          Only these tools will be available to the model
+      --excluded-tools [<tools>...]
+          These tools will not be available to the model
+      --secret-env-vars [<vars>...]
+          Environment variable names to remove from shell and MCP
+          server environments. Their values are also masked in some
+          output, such as --output-format json, but a value that
+          reaches a tool result another way still goes to the model
+          and is saved in the session history
+          (e.g., --secret-env-vars=MY_KEY,OTHER_KEY)
+      --max-autopilot-continues <count>
+          Maximum number of continuation messages in autopilot mode [default: 5]
+      --sync-session[=<on|off>]
+          Enable or disable read-only account history sync for this
+          run only (omitted: use configured/default behavior).
+          Without a value, enables sync; does not enable incoming control. [possible values: on, off]
+      --enable-mcp-server <server-name>
+          Enable an MCP server disabled in settings for this run only;
+          nothing is persisted (can be used multiple times)
+      --max-ai-credits <credits>
+          Set max AI credits for this session

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vci/error_reply/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "class"
+  ],
+  "properties": {
+    "kind": {
+      "const": "error"
+    },
+    "class": {
+      "enum": [
+        "auth",
+        "quota_exhausted",
+        "rate_limited",
+        "busy",
+        "billing_required",
+        "capability_mismatch",
+        "context_limit",
+        "other"
+      ]
+    }
+  }
+}

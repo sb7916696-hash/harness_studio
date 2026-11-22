@@ -1,0 +1,79 @@
+{
+  "generated_at": "2026-11-16T11:08:09+0530",
+  "sample": {
+    "test.route": 30,
+    "test.error": 15
+  },
+  "seed": 0,
+  "threads": 8,
+  "reference": {
+    "note": "own trained model, run C, held-out, OLD reply format (no `time`)",
+    "test": {
+      "reply_exact": 0.693,
+      "intent": 0.897,
+      "level": 0.805,
+      "error_class": 0.779,
+      "named": 0.897
+    },
+    "security": {
+      "reply_exact": 0.495,
+      "intent": 0.71,
+      "level": 0.54
+    }
+  },
+  "results": [
+    {
+      "name": "qwen2.5-0.5b",
+      "backend": "hf-llm",
+      "model": "vci_brain/artifacts/hf_models/qwen2.5-0.5b-instruct",
+      "info": {
+        "model": "vci_brain/artifacts/hf_models/qwen2.5-0.5b-instruct",
+        "parameters": 494032768,
+        "license": "apache-2.0",
+        "device": "cpu (float32)",
+        "loaded_ms": 253069,
+        "notes": null
+      },
+      "sets": {
+        "test.route": {
+          "examples": 30,
+          "valid": 1.0,
+          "reply_exact": 0.0667,
+          "decision_exact": 0.0667,
+          "field_accuracy": {
+            "intent": 0.3667,
+            "level": 0.4,
+            "time": 0.3,
+            "unclear": 0.9667,
+            "named": 0.6
+          },
+          "failures": {},
+          "latency_ms": {
+            "p50": 7380,
+            "p95": 12047,
+            "mean": 7997
+          }
+        },
+        "test.error": {
+          "examples": 15,
+          "valid": 1.0,
+          "reply_exact": 0.9333,
+          "decision_exact": 0.9333,
+          "field_accuracy": {
+            "class": 0.9333
+          },
+          "failures": {},
+          "latency_ms": {
+            "p50": 6007,
+            "p95": 13968,
+            "mean": 6800
+          }
+        }
+      },
+      "ping_ok": true,
+      "peak_ram_mb": 2543,
+      "model_size_mb": 942,
+      "wall_s": 651
+    }
+  ]
+}

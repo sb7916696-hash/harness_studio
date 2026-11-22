@@ -1,0 +1,72 @@
+{
+  "measured_at": "2026-11-16T18:56:55+0530",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.7",
+    "torch": "2.14.0+cpu",
+    "threads": 4,
+    "gpu": false
+  },
+  "note": "4 torch threads; shared PC: CPU load about 25% at start from other agents (node/python/claude processes); numbers are indicative, run-to-run variance not measured",
+  "settings": {
+    "seq": 256,
+    "batch": 8,
+    "steps": 5,
+    "dtype": "float32",
+    "optimiser": "AdamW"
+  },
+  "results": [
+    {
+      "preset": "vci-xs",
+      "vocab_size": 8192,
+      "parameters": 6296256,
+      "inference_seconds_per_batch": 0.221,
+      "inference_tokens_per_second": 9281,
+      "seq": 256,
+      "batch": 8,
+      "seconds_per_step": 0.841,
+      "tokens_per_second": 2436,
+      "effective_gflops": 92.0,
+      "rss_gb_after": 0.62
+    },
+    {
+      "preset": "vci-s",
+      "vocab_size": 8192,
+      "parameters": 13902080,
+      "inference_seconds_per_batch": 0.452,
+      "inference_tokens_per_second": 4526,
+      "seq": 256,
+      "batch": 8,
+      "seconds_per_step": 1.551,
+      "tokens_per_second": 1320,
+      "effective_gflops": 110.1,
+      "rss_gb_after": 0.88
+    },
+    {
+      "preset": "vci-m",
+      "vocab_size": 8192,
+      "parameters": 37861824,
+      "inference_seconds_per_batch": 1.061,
+      "inference_tokens_per_second": 1930,
+      "seq": 256,
+      "batch": 8,
+      "seconds_per_step": 3.517,
+      "tokens_per_second": 582,
+      "effective_gflops": 132.3,
+      "rss_gb_after": 1.15
+    },
+    {
+      "preset": "vci-l",
+      "vocab_size": 8192,
+      "parameters": 75521088,
+      "inference_seconds_per_batch": 2.31,
+      "inference_tokens_per_second": 886,
+      "seq": 256,
+      "batch": 8,
+      "seconds_per_step": 6.346,
+      "tokens_per_second": 323,
+      "effective_gflops": 146.2,
+      "rss_gb_after": 1.89
+    }
+  ]
+}
