@@ -13,7 +13,6 @@ import {
   type BuiltinTool,
   type ToolContext,
   resolveShell,
-  resolveShell,
 } from "@harness-studio/harness";
 import { Vault } from "@harness-studio/server";
 import { repoRoot, tempRoot } from "./_helpers.js";

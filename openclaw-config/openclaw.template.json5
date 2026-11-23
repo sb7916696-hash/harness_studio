@@ -12,6 +12,32 @@
     auth: { mode: "token" },
     tools: { deny: ["browser", "message", "web_fetch", "web_search"] },
   },
+  // BotPsy-0.8B (qvac/BotPsy-0.8B, Q8_0 GGUF) served by a local llama-server (openclaw-config/start-botpsy-llama-server.ps1) through OpenClaw's own
+  // `llama-cpp` provider in "existing llama-server" mode (no localService: the stack does not own the process). Facts below are verified from the
+  // running server's /props and the GGUF (docs/engineering/BOTPSY_OPENCLAW_INTEGRATION.md). Context 16384 of the model's 262144 is a deliberate CPU budget.
+  models: {
+    mode: "merge",
+    providers: {
+      "llama-cpp": {
+        baseUrl: "http://127.0.0.1:8089/v1",
+        api: "openai-completions",
+        apiKey: "llama-cpp-local", // non-secret marker, the loopback server has no key
+        timeoutSeconds: 300,
+        models: [
+          {
+            id: "botpsy-0.8b",
+            name: "BotPsy 0.8B (Q8_0)",
+            reasoning: false, // chat template defaults to non-thinking; on CPU thinking costs ~4x the latency
+            input: ["text"],
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+            contextWindow: 16384,
+            maxTokens: 2048,
+            compat: { supportsTools: true },
+          },
+        ],
+      },
+    },
+  },
   plugins: {
     // vci-router is not part of the bundled build (bundledDist: false), so it is loaded from its source folder.
     load: { paths: ["{{OPENCLAW_DIR}}/extensions/vci-router"] },
@@ -23,8 +49,8 @@
           cwd: "{{HARNESS_DIR}}",
           // The trained VCI checkpoint (loads in ~10-17 s). Backend "hf-llm" with a local Qwen folder loads in ~190 s and
           // cannot answer inside the 30 s request cap.
-          backend: "vci",
-          model: "{{CHECKPOINT}}",
+          backend: "llama-server", // was "vci" (trained checkpoint), kept as a compat backend; "hf-llm"/"gliclass" likewise
+          model: "http://127.0.0.1:8089", // the llama-server base URL (loopback only)
           threads: 4,
           startupTimeoutMs: 120000,
           requestTimeoutMs: 30000, // the plugin schema caps this at 30000
@@ -32,6 +58,8 @@
       },
     },
   },
+  // Global (not per-agent): the isolated brain-only state has one agent. See the brain agent comment below.
+  tools: { toolSearch: false },
   agents: {
     ownership: "explicit",
     defaults: { decisionModel: "vci-router/routing-facts" },
@@ -40,6 +68,10 @@
       brain: {
         workspace: "{{STATE_DIR}}/workspace-brain",
         decisionModel: "vci-router/routing-facts",
+        model: { primary: "llama-cpp/botpsy-0.8b" }, // chat/tool model of the brain agent; decision_evaluate stays on vci-router
+        // One direct tool schema for the 0.8B model: Tool Search (auto-on for local models) hides decision_evaluate behind search/describe/dispatch
+        // controls, which a 0.8B model did not use (measured, see LIVE_OPENCLAW_TEST_REPORT.md). Lean mode drops the optional tool families.
+        experimental: { localModelLean: true },
         tools: { allow: ["decision_evaluate"] },
       },
     },

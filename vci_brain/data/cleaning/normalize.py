@@ -70,8 +70,30 @@ _CC_URL = re.compile(r"creativecommons\.org/(licenses|publicdomain)/([a-z\-]+)/(
 # The Blue Oak Council licence list (vendored in blue_oak.json with its source, date and version). The GitHub and
 # Stack-Edu sources say they kept only repositories whose licences are on it, so a licence is recognised if it is
 # on the list, and allowed unless it is rated "Lead" (the list's own lowest rating, which it does not recommend).
-_BLUE_OAK_FILE = json.loads(Path(__file__).with_name("blue_oak.json").read_text(encoding="utf-8"))
-BLUE_OAK: dict[str, tuple[str, str]] = {k.lower(): (k, tier) for k, tier in _BLUE_OAK_FILE["licenses"].items()}
+BLUE_OAK_PATH = Path(__file__).with_name("blue_oak.json")
+_BLUE_OAK_CACHE: tuple[dict, dict[str, tuple[str, str]]] | None = None
+
+
+def _load_blue_oak() -> tuple[dict, dict[str, tuple[str, str]]]:
+    """Loads the vendored list on first use (not at import, so the rest of this module works without it). A missing file is an error, never an empty list:
+    without the list a licence cannot be judged, and guessing would let a wrong licence through."""
+    global _BLUE_OAK_CACHE
+    if _BLUE_OAK_CACHE is None:
+        if not BLUE_OAK_PATH.exists():
+            raise FileNotFoundError(f"{BLUE_OAK_PATH} is missing: it is the vendored Blue Oak Council licence list (https://blueoakcouncil.org/list.json). It must be downloaded once from the official source; it is not fabricated here.")
+        raw = json.loads(BLUE_OAK_PATH.read_text(encoding="utf-8"))
+        _BLUE_OAK_CACHE = (raw, {k.lower(): (k, tier) for k, tier in raw["licenses"].items()})
+    return _BLUE_OAK_CACHE
+
+
+def __getattr__(name: str):  # BLUE_OAK and _BLUE_OAK_FILE stay importable names, loaded on first access
+    if name == "_BLUE_OAK_FILE":
+        return _load_blue_oak()[0]
+    if name == "BLUE_OAK":
+        return _load_blue_oak()[1]
+    raise AttributeError(name)
+
+
 BLUE_OAK_DISALLOWED_TIERS = frozenset({"Lead"})
 
 
@@ -89,8 +111,9 @@ def _one(token: str) -> License:
     # GFDL: LibreTexts labels it with the long name; it is copyleft (share-alike) and was approved with that source.
     if low.startswith(("gnu free documentation license", "gfdl")):
         return License("GFDL", True, True, raw)
-    if low in BLUE_OAK:
-        spdx, tier = BLUE_OAK[low]
+    blue_oak = _load_blue_oak()[1]
+    if low in blue_oak:
+        spdx, tier = blue_oak[low]
         return License(spdx, False, tier not in BLUE_OAK_DISALLOWED_TIERS, raw)
     if low in _PERMISSIVE:
         spdx = _PERMISSIVE[low]

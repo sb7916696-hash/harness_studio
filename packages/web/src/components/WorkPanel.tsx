@@ -13,6 +13,7 @@ import { api } from "../lib/api";
 import { errorText, useApp, type WorkPanelTab } from "../store/app";
 import { Icon, type IconName } from "./icons";
 import { IconButton } from "./primitives";
+import { SelectionCard } from "./BrowserSelectionCard";
 import { AnnotationLayer, renderAnnotated, type DrawTool, type Mark } from "./BrowserAnnotations";
 
 const TABS: Array<{ key: WorkPanelTab; label: string; icon: IconName }> = [
@@ -365,10 +366,10 @@ function BrowserView({ visible }: { visible: boolean }) {
   const [frame, setFrame] = useState(0);
   const [size, setSize] = useState({ width: 1280, height: 800 });
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [selection, setSelection] = useState<BrowserSelection | null>(null);
-  const [comment, setComment] = useState("");
   /** Drawing over the page: the tool in hand and the marks so far. The view stops following the page meanwhile. */
   const [drawTool, setDrawTool] = useState<DrawTool | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
@@ -409,9 +410,11 @@ function BrowserView({ visible }: { visible: boolean }) {
 
   const run = (work: Promise<Awaited<ReturnType<typeof api.browserStatus>>>): void => {
     setError(null);
+    setNotice(null);
     work
       .then((status) => {
         applyStatus(status);
+        setNotice(status.navigation?.notice ?? null);
         setFrame((value) => value + 1);
       })
       .catch((failure: unknown) => setError(errorText(failure)));
@@ -501,25 +504,6 @@ function BrowserView({ visible }: { visible: boolean }) {
       .finally(() => setInspecting(false));
   };
 
-  const addSelectionToPrompt = (): void => {
-    if (selection === null) return;
-    const lines = [
-      "Selected element in the browser:",
-      "page: " + selection.url,
-      "selector: " + selection.selector,
-      "element: <" + selection.tag + (selection.id === null ? "" : "#" + selection.id) + ">",
-    ];
-    if (selection.text !== "") lines.push('text: "' + selection.text + '"');
-    lines.push(
-      "change: " +
-        (comment.trim() === ""
-          ? "Inspect this element and suggest an improvement."
-          : comment.trim()),
-    );
-    insertIntoComposer(lines.join("\n"));
-    clearSelection();
-  };
-
   return (
     <div className={"absolute inset-0 flex-col overflow-hidden " + (visible ? "flex" : "hidden")} data-testid="browser-view">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-1.5">
@@ -570,6 +554,11 @@ function BrowserView({ visible }: { visible: boolean }) {
       {error !== null && (
         <div className="shrink-0 border-b border-line px-2 py-1 font-mono text-[10px] text-danger" data-testid="browser-error">
           {error}
+        </div>
+      )}
+      {error === null && notice !== null && (
+        <div className="shrink-0 border-b border-line px-2 py-1 font-mono text-[10px] text-muted" data-testid="browser-notice">
+          {notice}
         </div>
       )}
       <div
@@ -676,72 +665,14 @@ function BrowserView({ visible }: { visible: boolean }) {
         )}
 
         {selection !== null && (
-          <div
-            className="absolute inset-x-2 bottom-2 z-20 rounded-md border border-accent/50 bg-surface p-2 shadow-lg"
-            data-testid="browser-selection-card"
-          >
-            <div className="flex items-center gap-1">
-              <Icon name="target" size={11} className="shrink-0 text-accent" />
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg"
-                title={selection.selector}
-                data-testid="browser-selection-selector"
-              >
-                {selection.selector}
-              </span>
-              <span className="shrink-0 font-mono text-[10px] text-faint">&lt;{selection.tag}&gt;</span>
-              <button
-                type="button"
-                onClick={clearSelection}
-                className="shrink-0 text-faint hover:text-fg"
-                aria-label="Clear selection"
-                data-testid="browser-selection-close"
-              >
-                <Icon name="x" size={10} />
-              </button>
-            </div>
-            <div className="mt-0.5 truncate font-mono text-[10px] text-faint" title={selection.text}>
-              {selection.text !== "" ? selection.text : selection.html}
-            </div>
-            <textarea
-              ref={commentBox}
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                  event.preventDefault();
-                  addSelectionToPrompt();
-                }
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  clearSelection();
-                }
-              }}
-              placeholder="What should change here? (Ctrl+Enter to add)"
-              rows={2}
-              className="hs-scroll mt-1 block w-full resize-none rounded-sm border border-line bg-surface-2 px-1.5 py-1 text-[11px] leading-4 text-fg outline-none focus:border-accent"
-              data-testid="browser-comment"
-              aria-label="Comment on the selected element"
-            />
-            <div className="mt-1 flex items-center justify-end gap-1">
-              <button
-                type="button"
-                onClick={clearSelection}
-                className="rounded-sm border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-muted hover:text-fg"
-                data-testid="browser-selection-cancel"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={addSelectionToPrompt}
-                className="rounded-sm border border-accent/50 bg-accent px-2 py-0.5 font-mono text-[11px] font-medium text-accent-fg hover:opacity-90"
-                data-testid="browser-selection-add"
-              >
-                Add to prompt
-              </button>
-            </div>
-          </div>
+          <SelectionCard
+            selection={selection}
+            onClose={clearSelection}
+            onAdd={(text, files) => {
+              insertIntoComposer(text, files);
+              clearSelection();
+            }}
+          />
         )}
       </div>
     </div>

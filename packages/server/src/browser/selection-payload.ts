@@ -37,9 +37,10 @@ const SECRET_LOOKING = new RegExp("\\b(?:" + SECRET_SHAPES.join("|") + ")\\b", "
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi;
 /** `password: hunter2`, `token=abc123`. The value must look like a value (a digit or symbol in it), so "Password: Enter" survives. */
-const ASSIGNMENT_SOURCE = "\\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\\b[\"']?\\s*[:=]\\s*[\"']?(?=[^\\s\"',;<>&#]*[\\d_\\-/+=.])[^\\s\"',;<>&#]{4,}";
-const ASSIGNMENT = new RegExp("(\\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\\b[\"']?\\s*[:=]\\s*[\"']?)(?=[^\\s\"',;<>&#]*[\\d_\\-/+=.])[^\\s\"',;<>&#]{4,}", "gi");
+const ASSIGNMENT_SOURCE = "(?<![A-Za-z])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\\b[\"']?\\s*[:=]\\s*[\"']?(?=[^\\s\"',;<>&#]*[\\d_\\-/+=.])[^\\s\"',;<>&#]{4,}";
+const ASSIGNMENT = new RegExp("((?<![A-Za-z])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\\b[\"']?\\s*[:=]\\s*[\"']?)(?=[^\\s\"',;<>&#]*[\\d_\\-/+=.])[^\\s\"',;<>&#]{4,}", "gi");
 const URL_PARAM = /([?&#;](?:token|access_token|id_token|refresh_token|api[_-]?key|apikey|key|secret|password|passwd|pwd|auth|sig|signature|session|sid|code)=)[^&#\s"'<>]+/gi;
+const USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:?#]*:)[^\s/@?#]+@/gi;
 const CARD = /\b(?:\d[ -]?){12,18}\d\b/g;
 const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const DATA_URI = /url\(\s*["']?data:[^)]{0,}\)/gi;
@@ -75,6 +76,7 @@ export function redactText(text: string): string {
     .replace(SECRET_LOOKING, REDACTED)
     .replace(BEARER, "$1" + REDACTED)
     .replace(ASSIGNMENT, "$1" + REDACTED)
+    .replace(USERINFO, "$1" + REDACTED + "@")
     .replace(URL_PARAM, "$1" + REDACTED)
     .replace(CARD, (match) => {
       const digits = match.replace(/[ -]/g, "");
@@ -104,6 +106,7 @@ export function redactHtml(html: string): string {
       if (isInput && lower === "value" && !VALUELESS_INPUT.test(inputType)) return ` ${name}="${REDACTED}"`;
       if (metaSecret && lower === "content") return ` ${name}="${REDACTED}"`;
       if (value === undefined) return attr;
+      if (/^\s*data:/i.test(value)) return ` ${name}="data:[removed]"`;
       return ` ${name}="${redactText(value).replace(/"/g, "&quot;")}"`;
     });
     return `<${tag}${cleaned}${close === "/" ? " /" : ""}>`;
@@ -123,6 +126,8 @@ export function sanitizeSelection(selection: BrowserSelection): BrowserSelection
     Object.fromEntries(Object.entries(record).slice(0, max).map(([key, value]) => [cap(key, 40), clean(value, 200)]));
   const out: BrowserSelection = {
     ...selection,
+    url: clean(selection.url, 2000),
+    title: clean(selection.title, 300),
     selector: clean(selection.selector, 500),
     id: cleanOrNull(selection.id, 200),
     classes: selection.classes.slice(0, 12).map((c) => clean(c, 100)),

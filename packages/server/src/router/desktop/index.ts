@@ -9,10 +9,11 @@ import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 
-export { DesktopManager, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
+export { DesktopManager, desktopConnectability, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
 import type { CalibrationResult } from "./calibrate.js";
 export { calibrate, converse, DesktopRunError, PROBE_PROMPT, type CalibrationResult, type Stage } from "./calibrate.js";
 export { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNode, type WindowSnapshot } from "./driver.js";
+export { inspectSnapshot, type DesktopInspection } from "./inspect.js";
 export { ProfileStore, type DesktopProfile } from "./profiles.js";
 export { UiaDriver } from "./uia-driver.js";
 

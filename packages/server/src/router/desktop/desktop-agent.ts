@@ -17,6 +17,7 @@ import type { AppModel } from "../control.js";
 import { calibrate, converse, DesktopRunError, type CalibrationResult, type Stage, type Timing } from "./calibrate.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./driver.js";
 import { chooseWindow, withoutEchoedCalls } from "./heuristics.js";
+import { inspectSnapshot, notRunningInspection, type DesktopInspection } from "./inspect.js";
 import type { DesktopProfile, ProfileStore } from "./profiles.js";
 
 /** The data an app's registry entry may carry for this transport (app-registry.json `desktop`). Every field is optional. */
@@ -59,6 +60,21 @@ export interface DesktopAppView {
   busy: boolean;
   /** The app's own model list as last read (read-only: nothing was clicked), or null when never read or the app has no picker. */
   models: null | { at: number; models: AppModel[] };
+  /** Whether a control interface works: UNCONNECTABLE only after an inspection or a failed Connect proved there is none. Additive (not in the shared schema). */
+  connectability: "CONNECTED" | "CONNECTABLE" | "NEEDS_CONSENT" | "NEEDS_ATTENTION" | "UNCONNECTABLE" | "UNKNOWN";
+  /** The last read-only inspection of the app's window, or null when none was made. */
+  inspection: DesktopInspection | null;
+}
+
+/** The connectability a desktop state and the last inspection add up to. */
+export function desktopConnectability(state: DesktopState, inspection: DesktopInspection | null): DesktopAppView["connectability"] {
+  switch (state) {
+    case "ready": case "running": return "CONNECTED";
+    case "not-inspectable": case "not-installed": case "unsupported": return "UNCONNECTABLE";
+    case "ungranted": return inspection?.connectability === "UNCONNECTABLE" ? "UNCONNECTABLE" : "NEEDS_CONSENT";
+    case "failed": return "NEEDS_ATTENTION";
+    default: return inspection?.connectability ?? "UNKNOWN";
+  }
 }
 
 export const GRANT_TEXT = "Brings the app's window to the front and types into it.";
@@ -104,6 +120,7 @@ export class DesktopManager {
   private readonly controllers = new Set<{ id: string; ctl: AbortController }>();
   private chainCache: Promise<Array<{ pid: number; exe: string }>> | null = null;
   private readonly listeners = new Set<() => void>();
+  private readonly inspections = new Map<string, DesktopInspection>();
 
   constructor(private readonly o: DesktopManagerOptions) {}
 
@@ -214,6 +231,8 @@ export class DesktopManager {
       lastConnect: last,
       busy: this.active?.id === a.id,
       models: this.modelLists.get(a.id) ?? null,
+      connectability: desktopConnectability(state, this.inspections.get(a.id) ?? null),
+      inspection: this.inspections.get(a.id) ?? null,
     };
   }
 
@@ -343,6 +362,49 @@ export class DesktopManager {
 
   updateProfile(id: string, patch: Partial<DesktopProfile>): void {
     this.o.profiles.update(id, patch);
+  }
+
+  // ---------- inspect (read-only) ----------
+
+  /**
+   * Looks at the app's window without touching it: the window list and ONE accessibility snapshot. Nothing is typed, clicked, focused or
+   * invoked and the window is not brought forward. It still needs the user's consent for that app (the same switch Connect uses), and
+   * every refusal of a routed prompt applies (host app, terminals, browsers, THE-VEL's own process chain). Returns null when the
+   * app is not allowed (so consent-less callers learn nothing about the user's windows).
+   */
+  async inspect(id: string, signal?: AbortSignal): Promise<DesktopInspection | null> {
+    if (this.app(id) === undefined) throw new Error("Not a desktop app THE-VEL knows: " + id);
+    if (!this.allowed(id) || !this.o.driver.supported().ok) return null;
+    const now = Date.now();
+    let result: DesktopInspection;
+    try {
+      result = await this.exclusive(id, signal, async () => {
+        let found: { win: DesktopWindow; exe: string };
+        try {
+          found = await this.windowFor(id);
+        } catch (e) {
+          if (e instanceof DesktopRunError && e.code === "NOT_RUNNING") return notRunningInspection(id, now, e.message);
+          throw e;
+        }
+        // Chromium-based apps build their accessibility tree lazily: look again a few times before calling the window unreadable.
+        let verdict = inspectSnapshot(id, found.win, await this.guard(this.o.driver.snapshot(found.win)), now);
+        for (let i = 0; i < 3 && !verdict.inspectable; i++) {
+          await new Promise<void>((resolve) => setTimeout(resolve, this.o.timing?.settleMs ?? 700));
+          verdict = inspectSnapshot(id, found.win, await this.guard(this.o.driver.snapshot(found.win)), now);
+        }
+        return verdict;
+      });
+    } catch (e) {
+      const code = e instanceof DesktopRunError ? e.code : "ERROR";
+      result = { ...notRunningInspection(id, now, (e as Error).message), connectability: code === "REFUSED" ? "UNCONNECTABLE" : "NEEDS_ATTENTION" };
+    }
+    this.inspections.set(id, result);
+    this.changed();
+    return result;
+  }
+
+  lastInspection(id: string): DesktopInspection | null {
+    return this.inspections.get(id) ?? null;
   }
 
   // ---------- Connect ----------

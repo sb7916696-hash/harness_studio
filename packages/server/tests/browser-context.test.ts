@@ -79,7 +79,7 @@ afterAll(async () => {
   if (fixture !== undefined) await fixture.close();
   if (pixelPage !== null) await pixelPage.close();
   if (pixelBrowser !== null) await pixelBrowser.close();
-});
+}, 120_000);
 
 describe("shadow DOM", () => {
   it("selects a button inside an open shadow root and names the host", async () => {

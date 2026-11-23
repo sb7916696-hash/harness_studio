@@ -82,12 +82,21 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
 
   app.post("/api/browser/navigate", async (request, reply) => {
     const { url } = parseBody(BrowserNavigateBodySchema, request.body);
+    let opened;
     try {
-      await ctx.browser.navigate(url);
+      opened = await ctx.browser.open(url);
     } catch (e) {
       throw badRequest((e as Error).message.split("\n")[0] ?? "Navigation failed");
     }
-    return sendParsed(reply, BrowserStatusResponseSchema, await ctx.browser.status());
+    const notice = opened.fellBack
+      ? "Could not find a website at " + url.trim() + ", so DuckDuckGo was searched for it instead."
+      : opened.kind === "search"
+        ? "Searched DuckDuckGo for " + (opened.query ?? url.trim()) + "."
+        : undefined;
+    return sendParsed(reply, BrowserStatusResponseSchema, {
+      ...(await ctx.browser.status()),
+      navigation: { kind: opened.kind, ...(opened.query !== undefined ? { query: opened.query } : {}), fellBack: opened.fellBack, ...(notice !== undefined ? { notice } : {}) },
+    });
   });
 
   app.post("/api/browser/action", async (request, reply) => {

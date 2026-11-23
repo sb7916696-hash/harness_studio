@@ -2,12 +2,15 @@
  * GET  /api/autopilot          status, last report, next run, what is new, what waits for the user
  * POST /api/autopilot/run      start a run now (returns at once; 202 started, 200 when one is already going)
  * PUT  /api/autopilot/consent  { desktop: boolean } the one-time desktop consent
+ * GET  /api/autopilot/catalog  applications, providers and models tracked separately (inventory/exposure.ts), with UNCONNECTABLE apps and why
+ * POST /api/autopilot/desktop/:id/inspect  read-only look at one allowed desktop app's window (403 without the user's consent for that app)
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ServerContext } from "../context.js";
 import { parseBody } from "../errors.js";
 import type { InventoryService } from "../inventory/index.js";
+import { liveExposure } from "./catalog.js";
 import { liveDeps } from "./live.js";
 import { Autopilot } from "./service.js";
 import { setAutopilotRerun } from "./trigger.js";
@@ -36,6 +39,14 @@ export function registerAutopilotRoutes(app: FastifyInstance, ctx: ServerContext
     const body = parseBody(ConsentSchema, req.body);
     ctx.routerSettings.setDesktopConsent(body.desktop);
     return autopilot.status();
+  });
+  app.get("/api/autopilot/catalog", async () => liveExposure(ctx, inventory));
+  app.post("/api/autopilot/desktop/:id/inspect", async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
+    if (ctx.desktop.app(id) === undefined) return reply.code(404).send({ error: "Not a desktop app THE-VEL knows: " + id });
+    // The same consent as Connect: the per-app switch (or the one-time consent). Without it the window is not even listed.
+    if (!ctx.desktop.allowed(id)) return reply.code(403).send({ error: "Desktop consent is off for " + id + ": THE-VEL does not look at its window until you allow it (Settings, Routing, Apps)." });
+    return reply.send({ inspection: await ctx.desktop.inspect(id) });
   });
   return autopilot;
 }

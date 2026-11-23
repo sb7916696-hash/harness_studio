@@ -20,10 +20,11 @@
  */
 import { planBridge, taskNeedsOf } from "./bridge.js";
 import { chooseEffort } from "./effort.js";
-import { levelLabel, type Level } from "./levels.js";
+import { compareLevels, levelIndex, levelLabel, type Level } from "./levels.js";
 import type { CostClass, ModelCandidate, ModelRouter } from "./models.js";
 import type { Difficulty } from "./rate.js";
 import type { Router } from "./router.js";
+import type { TaskAnalysis } from "./task-analysis.js";
 
 export interface RankExplain {
   level: Level;
@@ -140,4 +141,83 @@ export async function rankWithExplanation(models: ModelRouter, router: Pick<Rout
   // Apps whose control was not read yet are read in the background: the next view shows their mode, model and effort.
   for (const c of ranked) if (c.kind === "cli-text" && models.controlSnapshot(c.agentId) === null) models.warmControl(c.agentId);
   return ranked.map((c, i) => ({ rank: i + 1, key: c.key, label: c.label, kind: c.kind, score: Math.round(c.score * 10) / 10, tier: c.tier, level: c.level, why: c.why, explain: explainCandidate(c, task, router, models) }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Task-aware selection (Phase 8 B): the ranked list judged against a task analysis. Pure: it reads
+// RankedCandidate rows only. Never sends hard work to a weak model just because it is available, never
+// spends a powerful one on trivial work when an adequate one exists, and says so plainly when nothing
+// reaches the minimum level.
+// ---------------------------------------------------------------------------------------------
+export interface SelectionInput {
+  analysis: Pick<TaskAnalysis, "complexity" | "minLevel" | "critical" | "requiredCapabilities">;
+  /** Minutes the task is expected to take, so an open window too short for it is flagged. */
+  estimatedMinutes?: number;
+}
+
+export interface SelectionRow {
+  key: string;
+  label: string;
+  level: Level;
+  /** adequate: meets the minimum; below-minimum: ranked but too weak; resting: unavailable now. */
+  status: "adequate" | "below-minimum" | "resting";
+  /** Levels above the task's class: a powerful model on a small task. */
+  overkill: number;
+  /** Position in the original ranking (the policy score order). */
+  rank: number;
+  notes: string[];
+}
+
+export interface Selection {
+  /** The pick, or null when no available candidate meets the minimum. */
+  chosen: RankedCandidate | null;
+  /** Adequate candidates in the order they should be tried. */
+  order: RankedCandidate[];
+  rows: SelectionRow[];
+  /** The strongest available candidate under the minimum, only to be offered to the user, never taken silently. */
+  bestBelowMinimum: RankedCandidate | null;
+  /** Said to the user, in words, whenever the minimum is not met or a trade-off is involved. */
+  message: string;
+  /** True when proceeding would need the user's approval (nothing meets the minimum). */
+  needsApproval: boolean;
+}
+
+/** Orders the adequate candidates: the level closest to the task's class first (a level above costs more than needed), ties by the policy rank. */
+export function selectForTask(ranked: RankedCandidate[], input: SelectionInput): Selection {
+  const { analysis } = input;
+  const target = analysis.complexity;
+  const rows: SelectionRow[] = ranked.map((c, i) => {
+    const notes: string[] = [];
+    const resting = c.explain.rest !== null;
+    const meets = compareLevels(c.level, analysis.minLevel) >= 0;
+    if (resting) notes.push("resting: " + (c.explain.rest?.reason ?? ""));
+    else if (!meets) notes.push("level " + c.level + " is under the minimum " + analysis.minLevel);
+    if (c.explain.windowMin !== null && input.estimatedMinutes !== undefined && c.explain.windowMin > 0 && c.explain.windowMin < input.estimatedMinutes) notes.push("window has " + c.explain.windowMin + " min, task needs about " + input.estimatedMinutes + " (progress is saved before it ends)");
+    if (c.explain.windowMin === 0) notes.push("its daily window is used up");
+    if (c.explain.levelBasis === "estimate" && levelIndex(target) >= 2) notes.push("level is an estimate, not a measured benchmark");
+    return { key: c.key, label: c.label, level: c.level, status: resting ? "resting" : meets ? "adequate" : "below-minimum", overkill: Math.max(0, levelIndex(c.level) - levelIndex(target)), rank: i, notes };
+  });
+  const adequate = rows.filter((r) => r.status === "adequate" && !(ranked[r.rank]!.explain.windowMin === 0));
+  const byKey = new Map(ranked.map((c) => [c.key, c]));
+  // Trivial work: the adequate candidate with the least overkill goes first, so a MAX model is not spent on a typo.
+  // Hard work: the closest level at or above the class, then by policy rank; a candidate under the class but over the minimum comes after.
+  const dist = (r: SelectionRow): number => {
+    const d = levelIndex(r.level) - levelIndex(target);
+    return d >= 0 ? d : Math.abs(d) + 0.5;
+  };
+  const sorted = [...adequate].sort((a, b) => dist(a) - dist(b) || a.rank - b.rank);
+  for (const r of sorted) if (r.overkill >= 2) r.notes.push("more powerful than this task needs (" + r.overkill + " levels above), used only because nothing closer is available");
+  const order = sorted.map((r) => byKey.get(r.key)!);
+  const belowRows = rows.filter((r) => r.status === "below-minimum" && !(ranked[r.rank]!.explain.windowMin === 0)).sort((a, b) => levelIndex(b.level) - levelIndex(a.level) || a.rank - b.rank);
+  const bestBelow = belowRows.length > 0 ? byKey.get(belowRows[0]!.key)! : null;
+  const chosen = order[0] ?? null;
+  let message: string;
+  if (chosen !== null) {
+    message = "Chosen " + chosen.label + " (level " + chosen.level + ") for a " + target + " task (minimum " + analysis.minLevel + ")" + (rows.find((r) => r.key === chosen.key)!.overkill >= 2 ? "; no closer level was available" : "") + ".";
+  } else if (bestBelow !== null) {
+    message = "No available candidate meets the minimum level " + analysis.minLevel + " for this " + target + " task" + (analysis.critical ? " (critical: it is not lowered)" : "") + ". The best available is " + bestBelow.label + " (level " + bestBelow.level + "); using it needs your approval.";
+  } else {
+    message = "No candidate is available for this task: " + (ranked.length === 0 ? "none is connected." : "every candidate is resting or its window is used up.");
+  }
+  return { chosen, order, rows, bestBelowMinimum: bestBelow, message, needsApproval: chosen === null && bestBelow !== null };
 }

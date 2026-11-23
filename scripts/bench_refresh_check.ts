@@ -3,12 +3,15 @@
  * then per-source status and sample scoreFor/scoreDetail results.
  * Run from the repo root: npx tsx scripts/bench_refresh_check.ts
  * A source that fails is retried up to 3 times in total, a minute apart, before it is reported failed.
+ * Phase 7: also prints the typed records (counts by evidence status), per-capability levels for the sample models, and, with
+ * `--json <file>`, writes the per-source results (ok/failed, why, record counts) to that file.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BenchmarkStore } from "../packages/server/src/benchmarks/store.js";
 import { SOURCES } from "../packages/server/src/benchmarks/sources.js";
+import { deriveCapabilityLevels } from "../packages/server/src/router/levels.js";
 
 const TRIES = 3;
 const WAIT_MS = 60_000;
@@ -62,6 +65,30 @@ for (const id of SAMPLES) {
     continue;
   }
   for (const s of plain.sources) console.log("    " + s.id.padEnd(10), "conf=" + s.confidence, "pct=" + s.percentile, "rating=" + Math.round(s.rating * 1000) / 1000, "as \"" + s.name.slice(0, 70) + "\"");
+}
+
+const records = store.records();
+const byStatus: Record<string, number> = {};
+for (const r of records) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+console.log("\n== records ==\ntotal=" + records.length + " byStatus=" + JSON.stringify(byStatus));
+
+console.log("\n== per-capability levels (measured evidence only) ==");
+const capsOf = (id: string) => Object.fromEntries(Object.entries(store.capabilityScores(id)).map(([k, v]) => [k, { score: v.score, sources: v.sources.map((s) => s.id), status: v.status, stale: v.stale }]));
+for (const id of SAMPLES) {
+  const lv = deriveCapabilityLevels(id, { capabilities: capsOf });
+  console.log(id.padEnd(18), Object.values(lv).map((l) => l.capability + "=" + (l.level ?? "unmeasured") + (l.score !== null ? "(" + l.score + (l.stale ? ",OUTDATED" : "") + ")" : "")).join(" "));
+}
+
+const jsonAt = process.argv.indexOf("--json");
+if (jsonAt > 0 && process.argv[jsonAt + 1] !== undefined) {
+  const perSource = SOURCES.map((d) => {
+    const c = store.data().sources[d.id];
+    const recs = records.filter((r) => r.sourceId === d.id);
+    const st: Record<string, number> = {};
+    for (const r of recs) st[r.status] = (st[r.status] ?? 0) + 1;
+    return { id: d.id, capability: d.meta.capability, ok: lastError[d.id] === undefined && c !== undefined, tries: tries[d.id] ?? 0, error: lastError[d.id] ?? null, entries: c?.entries.length ?? 0, records: recs.length, recordsByStatus: st, publishedAt: c?.publishedAt ?? null, url: c?.sourceUrl ?? null, metric: c?.metric ?? null };
+  });
+  fs.writeFileSync(process.argv[jsonAt + 1]!, JSON.stringify({ at: new Date().toISOString(), perSource, byStatus }, null, 2));
 }
 
 fs.rmSync(dir, { recursive: true, force: true });

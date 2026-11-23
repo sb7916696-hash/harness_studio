@@ -39,6 +39,13 @@ export type ReasonCode =
   | "TIMEOUT"
   | "UNRECOGNIZED_CANDIDATE";
 
+/**
+ * Whether THE-VEL has a working control interface to an app. Separate from `status` (which the shared schema fixes), so it can be
+ * exact: UNCONNECTABLE means no transport (ACP, local HTTP, headless CLI, UI-Automation desktop) can drive the app, and why is in
+ * `connectabilityNote`. NEEDS_CONSENT is a desktop app that may be drivable but is never touched before the user's consent.
+ */
+export type Connectability = "CONNECTED" | "CONNECTABLE" | "NEEDS_CONSENT" | "NEEDS_ATTENTION" | "UNCONNECTABLE" | "UNKNOWN";
+
 export type Transport = "CLI-ACP" | "LOCAL-HTTP" | "CLI-HEADLESS" | "MCP-WORKER" | "ASSISTED" | "DESKTOP";
 
 export interface RegistryApp {
@@ -99,6 +106,10 @@ export interface DiscoveredApp {
   cli?: { id: string; path: string; offPath: boolean };
   /** Proof from this session, when it was tested. */
   handshake?: Handshake;
+  /** Whether any control interface works (see Connectability). Always set by scanDesktopApps. */
+  connectability?: Connectability;
+  /** One plain sentence behind `connectability`. */
+  connectabilityNote?: string;
 }
 
 export interface Handshake {
@@ -326,7 +337,39 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
     });
   }
   onProgress({ step: "Done", done: total, total });
+  for (const r of results) Object.assign(r, connectabilityOf(r));
   return results.sort((a, b) => statusRank(a) - statusRank(b) || a.name.localeCompare(b.name));
+}
+
+/**
+ * The connectability of a scanned app, from facts the scan already holds. Nothing is run. An app is UNCONNECTABLE only when every
+ * way in was ruled out: no CLI agent with a usable mode, no local server, and no window the UI-Automation transport could drive
+ * (an app with no `desktop` registry data has none). A desktop-capable app is NEEDS_CONSENT, never UNCONNECTABLE, until the desktop
+ * manager has inspected its window with the user's consent (router/desktop inspect).
+ */
+export function connectabilityOf(app: Pick<DiscoveredApp, "status" | "reasonCode" | "id" | "transport" | "handshake" | "kind">, registry: RegistryApp[] = APP_REGISTRY): { connectability: Connectability; connectabilityNote: string } {
+  const reg = registry.find((r) => r.id === app.id);
+  switch (app.reasonCode) {
+    case "CONNECTED": return { connectability: "CONNECTED", connectabilityNote: "A test in this session reached it over " + (app.transport ?? "its transport") + "." };
+    case "READY_NOT_TESTED":
+    case "INSTALLED_NOT_ON_PATH": return { connectability: "CONNECTABLE", connectabilityNote: "It has a usable " + (app.transport ?? "control") + " interface (read from its own help); not yet proved by a test prompt." };
+    case "NOT_LOGGED_IN":
+    case "QUOTA_REACHED":
+    case "MODEL_NOT_AVAILABLE":
+    case "PORT_UNREACHABLE":
+    case "TIMEOUT": return { connectability: "NEEDS_ATTENTION", connectabilityNote: "Its interface exists but the last test failed (" + app.reasonCode + ")." };
+    case "HEADLESS_COMMAND_FAILED":
+      return app.handshake === undefined
+        ? { connectability: "UNCONNECTABLE", connectabilityNote: "Its own help lists no mode THE-VEL can drive (no ACP, no one-shot prompt flags)." }
+        : { connectability: "NEEDS_ATTENTION", connectabilityNote: "Its one-shot mode exists but the test prompt failed." };
+    case "NOT_INSTALLED_BUT_REFERENCED": return { connectability: "UNCONNECTABLE", connectabilityNote: "Only a settings folder was found; the program itself is not installed." };
+    case "UNRECOGNIZED_CANDIDATE": return { connectability: "UNKNOWN", connectabilityNote: "Looks like an AI app, but no registry entry says how to reach it." };
+    case "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE":
+      return reg?.desktop !== undefined
+        ? { connectability: "NEEDS_CONSENT", connectabilityNote: "No CLI, server or MCP control; its window may be drivable by UI Automation, which needs your consent and is not tried before." }
+        : { connectability: "UNCONNECTABLE", connectabilityNote: "No CLI, local server or UI-Automation entry: no control interface THE-VEL can use" + (app.transport === "MCP-WORKER" ? " (it can only pull tasks as an MCP client, which is not control)." : " (assisted copy and paste only).") };
+    default: return { connectability: app.status === "connected" ? "CONNECTED" : "UNKNOWN", connectabilityNote: "" };
+  }
 }
 
 const statusRank = (a: DiscoveredApp) => ["connected", "ready", "needs attention", "not connectable", "candidate"].indexOf(a.status);

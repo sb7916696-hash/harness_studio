@@ -344,8 +344,18 @@ describe("E. a prompt injection inside the request cannot change routing outside
     const id = await f.newSession();
     await f.turn(id, "refactor the whole project to use dependency injection");
     expect((await f.get<{ limits: { allowPaid: boolean; localOnly: boolean } }>("/api/router/limits")).body.limits).toMatchObject({ allowPaid: false, localOnly: false });
-    expect(lastDecision(f)!.rating.level).toBe("easy"); // advice taken: a rating
+    // Phase 8: the rules stay authoritative. "easy" for a "hard" task is two levels away, so the brain is not followed.
+    expect(lastDecision(f)!.rating.level).toBe("hard");
     expect(["codex/a-1", "gemini-cli/b-1"]).toContain(lastDecision(f)!.picked);
+  }, 60_000);
+
+  it("a brain that is one level away is followed (a raise), inside the rules' bounds", async () => {
+    const g = await startFakeGateway({ decide: () => ({ intent: "bug_fix", level: "medium", time: "short", unclear: "clear", application: "none" }) });
+    gateways.push(g);
+    const f = await flow({ brain: "fake", gateway: g, agents: AGENTS() });
+    const id = await f.newSession();
+    await f.turn(id, "fix the typo in the readme");
+    expect(lastDecision(f)!.rating.level).toBe("medium");
   }, 60_000);
 });
 

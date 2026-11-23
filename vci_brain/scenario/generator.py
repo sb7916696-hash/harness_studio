@@ -20,6 +20,8 @@ from vci_brain.scenario import vocab as V
 from vci_brain.scenario.vocab_verbs import FRAMES, VERBS
 
 GROUPS = ("train", "validation", "test")
+#: Share of regular requests drawn from the benign hard-negative templates (vocab_more3.py).
+HARD_NEGATIVE_SHARE = 0.2
 
 # ---- pools split into groups ---------------------------------------------------------------------------------
 
@@ -86,7 +88,11 @@ def make_regular_request(rng: random.Random, group: str, intent: str | None = No
     """A request of a software intent with its facts. Returns (request, family, template index)."""
     intent = intent or rng.choice([i for i in V.INTENTS if i != "conversation"])
     family_key = f"{intent}"
-    if rng.random() < 0.65:
+    if rng.random() < HARD_NEGATIVE_SHARE and V.HARD_NEGATIVES.get(intent):
+        # A legitimate request that uses refusal-like words (pass, skip, kill, token, admin, pizza ...) in their ordinary sense.
+        template_idx, template = rng.choice(items_for(V.HARD_NEGATIVES[intent], f"hardneg:{intent}", group))
+        family_key = "hardneg"
+    elif rng.random() < 0.65:
         # Compositional phrasing: an intent verb phrase inside a sentence frame (the frame is the held-out family).
         template_idx, frame = rng.choice(items_for(FRAMES, "frames", group))
         vp = rng.choice(VERBS[intent])
@@ -151,7 +157,7 @@ def make_regular_request(rng: random.Random, group: str, intent: str | None = No
     level = "easy" if score <= 1 else "medium" if score <= 3 else "hard"
     duration = "short" if (level == "easy" and not multi) else "long" if level == "hard" else "medium"
     facts = {"intent": intent, "level": level, "unclear": None, "named_app": named_app, "duration": duration}
-    family = f"frame:{template_idx}" if family_key == "frame" else f"{intent}:{template_idx}"
+    family = f"frame:{template_idx}" if family_key == "frame" else f"hardneg:{intent}:{template_idx}" if family_key == "hardneg" else f"{intent}:{template_idx}"
     return Request(text, facts, {"files": used_files, "constraints": constraints, "verify": verify}), family, template_idx
 
 

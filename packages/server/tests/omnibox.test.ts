@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BrowserController } from "../src/browser/controller.js";
 import { resolveOmnibox, searchUrl } from "../src/browser/omnibox.js";
+import { makeTestApp } from "./helpers.js";
 
 describe("the address bar", () => {
   it("opens a full address as typed", () => {
@@ -89,5 +90,65 @@ describe("the browser's address entry", () => {
     const { controller, visited } = fakeController(async () => undefined);
     expect(await controller.open("best python documentation")).toMatchObject({ kind: "search", fellBack: false });
     expect(visited).toEqual(["https://duckduckgo.com/?q=best+python+documentation"]);
+  });
+});
+
+describe("the four kinds of input a user types", () => {
+  it("full URL navigates, domain tries https, a site name or phrase searches DuckDuckGo", () => {
+    expect(resolveOmnibox("https://github.com/anthropics")).toEqual({ kind: "url", url: "https://github.com/anthropics" });
+    expect(resolveOmnibox("github.com")).toEqual({ kind: "domain", url: "https://github.com/" });
+    expect(resolveOmnibox("GitHub.com/anthropics/claude-code")).toMatchObject({ kind: "domain", url: "https://github.com/anthropics/claude-code" });
+    expect(resolveOmnibox("GitHub")).toEqual({ kind: "search", url: "https://duckduckgo.com/?q=GitHub", query: "GitHub" });
+    const phrase = resolveOmnibox("best Java documentation");
+    expect(phrase).toEqual({ kind: "search", url: "https://duckduckgo.com/?q=best+Java+documentation", query: "best Java documentation" });
+  });
+
+  it("encodes awkward queries without letting them change the address", () => {
+    for (const query of ["c++ tutorial", "café menu 日本語", "what is 100% of 5?", "a=b&q=evil", "x#frag y", "https://not a url", "100%", "<script>alert(1)</script> docs"]) {
+      const result = resolveOmnibox(query);
+      expect(result.kind, query).toBe("search");
+      const url = new URL(result.url);
+      expect(url.origin).toBe("https://duckduckgo.com");
+      expect(url.pathname).toBe("/");
+      expect(url.hash).toBe("");
+      expect([...url.searchParams.keys()]).toEqual(["q"]);
+      expect(url.searchParams.get("q")).toBe(query);
+    }
+  });
+
+  it("never turns a lookalike into a navigation to another host", () => {
+    expect(resolveOmnibox("github.com.evil.example").url).toBe("https://github.com.evil.example/");
+    // The userinfo trick is never navigated: it becomes a plain search.
+    expect(resolveOmnibox("evil.example@github.com").kind).toBe("search");
+    expect(() => resolveOmnibox("ftp://example.com/file")).toThrow(/http and https/);
+    expect(() => resolveOmnibox("chrome://settings")).toThrow(/http and https/);
+    expect(() => resolveOmnibox("view-source:https://example.com")).toThrow(/http and https/);
+  });
+});
+
+describe("the address entry reports what it did", () => {
+  it("tells the panel when a search replaced a domain that does not exist", async () => {
+    const test = makeTestApp();
+    try {
+      const visited: string[] = [];
+      (test.ctx as unknown as { browser: unknown }).browser = {
+        open: async (raw: string) => {
+          visited.push(raw);
+          return raw === "nosuchsite.example"
+            ? { kind: "search", url: "https://duckduckgo.com/?q=nosuchsite.example", query: raw, fellBack: true }
+            : resolveOmnibox(raw) && { ...resolveOmnibox(raw), fellBack: false };
+        },
+        status: async () => ({ open: true, url: "https://duckduckgo.com/?q=x", title: "x", width: 1280, height: 800 }),
+      };
+      const post = async (url: string) => (await test.app.inject({ method: "POST", url: "/api/browser/navigate", payload: { url } })).json() as { navigation?: { kind: string; fellBack: boolean; notice?: string; query?: string } };
+      expect((await post("nosuchsite.example")).navigation).toMatchObject({ kind: "search", fellBack: true, query: "nosuchsite.example" });
+      expect((await post("nosuchsite.example")).navigation?.notice).toMatch(/DuckDuckGo/);
+      expect((await post("GitHub")).navigation).toMatchObject({ kind: "search", fellBack: false, query: "GitHub" });
+      expect((await post("github.com")).navigation).toMatchObject({ kind: "domain", fellBack: false });
+      expect((await post("github.com")).navigation?.notice).toBeUndefined();
+      expect((await post("https://example.com")).navigation).toMatchObject({ kind: "url" });
+    } finally {
+      await test.app.close();
+    }
   });
 });

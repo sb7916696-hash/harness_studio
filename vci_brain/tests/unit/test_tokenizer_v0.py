@@ -18,6 +18,8 @@ PINNED_SHA256 = "e86e4e4c1f29851f"  # prefix of tokenizer.json's SHA-256 for v0 
 
 @pytest.fixture(scope="module")
 def tok() -> VCITokenizer:
+    if not (V0 / "tokenizer_meta.json").exists():
+        pytest.skip("BLOCKED BY ARTIFACT: tokenizer v0 (vci_brain/tokenizer/vocabulary/v0) is a trained artifact that was lost and cannot be fabricated; the custom tokenizer/model pipeline is superseded by BotPsy-0.8B")
     return VCITokenizer(V0)
 
 

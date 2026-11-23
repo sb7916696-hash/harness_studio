@@ -6,17 +6,26 @@ import type { InventoryService } from "../inventory/index.js";
 import { levelResolver } from "../router/levels.js";
 import type { DesktopManager } from "../router/desktop/index.js";
 import { scannedAgents, scannedApps, startScan } from "../routes/router.js";
+import { defaultRunnerDeps } from "../benchmarks/routes.js";
+import { planRun, RunBodySchema } from "../benchmarks/runner.js";
+import { buildCandidates } from "../inventory/index.js";
+import { liveExposure } from "./catalog.js";
 import type { AutopilotDeps, DesktopService } from "./types.js";
 
 export const toScannedApp = (a: DiscoveredApp) => ({
   id: a.id, name: a.name, cli: a.cli !== undefined, desktop: APP_REGISTRY.some((r) => r.id === a.id && r.desktop !== undefined),
   installed: a.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED",
+  ...(a.connectability !== undefined ? { connectability: a.connectability } : {}), ...(a.connectabilityNote !== undefined ? { connectabilityNote: a.connectabilityNote } : {}),
 });
 
 /** The desktop manager as the narrow service the autopilot uses. */
 export function desktopServiceFrom(manager: DesktopManager): DesktopService {
   return {
     list: () => manager.view().map((v) => ({ id: v.id, name: v.name, installed: v.installed, running: v.running, allowed: v.allowed, ready: v.state === "ready" })),
+    inspect: async (id, signal) => {
+      const r = await manager.inspect(id, signal);
+      return r === null ? null : { connectability: r.connectability, reason: r.reason, authState: r.authState };
+    },
     connect: async (id, signal) => {
       const r = await manager.connect(id, signal !== undefined ? { signal } : {});
       return { ok: r.ok, reason: r.reason };
@@ -54,6 +63,21 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
     connections: { view: () => ctx.connections.view().map((c) => ({ agentId: c.agentId, name: c.name, state: c.state })), connect: (a) => ctx.connections.connect(a) },
     desktop: desktopServiceFrom(ctx.desktop),
     desktopConsent: () => ctx.routerSettings.desktopConsent,
+    catalog: () => liveExposure(ctx, inventory),
+    quota: () => ctx.router.resting(),
+    candidates: async () => {
+      const r = ctx.router;
+      const report = await inventory.get(false);
+      const cs = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), desktop: () => ctx.desktop.readyApps() });
+      return cs.map((c) => ({ app: c.app, state: c.state, routable: c.routable, via: c.via }));
+    },
+    // Planning only: dryRun is forced, so the runner classifies each target and calls nothing.
+    internalBenchPlan: async (agentIds) => {
+      if (agentIds.length === 0) return [];
+      const body = RunBodySchema.parse({ targets: agentIds.slice(0, 20).map((agentId) => ({ kind: "cli", agentId })), dryRun: true });
+      const { plan } = await planRun(body, defaultRunnerDeps(ctx.app, ctx));
+      return plan.map((p) => ({ label: p.label, cost: p.cost, decision: p.decision, reason: p.reason }));
+    },
     brain: async () => {
       const s = ctx.openclaw.settings();
       if (!s.enabled || !s.useBrain) return { enabled: false, healthy: null, note: "the OpenClaw brain is off (nothing to check)" };

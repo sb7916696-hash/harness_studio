@@ -17,6 +17,8 @@
  *
  * Everything the user may want to rename or recalibrate is in LEVEL_TABLE and the constants below.
  */
+import type { Capability } from "../benchmarks/types.js";
+import { CAPABILITY_IDS } from "../benchmarks/types.js";
 import type { Tier } from "../model-pool.js";
 import type { Difficulty } from "./rate.js";
 
@@ -338,6 +340,91 @@ export function deriveLevel(s: LevelSignals, deps: LevelDeps = {}): LevelResult 
   return unmeasured ? { ...out, unmeasured: true } : out;
 }
 
+/* ------------------------------------------------------------ per-capability levels */
+
+/** What a capability scorer reports for one capability: a 0..100 score and where it came from (benchmarks/store.ts capabilityScores). */
+export interface CapabilityScore {
+  score: number;
+  /** Benchmark ids behind the score. */
+  sources: string[];
+  /** Evidence status of the best source: VERIFIED, REPORTED, ... (benchmarks/records.ts). */
+  status: string;
+  /** Every source behind it is OUTDATED. */
+  stale: boolean;
+}
+export type CapabilityScorer = (modelId: string) => Partial<Record<Capability, CapabilityScore>>;
+/** Pass-rate evidence from the harness's own verified outcomes (outcomes/reliability.ts modelReliability). */
+export type ReliabilityScorer = (modelId: string) => { score: number; effectiveN: number } | null;
+
+/**
+ * Reliability is a pass RATE (0..1), not a percentile, so it has its own bands. Not calibrated on a population (there is none yet):
+ * a proposal, used only with at least RELIABILITY_MIN_N of decayed evidence, and reported as basis "outcomes".
+ */
+export const RELIABILITY_BANDS: ReadonlyArray<{ id: Level; min: number }> = [
+  { id: "low", min: 0 }, { id: "medium", min: 0.5 }, { id: "high", min: 0.7 }, { id: "max", min: 0.85 }, { id: "extra", min: 0.95 },
+];
+export const RELIABILITY_MIN_N = 10;
+
+export interface CapabilityLevel {
+  capability: Capability;
+  /** null when unmeasured: a capability with no measured evidence has no level (it is never guessed from a name or the overall level). */
+  level: Level | null;
+  basis: "benchmark" | "outcomes" | "none";
+  unmeasured: boolean;
+  score: number | null;
+  /** Evidence status of the best source (VERIFIED, REPORTED, OUTDATED, ...), when measured. */
+  evidence: string | null;
+  /** The evidence is all OUTDATED: the level is the last known, not a current one. */
+  stale: boolean;
+  sources: string[];
+  reasons: string[];
+}
+
+export interface CapabilityDeps {
+  capabilities?: CapabilityScorer;
+  reliability?: ReliabilityScorer;
+}
+
+/** The level a pass rate reaches (RELIABILITY_BANDS). */
+export function levelFromPassRate(rate: number): Level {
+  let out: Level = "low";
+  for (const b of RELIABILITY_BANDS) if (rate >= b.min) out = b.id;
+  return out;
+}
+
+/**
+ * Levels per capability from measured evidence only. Each entry says its basis and whether it is unmeasured; the overall level
+ * (deriveLevel) is a separate answer and is not used to fill a gap.
+ */
+export function deriveCapabilityLevels(modelId: string, deps: CapabilityDeps = {}): Record<Capability, CapabilityLevel> {
+  let measured: Partial<Record<Capability, CapabilityScore>> = {};
+  try { measured = deps.capabilities?.(modelId) ?? {}; } catch { measured = {}; }
+  let rel: { score: number; effectiveN: number } | null = null;
+  try { rel = deps.reliability?.(modelId) ?? null; } catch { rel = null; }
+  const out = {} as Record<Capability, CapabilityLevel>;
+  for (const cap of CAPABILITY_IDS) {
+    if (cap === "reliability") {
+      if (rel !== null && Number.isFinite(rel.score) && rel.effectiveN >= RELIABILITY_MIN_N) {
+        out[cap] = { capability: cap, level: levelFromPassRate(rel.score), basis: "outcomes", unmeasured: false, score: Math.round(rel.score * 100), evidence: "VERIFIED", stale: false, sources: ["outcome ledger"],
+          reasons: ["verified pass rate " + Math.round(rel.score * 100) + "% over " + Math.round(rel.effectiveN) + " decayed outcomes"] };
+      } else {
+        out[cap] = { capability: cap, level: null, basis: "none", unmeasured: true, score: null, evidence: null, stale: false, sources: [],
+          reasons: [rel === null ? "no verified outcomes for this model" : "only " + Math.round(rel.effectiveN * 10) / 10 + " decayed outcomes (needs " + RELIABILITY_MIN_N + ")"] };
+      }
+      continue;
+    }
+    const m = measured[cap];
+    if (m === undefined || !Number.isFinite(m.score)) {
+      out[cap] = { capability: cap, level: null, basis: "none", unmeasured: true, score: null, evidence: null, stale: false, sources: [], reasons: ["no benchmark measures " + cap + " for this model (unmeasured)"] };
+      continue;
+    }
+    const level = levelFromScore(m.score);
+    out[cap] = { capability: cap, level, basis: "benchmark", unmeasured: false, score: Math.round(m.score), evidence: m.status, stale: m.stale, sources: m.sources,
+      reasons: ["benchmark score " + Math.round(m.score) + " (" + m.sources.join(", ") + "), evidence " + m.status + (m.stale ? ", OUTDATED" : "")] };
+  }
+  return out;
+}
+
 /**
  * The shared resolver the server configures once at start (context.ts): benchmark scores and manual
  * overrides plug in here, and every call site (router list, inventory candidates, pool view) asks it.
@@ -346,6 +433,17 @@ export class LevelResolver {
   private scorer: BenchmarkScorer | undefined;
   private overrider: LevelOverride | undefined;
   private sourcer: BenchmarkSourcer | undefined;
+  private capDeps: CapabilityDeps = {};
+
+  /** Plugs in per-capability evidence (benchmarks/routes.ts does this at start). Separate from `configure` so neither replaces the other. */
+  configureCapabilities(deps: CapabilityDeps): void {
+    this.capDeps = deps;
+  }
+
+  /** Levels per capability for a model id, each with its basis and `unmeasured`. */
+  resolveCapabilities(modelId: string): Record<Capability, CapabilityLevel> {
+    return deriveCapabilityLevels(modelId, this.capDeps);
+  }
 
   configure(deps: LevelDeps): void {
     this.scorer = deps.score;

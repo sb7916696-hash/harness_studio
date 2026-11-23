@@ -14,7 +14,10 @@ import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliA
 import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource } from "../router/desktop/index.js";
 import { LEVEL_TABLE, LEVELS, levelResolver, type Level } from "../router/levels.js";
-import { explainCandidate, rankWithExplanation } from "../router/ranking.js";
+import { explainCandidate, rankWithExplanation, selectForTask } from "../router/ranking.js";
+import { analyzeTask } from "../router/task-analysis.js";
+import { buildTaskPrompt } from "../router/prompt-builder.js";
+import { estimateUsage } from "../router/quota-policy.js";
 import { badRequest, notFound, parseBody, parseParams, parseQuery, sendParsed } from "../errors.js";
 
 /** Proof from this session's connection tests, by app or agent id. */
@@ -74,6 +77,16 @@ export async function prepareAgents(ctx: Omit<ServerContext, "app">, onStep: (st
   // (keepAgentsReady, after the connections).
 }
 
+/**
+ * A desktop-capable app's connectability once the desktop manager knows more than the scan (an inspection or a failed Connect showed no
+ * usable window); otherwise the scan's own value stays. Additive fields: the shared schema does not list them.
+ */
+function desktopConnectabilityOf(ctx: ServerContext, app: { id: string }): { connectability?: string; connectabilityNote?: string } {
+  const v = ctx.desktop.view().find((d) => d.id === app.id);
+  if (v === undefined || v.connectability === "NEEDS_CONSENT" || v.connectability === "UNKNOWN") return {};
+  return { connectability: v.connectability, connectabilityNote: v.inspection?.reason ?? v.statusText };
+}
+
 function view(ctx: ServerContext): RouterView {
   return {
     thinking: ctx.routerSettings.thinking,
@@ -82,7 +95,7 @@ function view(ctx: ServerContext): RouterView {
     scan: {
       ...scan,
       // An app the user allowed and connected as a desktop chat is "ready (desktop)": a way in beyond the assisted note.
-      apps: scan.apps.map((app) => ({ ...app, ...(ctx.desktop.isReady(app.id) ? { status: "ready (desktop)" as const, transport: "DESKTOP", humanReason: "Allowed and connected as a desktop chat: the router can send it prompts through its window." } : {}), testing: testing.has(app.cli?.id ?? app.id), bridge: (ctx.bridge.lastSeen.get(app.id) ?? 0) > Date.now() - 90_000 })),
+      apps: scan.apps.map((app) => ({ ...app, ...(ctx.desktop.isReady(app.id) ? { status: "ready (desktop)" as const, transport: "DESKTOP", humanReason: "Allowed and connected as a desktop chat: the router can send it prompts through its window.", connectability: "CONNECTED" as const, connectabilityNote: "Connected over the desktop (UI Automation) transport." } : desktopConnectabilityOf(ctx, app)), testing: testing.has(app.cli?.id ?? app.id), bridge: (ctx.bridge.lastSeen.get(app.id) ?? 0) > Date.now() - 90_000 })),
       agents: scan.agents.map((a) => ({ ...a, inRouter: a.ready })),
       mcpApps: MCP_APPS.map((m) => ({ id: m.id, name: m.name, file: m.file(), present: mcpAppPresent(m), connected: mcpAppConnected(m) })),
       added: [],
@@ -301,6 +314,16 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     const q = parseQuery(z.object({ level: z.enum(["easy", "medium", "hard"]), resting: z.enum(["0", "1"]).optional() }), request.query);
     const candidates = await rankWithExplanation(ctx.modelRouter, ctx.router, q.level, { includeResting: q.resting !== "0" });
     return reply.send({ level: q.level, candidates, leftOut: ctx.modelRouter.describeRejections() });
+  });
+  // Task analysis for a prompt: class, minimum level, the structured prompt (version + hash) and the candidate selection with its explanation. Runs nothing.
+  app.post("/api/router/analyze", async (request, reply) => {
+    const b = parseBody(z.object({ prompt: z.string().min(1).max(50_000), verifyCommand: z.string().max(500).nullable().optional() }), request.body);
+    const analysis = analyzeTask(b.prompt);
+    const prompt = buildTaskPrompt(analysis, { verifyCommand: b.verifyCommand ?? null });
+    const ranked = await rankWithExplanation(ctx.modelRouter, ctx.router, analysis.difficulty, { includeResting: true });
+    const usage = estimateUsage(analysis.complexity);
+    const selection = selectForTask(ranked, { analysis, estimatedMinutes: usage.minutes });
+    return reply.send({ analysis, prompt: { version: prompt.version, hash: prompt.hash, sections: prompt.sections, text: prompt.text }, estimate: usage, selection: { chosen: selection.chosen?.key ?? null, order: selection.order.map((c) => c.key), rows: selection.rows, message: selection.message, needsApproval: selection.needsApproval } });
   });
   app.get("/api/router/cli", async (_request, reply) => sendParsed(reply, CliRouterViewSchema, await routerView()));
   // Try every agent's ways again now (after signing in, or an update).

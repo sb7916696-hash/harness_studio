@@ -18,6 +18,7 @@ export { parseGgufHeader } from "./disk.js";
 export { scanApps, effortFromHelp } from "./apps.js";
 export { buildCandidates, toWireCandidates, type RouterCandidate, type CandidateDeps } from "./candidates.js";
 export { scrubString, redactDeep } from "./redact.js";
+export { buildExposure, nameParts, type Exposure, type ApplicationRecord, type ProviderRecord, type ModelExposure, type ProviderIntegration, type ExposureInputs } from "./exposure.js";
 
 const realFetch: FetchLike = (url, init) => fetch(url, init as RequestInit) as unknown as ReturnType<FetchLike>;
 

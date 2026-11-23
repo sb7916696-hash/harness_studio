@@ -1,15 +1,20 @@
 /**
  * The normalised benchmark cache, `<dataDir>/benchmarks/cache.json` (like the outcome ledger and
  * router stores: plain JSON under the data dir, best-effort writes). Refresh is user-triggered
- * (POST /api/benchmarks/refresh); nothing here fetches on its own. Every source is fetched, retried,
+ * (POST /api/benchmarks/refresh) or by the autopilot's scheduled refresh (autopilot/run.ts); nothing here fetches on its own, and
+ * scoring reads only this cache, never the network (no web research per prompt). Every source is fetched, retried,
  * timed and cached on its own, so one failing source never discards another's data.
+ *
+ * Cache version 2 (Phase 7) adds per-source provenance (`meta`) and the typed `records` (records.ts). A version 1 file is migrated on load
+ * and written back as version 2.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { defaultDataDir } from "@harness-studio/harness";
 import { SourceIndex, THRESHOLD } from "./match.js";
-import { SOURCES } from "./sources.js";
-import type { BenchmarkCache, BenchmarkSource, FetchLike, MatchResult, SourceAttempt, SourceKind } from "./types.js";
+import { CAPABILITIES, bestStatus, buildRecords, effectiveStatus, freshnessOf, metaFor, migrateCache, reage, scoredCapability, type BenchmarkRecord, type Freshness } from "./records.js";
+import { NOT_INGESTED, SOURCES } from "./sources.js";
+import type { BenchmarkCache, BenchmarkSource, Capability, EvidenceStatus, EvidenceQuality, FetchLike, MatchResult, SourceAttempt, SourceKind } from "./types.js";
 
 /** A source fetched successfully within this long is not fetched again unless forced. */
 export const MIN_REFRESH_MS = 6 * 3_600_000;
@@ -63,6 +68,34 @@ export interface ScoreDetail {
   sources: ScoreSource[];
 }
 
+export interface CapabilitySource {
+  id: string;
+  benchmark: string;
+  /** The benchmark's own name for the model. */
+  name: string;
+  rating: number;
+  /** 0..100 within that source. */
+  percentile: number;
+  confidence: number;
+  /** Evidence status of the matched row, as of now (OUTDATED when its date is older than OUTDATED_AFTER_DAYS). */
+  status: EvidenceStatus;
+  freshness: Freshness["state"];
+  publishedAt: string | null;
+  evidenceQuality: EvidenceQuality;
+}
+
+/** The measured evidence behind one capability of one model. Never built from a name or a vendor claim. */
+export interface CapabilityEvidence {
+  capability: Capability;
+  /** Mean percentile (0..100) of the model in the sources of this capability that matched it confidently. */
+  score: number;
+  sources: CapabilitySource[];
+  /** The best status among the sources used. */
+  status: EvidenceStatus;
+  /** True when every source behind the score is OUTDATED: the number is kept but should not be taken as current. */
+  stale: boolean;
+}
+
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
   ms <= 0 || signal.aborted
     ? Promise.resolve()
@@ -76,7 +109,8 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
         signal.addEventListener("abort", done, { once: true });
       });
 
-const empty = (): BenchmarkCache => ({ version: 1, sources: {}, lastAttempt: null });
+const empty = (): BenchmarkCache => ({ version: 2, sources: {}, lastAttempt: null });
+const rowKey = (r: BenchmarkRecord): string => [r.sourceId, r.model, r.benchmark, r.evaluationConfig].join("\u0000");
 
 export class BenchmarkStore {
   private cache: BenchmarkCache = empty();
@@ -94,8 +128,13 @@ export class BenchmarkStore {
   private load(): void {
     if (this.file === null) return;
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, "utf-8")) as BenchmarkCache;
-      if (raw.version === 1 && typeof raw.sources === "object" && raw.sources !== null) this.cache = { ...empty(), ...raw };
+      const parsed: unknown = JSON.parse(fs.readFileSync(this.file, "utf-8"));
+      const migrated = migrateCache(parsed, this.now());
+      if (migrated !== null) {
+        this.cache = { ...empty(), ...migrated };
+        // A version 1 file is rewritten as version 2 once, so the migration happens one time.
+        if (migrated.migratedFrom !== undefined) this.save();
+      }
     } catch { /* no cache yet, or a torn file: start empty */ }
   }
 
@@ -126,6 +165,9 @@ export class BenchmarkStore {
       sourceUrl: s.sourceUrl,
     }));
     /* Every registered source, fetched or not, with how its last attempt went (source id -> ok/error). */
+    const records = this.records();
+    const byStatus: Record<string, number> = {};
+    for (const r of records) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
     const sourceStatus = SOURCES.map((d) => {
       const c = this.cache.sources[d.id];
       const a = this.cache.attempts?.[d.id];
@@ -140,10 +182,18 @@ export class BenchmarkStore {
         ...(c !== undefined
           ? { ...(c.publishedAt !== undefined ? { publishedAt: c.publishedAt } : {}), ageHours: Math.round(((t - c.retrievedAt) / 3_600_000) * 10) / 10, metric: c.metric }
           : {}),
+        capability: d.meta.capability,
+        evidence: d.meta.status,
+        evidenceQuality: d.meta.evidenceQuality,
+        countsTowardOverall: d.meta.overall,
       };
     });
     const last = this.cache.lastAttempt;
-    return { sources, sourceStatus, lastAttempt: last, nextRefreshAllowedAt: last !== null && last.ok ? last.at + MIN_REFRESH_MS : null };
+    return {
+      sources, sourceStatus, lastAttempt: last, nextRefreshAllowedAt: last !== null && last.ok ? last.at + MIN_REFRESH_MS : null,
+      records: { total: records.length, byStatus },
+      notIngested: NOT_INGESTED,
+    };
   }
 
   /**
@@ -189,7 +239,8 @@ export class BenchmarkStore {
           }
           const signal = AbortSignal.any([deadline.signal, AbortSignal.timeout(sourceTimeoutMs)]);
           try {
-            this.cache.sources[def.id] = await def.fetch({ fetch: fetchFn, now: this.now(), signal, requestTimeoutMs });
+            const got = await def.fetch({ fetch: fetchFn, now: this.now(), signal, requestTimeoutMs });
+            this.cache.sources[def.id] = got.meta !== undefined ? got : { ...got, meta: def.meta };
             ok = true;
           } catch (e) {
             error = deadline.signal.aborted ? deadlineText : (e as Error).message || "request failed";
@@ -207,6 +258,8 @@ export class BenchmarkStore {
     for (const d of todo) if (perSource[d.id]?.ok !== true) errors[d.id] = perSource[d.id]?.error ?? "request failed";
     this.cache.attempts = { ...(this.cache.attempts ?? {}), ...perSource };
     this.cache.lastAttempt = { at: this.now(), ok: Object.keys(errors).length === 0, errors, sources: perSource };
+    this.cache.version = 2;
+    this.cache.records = buildRecords(this.cache.sources, this.now());
     this.indexes.clear();
     this.sortedRatings.clear();
     this.save();
@@ -220,6 +273,30 @@ export class BenchmarkStore {
       this.indexes.set(src.id, i);
     }
     return i;
+  }
+
+  /**
+   * Every normalised record (public sources and internal runs), with freshness and status evaluated as of now: a row fetched long
+   * ago reads OUTDATED without needing a refresh.
+   */
+  records(): BenchmarkRecord[] {
+    const t = this.now();
+    const pub = this.cache.records ?? buildRecords(this.cache.sources, t);
+    return [...pub, ...(this.cache.internal ?? [])].map((r) => reage(r, t));
+  }
+
+  /** Stores internal-benchmark records (graded by tests, see internal.ts). A record with the same source/model/benchmark/config is replaced. */
+  addInternalRecords(recs: readonly BenchmarkRecord[]): void {
+    const by = new Map((this.cache.internal ?? []).map((r) => [rowKey(r), r] as const));
+    for (const r of recs) by.set(rowKey(r), r);
+    this.cache.internal = [...by.values()];
+    this.cache.version = 2;
+    this.save();
+  }
+
+  private isOverall(sourceId: string): boolean {
+    const s = this.cache.sources[sourceId];
+    return s === undefined ? true : metaFor(s).overall;
   }
 
   /** The benchmark rows for a harness model id, one per source that has it confidently. */
@@ -248,7 +325,8 @@ export class BenchmarkStore {
    * times. Null when no source matched.
    */
   scoreDetail(modelId: string, opts: { threshold?: number; task?: "coding" | "general" } = {}): ScoreDetail | null {
-    const ms = this.matches(modelId, opts.threshold ?? THRESHOLD);
+    // Only the sources the thresholds were calibrated on count here (meta.overall); later sources feed capabilityScores.
+    const ms = this.matches(modelId, opts.threshold ?? THRESHOLD).filter((m) => this.isOverall(m.sourceId));
     if (ms.length === 0) return null;
     const rows: ScoreSource[] = ms.map((m) => {
       const kind: SourceKind = this.cache.sources[m.sourceId]?.kind ?? SOURCES.find((d) => d.id === m.sourceId)?.kind ?? "general";
@@ -265,6 +343,45 @@ export class BenchmarkStore {
     const w = rows.reduce((a, r) => a + r.weight, 0);
     const mean = rows.reduce((a, r) => a + r.weight * r.percentile, 0) / w;
     return { score: Math.round(Math.min(100, Math.max(0, mean)) * 10) / 10, sources: rows };
+  }
+
+  /**
+   * Per-capability measured evidence for a model id: for each capability a public leaderboard measures, the mean percentile of the
+   * model in that capability's sources that matched it confidently. A capability with no matching source is simply absent (unmeasured):
+   * it is never filled from the overall score, a name or a vendor claim. Popularity and general aggregates are never used here.
+   * Sources whose row is OUTDATED are used only when no current source exists, and then `stale` is true.
+   */
+  capabilityScores(modelId: string, opts: { threshold?: number } = {}): Partial<Record<Capability, CapabilityEvidence>> {
+    const t = this.now();
+    const byCap = new Map<Capability, CapabilitySource[]>();
+    for (const m of this.matches(modelId, opts.threshold ?? THRESHOLD)) {
+      const src = this.cache.sources[m.sourceId];
+      if (src === undefined) continue;
+      const meta = metaFor(src);
+      const cap = scoredCapability(meta.capability);
+      if (cap === null) continue;
+      // The matched row's own date (the newest of the effort variants averaged), else the source's.
+      const names = m.variants > 1 ? m.name.split(" | ") : [m.name];
+      const dates = src.entries.filter((e) => names.includes(e.name)).map((e) => e.detail?.publishedAt ?? src.publishedAt).filter((d): d is string => typeof d === "string").sort();
+      const published = dates.at(-1) ?? src.publishedAt ?? null;
+      const f = freshnessOf(published, src.retrievedAt, t);
+      const row: CapabilitySource = {
+        id: m.sourceId, benchmark: meta.benchmarkName, name: m.name, rating: m.rating,
+        percentile: Math.round(this.percentile(m) * 10) / 10, confidence: m.confidence,
+        status: effectiveStatus(meta.status, f), freshness: f.state, publishedAt: published, evidenceQuality: meta.evidenceQuality,
+      };
+      byCap.set(cap, [...(byCap.get(cap) ?? []), row]);
+    }
+    const out: Partial<Record<Capability, CapabilityEvidence>> = {};
+    for (const cap of CAPABILITIES) {
+      const all = byCap.get(cap);
+      if (all === undefined) continue;
+      const current = all.filter((s) => s.status !== "OUTDATED" && s.status !== "UNKNOWN");
+      const used = current.length > 0 ? current : all;
+      const mean = used.reduce((a, s) => a + s.percentile, 0) / used.length;
+      out[cap] = { capability: cap, score: Math.round(Math.min(100, Math.max(0, mean)) * 10) / 10, sources: used, status: bestStatus(used.map((s) => s.status)), stale: current.length === 0 };
+    }
+    return out;
   }
 
   /** 0..100 (see scoreDetail), or null when unmatched. */

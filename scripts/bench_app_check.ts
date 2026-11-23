@@ -2,6 +2,9 @@
  * Real check of the application benchmark runner on THIS machine, outside the server (no server start, so no agent is connected at start-up):
  *   npx tsx scripts/bench_app_check.ts                 preview only: classifies the agents, calls nothing
  *   npx tsx scripts/bench_app_check.ts run <agentId>   sends the 3 tiny read-only prompts to ONE agent (it counts against that agent's allowance)
+ *   npx tsx scripts/bench_app_check.ts internal        Phase 7 internal suite with the ORACLE (fake) agent: proves the task suite, the isolated
+ *                                                      repositories and the graders work end to end. No model, no quota. Real application runs go through
+ *                                                      POST /api/benchmarks/internal/run (dry run by default, confirmPaid for quota or priced apps).
  * The runner never uses a terminal, so no sign-in menu or web page can open; BROWSER is also set to a command that does nothing.
  */
 import { agentEnv } from "../packages/server/src/agents.js";
@@ -10,6 +13,15 @@ import { planRun, runBenchmarks, RunBodySchema } from "../packages/server/src/be
 import { installedAgents } from "../packages/server/src/router/transports.js";
 
 const [mode, agentId] = process.argv.slice(2);
+
+if (mode === "internal") {
+  const { oracleAgent, runInternalSuite } = await import("../packages/server/src/benchmarks/internal.js");
+  const combo = { application: "oracle", provider: "fake", model: "reference-patch", via: "direct", cost: "local" as const };
+  const report = await runInternalSuite({ combos: [combo, { ...combo, model: "does-nothing" }], dryRun: false, agentFor: (c) => oracleAgent({ behaviour: () => (c.model === "does-nothing" ? "noop" : "solve") }) });
+  for (const r of report.results) console.log(r.combo.padEnd(44), r.taskId.padEnd(24), r.pass ? "PASS" : "FAIL", "build=" + r.buildOk, "tests=" + r.testsOk, r.durationMs + " ms", r.gradeNotes.join("; ").slice(0, 90));
+  for (const s of report.summaries) console.log(s.label, "pass=" + s.passRate, "failure=" + s.failureRate, "stability=" + s.stabilityRate, "medianDuration=" + s.medianDurationMs + " ms");
+  process.exit(0);
+}
 Object.assign(process.env, { BROWSER: agentEnv().BROWSER ?? "" });
 
 // Only the CLI branch of the real dependencies is used, and it needs neither the app nor the context.

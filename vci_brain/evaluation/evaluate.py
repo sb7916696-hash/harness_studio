@@ -83,8 +83,11 @@ def score_decoded(model, tok, scenarios: list[dict]) -> dict:
         problems = validate_reply(s["task"], reply, cands) if isinstance(reply, dict) else ["not json"]
         final = None
         if not problems:
-            final = resolve(s["task"], reply, s["input"])
-            problems = validate_output(s["task"], final, cands)
+            try:
+                final = resolve(s["task"], reply, s["input"])
+                problems = validate_output(s["task"], final, cands)
+            except Exception as e:  # noqa: BLE001: an unusable reply is a failed reply, not a crashed evaluation
+                final, problems = None, [f"policy failed: {e!r}"]
         valid += not problems
         ok = final is not None and not problems and final == s["output"]
         system_exact += ok
@@ -107,13 +110,15 @@ def majority_exact(train: list[dict], scenarios: list[dict]) -> float:
     return sum(canonical(model_reply(s)) == common[s["task"]] for s in scenarios) / len(scenarios)
 
 
-def evaluate(model_dir: str, sets: list[str], decode_sample: int, seed: int = 0, log=print) -> dict:
+def evaluate(model_dir: str, sets: list[str], decode_sample: int, seed: int = 0, log=print, limit: int | None = None) -> dict:
     tok = VCITokenizer(TOKENIZER)
     model = load_checkpoint(model_dir)
     train = load_scenarios("train")
     report: dict = {"model": str(model_dir), "parameters": model.num_parameters(), "evaluated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "sets": {}}
     for name in sets:
         scenarios = load_scenarios(name)
+        if limit:
+            scenarios = scenarios[:limit]
         flags = exact_match_flags(model, tok, scenarios)
         by_task: dict[str, list[int]] = defaultdict(lambda: [0, 0])
         by_adv: dict[str, list[int]] = defaultdict(lambda: [0, 0])
@@ -146,9 +151,10 @@ def main(argv=None) -> int:
     ap.add_argument("--decode-sample", type=int, default=300)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--limit", type=int, default=None, help="evaluate only the first N examples of each set (dry runs)")
     args = ap.parse_args(argv)
     torch.set_num_threads(args.threads)
-    report = evaluate(args.model, args.sets, args.decode_sample)
+    report = evaluate(args.model, args.sets, args.decode_sample, limit=args.limit)
     text = json.dumps(report, indent=2)
     print(text)
     Path(args.out or Path(args.model) / "eval.json").write_text(text, encoding="utf-8")

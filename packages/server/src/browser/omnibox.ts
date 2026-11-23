@@ -51,6 +51,8 @@ function looksLikeDomain(host: string): boolean {
 export function resolveOmnibox(raw: string): OmniboxResult {
   const text = raw.trim();
   if (text === "") throw new Error("Type a web address or something to search for");
+  // "https://not a url" is a malformed address, not an instruction: offer the search instead of an error. Other schemes stay refused.
+  if (/^https?:\/\//i.test(text) && /\s/.test(text)) return { kind: "search", url: checkBrowserUrl(searchUrl(text)), query: text };
   if (SCHEME.test(text)) return { kind: "url", url: checkBrowserUrl(text) }; // refuses non-web schemes
   if (!/\s/.test(text)) {
     const parts = hostParts(text);

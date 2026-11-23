@@ -9,7 +9,7 @@ import { currentTurnOutcomes } from "./turn-scope.js";
 import type { ErrorClass, OutcomeInput } from "./types.js";
 
 export { OutcomeLedger, type TriageRow } from "./ledger.js";
-export { computeReliability, HALF_LIFE_DAYS, SMOOTHING_K } from "./reliability.js";
+export { computeReliability, modelReliability, HALF_LIFE_DAYS, SMOOTHING_K } from "./reliability.js";
 export { tieBreakByReliability } from "./tiebreak.js";
 export { classifyIntent, hashPrompt } from "./intent.js";
 export { runInTurnOutcomes, currentTurnOutcomes, settleTurnOutcomes, type HeldRow, type TurnOutcomes, type TurnVerdict } from "./turn-scope.js";

@@ -37,6 +37,8 @@ import { describeChanges, diffSnapshot, takeSnapshot, type Snapshot } from "./sn
 import type { Connections } from "./connect.js";
 import { namedFiles, taskBrief } from "./brief.js";
 import { isConversation, ratePrompt, type Difficulty, type Rating } from "./rate.js";
+import { analyzeTask, boundBrainRating, type TaskAnalysis } from "./task-analysis.js";
+import { compareLevels } from "./levels.js";
 import type { Router } from "./router.js";
 import { DEFAULT_LIMITS, type RouterLimits } from "./settings.js";
 import type { Runner } from "./transports.js";
@@ -122,6 +124,8 @@ export interface RouteState {
   estimatedTaskMinutes?: number;
   /** Why the last model refused the request as too large, when one did. */
   contextFailure?: string;
+  /** The structured analysis of the prompt in progress (task-analysis.ts): class, minimum level, critical, capabilities. */
+  analysis?: TaskAnalysis;
   /** The purpose title of the prompt in progress (router/purpose.ts); it names the session in the app. */
   title?: string;
   /** What the control prepared for each CLI candidate of the prompt in progress, so later steps do not prepare again. */
@@ -477,6 +481,8 @@ export class ModelRouter {
       let rating: Rating = chat ? { level: "easy", confidence: 1, why: ["conversation: fast path, no tools sent"] } : ratePrompt(prompt);
       delete state.handoffNote;
       delete state.contextFailure;
+      if (chat) delete state.analysis;
+      else state.analysis = analyzeTask(prompt);
       delete state.prepared;
       state.taskTokens = 0;
       const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
@@ -490,9 +496,13 @@ export class ModelRouter {
         } catch { /* the rules answer */ }
         if (advice !== null) {
           brainNote = advice.note;
+          // The rules stay authoritative: the brain's level counts only inside fixed bounds (task-analysis.ts boundBrainRating).
           if (advice.rating !== undefined && advice.rating.level !== rating.level) {
-            rating = advice.rating;
-            state.queue = await rankFor(rating.level);
+            const bounded = boundBrainRating(rating, state.analysis ?? analyzeTask(prompt), { level: advice.rating.level, confidence: advice.rating.confidence });
+            if (bounded.accepted) {
+              rating = advice.rating;
+              state.queue = await rankFor(rating.level);
+            } else if (bounded.note !== "") brainNote = (brainNote !== "" ? brainNote + "; " : "") + bounded.note;
           }
           if (advice.preferApp !== undefined) {
             const app = advice.preferApp;
@@ -501,6 +511,10 @@ export class ModelRouter {
         }
       }
       state.rating = rating;
+      // Honest about quality: when nothing in the queue reaches the task's minimum level, say so (the existing policy still tries the best).
+      if (!chat && state.analysis !== undefined && state.queue.length > 0 && state.queue.every((q) => compareLevels(q.level, state.analysis!.minLevel) < 0)) {
+        yield { type: "thinking-delta", text: "Quality: no connected model reaches the minimum level (" + state.analysis.minLevel + ") for this " + state.analysis.complexity + " task" + (state.analysis.critical ? " (critical)" : "") + "; the best available is " + state.queue[0]!.label + " (level " + state.queue[0]!.level + "). Check its result carefully.\n" };
+      }
       if (chat) {
         delete state.brief;
         delete state.title;

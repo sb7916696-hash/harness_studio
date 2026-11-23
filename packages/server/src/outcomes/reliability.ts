@@ -33,6 +33,18 @@ export interface ReliabilityIndex {
   score(q: { app: string; model: string; level: Level; intent?: Intent }): number | undefined;
 }
 
+/**
+ * One reliability figure for a MODEL across every app that ran it (the capability view in router/levels.ts has no app): the
+ * evidence-weighted mean of that model's cell scores, with the decayed evidence behind it. Model ids compare case-insensitively.
+ * Null when the ledger has no outcome of that model. (Verified gap: `ReliabilityIndex.score` needs an app.)
+ */
+export function modelReliability(rows: readonly ReliabilityRow[], model: string): { score: number; effectiveN: number } | null {
+  const mine = rows.filter((r) => r.model.toLowerCase() === model.toLowerCase());
+  const n = mine.reduce((a, r) => a + r.effectiveN, 0);
+  if (mine.length === 0 || n <= 0) return null;
+  return { score: round(mine.reduce((a, r) => a + r.score * r.effectiveN, 0) / n), effectiveN: round(n) };
+}
+
 export function computeReliability(outcomes: Outcome[], now: number): ReliabilityIndex {
   const cell = new Map<string, Acc>();
   const byLevel = new Map<string, Acc>();

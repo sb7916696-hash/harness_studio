@@ -49,7 +49,7 @@ interface Open {
 }
 
 /** The picker control in a snapshot: the stored hint, else a control whose name mentions "model", else a combo box or dropdown button near the input or the window top. */
-function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win: DesktopWindow, kind: "model" | "effort"): UiaNode | null {
+export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win: DesktopWindow, kind: "model" | "effort"): UiaNode | null {
   const byHint = hint !== undefined ? nodes.find((n) => visible(n) && n.type === hint.type && ((hint.automationId !== "" && n.automationId === hint.automationId) || (hint.automationId === "" && n.name === hint.name))) : undefined;
   if (byHint !== undefined) return byHint;
   const input = findInput(nodes)?.node ?? null;

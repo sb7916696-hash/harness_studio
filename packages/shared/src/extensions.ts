@@ -431,6 +431,16 @@ export const BrowserStatusResponseSchema = z.object({
   width: z.number(),
   height: z.number(),
   error: z.string().optional(),
+  /** What the last address-bar entry did: opened a page, or searched DuckDuckGo (and why). Absent for toolbar actions. */
+  navigation: z
+    .object({
+      kind: z.enum(["url", "domain", "search"]),
+      query: z.string().optional(),
+      /** The typed domain did not resolve, so the search for it was opened instead. */
+      fellBack: z.boolean(),
+      notice: z.string().optional(),
+    })
+    .optional(),
 });
 export const BrowserNavigateBodySchema = z.object({ url: z.string().min(1) });
 export const BrowserActionBodySchema = z.discriminatedUnion("action", [

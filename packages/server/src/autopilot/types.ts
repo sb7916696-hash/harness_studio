@@ -3,6 +3,7 @@
  * server comes in through `AutopilotDeps`, so a whole run can be driven with fakes (tests) or in dry-run (scripts/autopilot_check.ts).
  */
 import type { Level } from "../router/levels.js";
+import type { Exposure } from "../inventory/exposure.js";
 
 export type StepId = "scan" | "inventory" | "benchmarks" | "levels" | "cli-wiring" | "desktop-wiring" | "brain" | "report";
 export const STEP_ORDER: readonly StepId[] = ["scan", "inventory", "benchmarks", "levels", "cli-wiring", "desktop-wiring", "brain", "report"];
@@ -27,6 +28,9 @@ export interface ScannedApp {
   /** The app has a window THE-VEL could drive (only ever after consent). */
   desktop: boolean;
   installed: boolean;
+  /** Whether a control interface works (desktop-scan.ts Connectability); absent from older callers. */
+  connectability?: string;
+  connectabilityNote?: string;
 }
 
 export interface CliAgentRef {
@@ -75,6 +79,8 @@ export interface DesktopAppRow {
 /** The narrow view of router/desktop the autopilot uses. */
 export interface DesktopService {
   list(): DesktopAppRow[] | Promise<DesktopAppRow[]>;
+  /** Read-only look at an allowed app window (no typing, no click): null when consent or the per-app switch says no. Absent: not available. */
+  inspect?(appId: string, signal?: AbortSignal): Promise<{ connectability: string; reason: string; authState: string } | null>;
   connect(appId: string, signal?: AbortSignal): Promise<{ ok: boolean; reason: string }>;
 }
 
@@ -112,6 +118,17 @@ export interface AutopilotDeps {
   desktop: DesktopService | null;
   desktopConsent(): boolean;
   brain(): Promise<BrainOutput>;
+  /**
+   * Applications, providers and models joined (inventory/exposure.ts). Pure reads of what the other modules hold: no network, no
+   * prompt. Absent: the report step skips this part.
+   */
+  catalog?(): Promise<Exposure>;
+  /** Routing candidates as the router would see them now (inventory/candidates.ts). */
+  candidates?(): Promise<Array<{ app: string; state: string; routable: boolean; via: string | null }>>;
+  /** The router resting list: models and apps set aside after quota, rate limit, billing, auth or busy errors. */
+  quota?(): Array<{ key: string; until: number; reason: string; state?: string }>;
+  /** Internal benchmark scheduling: the DRY-RUN plan for these CLI agents (what would run, what is skipped and why). It never calls an app. */
+  internalBenchPlan?(agentIds: string[]): Promise<Array<{ label: string; cost: string; decision: string; reason: string }>>;
   /** Step time caps; defaults below. */
   timeoutMs?: Partial<Record<StepId, number>>;
   /** Dry run: wiring steps only print what they would do. */
@@ -136,6 +153,15 @@ export interface ReportFacts {
   desktopApps: number;
   signInNeeded: Array<{ id: string; name: string }>;
   failingSources: Array<{ id: string; failures: number; error: string }>;
+  /** Installed apps with no working control interface, and why (UNCONNECTABLE). */
+  unconnectable?: Array<{ id: string; name: string; why: string }>;
+  /** Applications, providers and models tracked separately: counts only (rows: GET /api/autopilot/catalog). */
+  catalog?: Exposure["summary"];
+  /** Models or apps the router has set aside now, from real errors. */
+  quota?: Array<{ key: string; state: string; until: number; reason: string }>;
+  candidates?: { total: number; routable: number; notRoutable: Array<{ app: string; state: string }> };
+  /** The planned (never executed) internal benchmark run. */
+  internalBench?: { planned: number; wouldRun: number; wouldSkip: number };
 }
 
 export interface Report {

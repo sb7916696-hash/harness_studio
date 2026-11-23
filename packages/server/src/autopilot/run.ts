@@ -85,6 +85,10 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     return { status: "ok", summary: scan.apps.length + " app" + (scan.apps.length === 1 ? "" : "s") + " found (" + cli + " with a command line, " + desk + " with a window)", details: { apps: scan.apps.map((a) => a.id), cli, desktop: desk } };
   });
 
+  for (const a of scan.apps) {
+    if (a.installed && a.connectability === "UNCONNECTABLE") (facts.unconnectable ??= []).push({ id: a.id, name: a.name, why: a.connectabilityNote ?? "no working control interface" });
+  }
+
   // 2. device inventory: per-app models and effort
   await run("inventory", async () => {
     if (cache.inventory !== undefined && fresh("inventory", INVENTORY_FRESH_MS)) return { status: "skipped", summary: "read " + minutes(startedAt - cache.inventory.at) + " min ago, still fresh", details: { apps: inventory.length } };
@@ -167,13 +171,21 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     const eligible = rows.filter((r) => r.installed !== false && r.allowed);
     const off = rows.filter((r) => r.installed !== false && !r.allowed).length;
     const todo = eligible.filter((r) => r.running && !r.ready && startedAt - (state.desktopAttempts[r.id] ?? 0) >= DESKTOP_RETRY_MS);
-    if (deps.dryRun === true) return { status: "skipped", summary: "dry run: would connect " + (todo.length > 0 ? todo.map((r) => r.name).join(", ") : "nothing") + " (" + eligible.length + " switched on, " + off + " switched off)", details: { wouldConnect: todo.map((r) => r.id) } };
+    if (deps.dryRun === true) return { status: "skipped", summary: "dry run: would connect " + (todo.length > 0 ? todo.map((r) => r.name).join(", ") : "nothing") + " (each after a read-only inspection; " + eligible.length + " switched on, " + off + " switched off)", details: { wouldConnect: todo.map((r) => r.id) } };
     if (todo.length === 0) return { status: "skipped", summary: eligible.length === 0 ? "consent is on but no desktop app is switched on" + (off > 0 ? " (" + off + " switched off)" : "") : "nothing to connect: " + eligible.filter((r) => r.ready).length + " ready, " + eligible.filter((r) => !r.running && !r.ready).length + " not open", details: {} };
     const out: Array<{ id: string; ok: boolean; reason: string }> = [];
     // One at a time: each connect brings a window to the front.
     for (const r of todo) {
       if (opts.signal.aborted) break;
       next.desktopAttempts[r.id] = deps.now();
+      // A read-only look first (consent already holds): a window that shows no text and no message box is UNCONNECTABLE and nothing is typed into it.
+      const seen = await deps.desktop.inspect?.(r.id, opts.signal).catch(() => null);
+      if (seen != null && seen.connectability === "UNCONNECTABLE") {
+        (facts.unconnectable ??= []).push({ id: r.id, name: r.name, why: seen.reason });
+        out.push({ id: r.id, ok: false, reason: "UNCONNECTABLE: " + seen.reason });
+        continue;
+      }
+      if (seen != null && seen.authState === "sign-in-required" && !facts.signInNeeded.some((x) => x.id === r.id)) facts.signInNeeded.push({ id: r.id, name: r.name });
       const c = await deps.desktop.connect(r.id, opts.signal).catch((e: unknown) => ({ ok: false, reason: (e as Error).message }));
       out.push({ id: r.id, ok: c.ok, reason: c.reason });
     }
@@ -192,12 +204,47 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
   const finishedAt = deps.now();
   const reportBase = { trigger: opts.trigger, startedAt, finishedAt, new: newSince, levels: counts, facts };
   await run("report", async () => {
+    // Prepare what the router needs next, each part on its own so one failure costs only that part. Nothing here calls an app or a provider.
+    const prep: Record<string, unknown> = {};
+    const prepNotes: string[] = [];
+    const part = async (name: string, work: () => Promise<string | null>) => {
+      try { const note = await work(); if (note !== null) prepNotes.push(note); } catch (e) { prep[name + "Error"] = (e as Error).message.slice(0, 200); prepNotes.push(name + " failed"); }
+    };
+    await part("catalog", async () => {
+      if (deps.catalog === undefined) return null;
+      const c = await deps.catalog();
+      facts.catalog = c.summary;
+      for (const a of c.applications) {
+        if (a.installed && a.connectability === "UNCONNECTABLE" && a.kind !== "runtime" && !(facts.unconnectable ?? []).some((x) => x.id === a.appId)) (facts.unconnectable ??= []).push({ id: a.appId, name: a.name, why: a.connectabilityNote });
+      }
+      prep.catalog = c.summary;
+      return c.summary.applications + " apps, " + c.summary.providers + " providers, " + c.summary.models + " models (" + c.summary.selectable + " selectable)";
+    });
+    await part("quota", async () => {
+      if (deps.quota === undefined) return null;
+      const rest = deps.quota().filter((r) => r.until > deps.now());
+      facts.quota = rest.slice(0, 50).map((r) => ({ key: r.key, state: r.state ?? "unavailable", until: r.until, reason: r.reason.slice(0, 160) }));
+      return rest.length + " resting by quota or limits";
+    });
+    await part("candidates", async () => {
+      if (deps.candidates === undefined) return null;
+      const cs = await deps.candidates();
+      facts.candidates = { total: cs.length, routable: cs.filter((c) => c.routable).length, notRoutable: cs.filter((c) => !c.routable).slice(0, 30).map((c) => ({ app: c.app, state: c.state })) };
+      return facts.candidates.routable + " of " + cs.length + " routing candidates routable";
+    });
+    await part("internalBench", async () => {
+      if (deps.internalBenchPlan === undefined) return null;
+      const plan = await deps.internalBenchPlan(scan.agents.filter((a) => a.ready).map((a) => a.id));
+      facts.internalBench = { planned: plan.length, wouldRun: plan.filter((p) => p.decision === "run").length, wouldSkip: plan.filter((p) => p.decision !== "run").length };
+      prep.internalBench = plan.slice(0, 30);
+      return "internal benchmark planned (not run): " + facts.internalBench.wouldRun + " would run, " + facts.internalBench.wouldSkip + " skipped";
+    });
     const stepNames = steps.filter((s) => s.status === "failed").map((s) => s.step);
     for (const a of scan.apps) if (a.installed) next.apps[a.id] = { firstSeen: next.apps[a.id]?.firstSeen ?? deps.now(), version: scan.agents.find((g) => g.id === a.id)?.version ?? next.apps[a.id]?.version ?? null };
     // A CLI agent that was only connected after this run keeps its version, so it is not tried again until it changes.
     for (const g of scan.agents) next.apps[g.id] = { firstSeen: next.apps[g.id]?.firstSeen ?? deps.now(), version: g.version };
     next.lastRunAt = startedAt;
-    return { status: "ok", summary: stepNames.length === 0 ? "report saved" : "report saved; failed: " + stepNames.join(", "), details: {} };
+    return { status: "ok", summary: (stepNames.length === 0 ? "report saved" : "report saved; failed: " + stepNames.join(", ")) + (prepNotes.length > 0 ? "; " + prepNotes.join("; ") : ""), details: prep };
   });
   const finalSteps = steps.slice();
   const report: Report = { ...reportBase, finishedAt: deps.now(), durationMs: Math.max(0, deps.now() - startedAt), steps: finalSteps };

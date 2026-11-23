@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from vci_brain.inference.backends.base import Backend, BackendError
 
-BACKENDS = ("vci", "hf-llm", "gliclass", "fake")
+BACKENDS = ("vci", "hf-llm", "gliclass", "llama-server", "fake")
 
 
 def make_backend(name: str, model: str | None, threads: int = 4, **options) -> Backend:
@@ -16,6 +16,9 @@ def make_backend(name: str, model: str | None, threads: int = 4, **options) -> B
     if name == "gliclass":
         from vci_brain.inference.backends.gliclass_backend import GliclassBackend
         return GliclassBackend(model, threads, **options)
+    if name == "llama-server":
+        from vci_brain.inference.backends.llama_server import LlamaServerBackend
+        return LlamaServerBackend(model, threads, **options)
     if name == "fake":
         from vci_brain.inference.backends.fake import FakeBackend
         return FakeBackend(model or "ok", threads)

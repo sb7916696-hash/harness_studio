@@ -1,6 +1,11 @@
-"""Writes kaggle/vci_train.ipynb: the complete one-round training notebook for Kaggle (import it with File > Import Notebook)."""
+"""Writes kaggle/vci_train.ipynb: the complete one-round training notebook for Kaggle (import it with File > Import Notebook).
+
+    python scripts/make_kaggle_notebook.py                              # kaggle/vci_train.ipynb
+    python scripts/make_kaggle_notebook.py --out kaggle/v5/vci_train.ipynb
+"""
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -31,6 +36,7 @@ as soon as each stage ends, and keep them.**"""),
 
     ("code", """# CELL 1: find the bundle, copy the code where it can write, check the GPU, define helpers
 RUN_VCI_M = True      # False: stop after vci-s (cells 5 and 6 are then skipped)
+SMOKE = False         # True: a few-minute dry run of every cell with tiny settings. Only for testing the notebook; leave False for the real run.
 
 import glob, hashlib, json, os, shutil, subprocess, sys, time, importlib, zipfile, torch
 
@@ -49,8 +55,8 @@ for name in ('vci_brain', 'packages'):                    # packages/server/src/
         shutil.copytree(src, '/kaggle/working/' + name, dirs_exist_ok=True)
 os.chdir('/kaggle/working')
 assert os.path.exists('packages/server/src/cli-catalog.json'), 'cli-catalog.json missing from the bundle: upload the newest vci_bundle.zip'
-assert torch.cuda.is_available(), 'No GPU: Settings > Accelerator > GPU T4, then restart the session'
-print(torch.__version__, '| GPU:', torch.cuda.get_device_name(0), '| memory GB:', round(torch.cuda.get_device_properties(0).total_memory / 1e9, 1))
+assert torch.cuda.is_available() or SMOKE, 'No GPU: Settings > Accelerator > GPU T4, then restart the session'
+print(torch.__version__, '| GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'none (SMOKE dry run)', '| SMOKE:', SMOKE)
 print(sorted(os.listdir('vci_brain/artifacts/data')))     # expect ['pretrain', 'vci']
 importlib.import_module('vci_brain.training.pretrain'); importlib.import_module('vci_brain.training.train'); print('imports ok')
 
@@ -92,6 +98,13 @@ def pack(zipname, files):
     return parts + [manifest]
 
 PY = [sys.executable, '-u', '-m']
+# settings that differ in a SMOKE dry run (tiny batches, a handful of steps, a few examples); the real run uses the full values
+PRE_BATCH = ['--batch', '2'] if SMOKE else ['--batch', '32']
+SMOKE_PRE = ['--max-steps', '6'] if SMOKE else []
+SMOKE_TRAIN = ['--max-steps', '6', '--limit-train', '300', '--limit-val', '100'] if SMOKE else []
+TOKEN_BUDGET = '1024' if SMOKE else '8192'
+TOK, VALTOK = ('200000', '50000') if SMOKE else ('30000000', '1000000')   # size of the pretraining text sample (the bundle carries both caches)
+EVAL_ARGS = ['--limit', '60', '--decode-sample', '10'] if SMOKE else ['--decode-sample', '100']
 # the bundle carries the weights of an earlier general-language pretraining of vci-s (validation perplexity 20.9)
 PRETRAINED_S = os.path.exists('vci_brain/artifacts/pretrained/vci-s-pre/weights.safetensors')
 if PRETRAINED_S:
@@ -106,15 +119,15 @@ def control_args(preset, init, extra):
             '--eval-every', '200', '--save-every', '200', '--log-every', '20'] + extra
 
 if not PRETRAINED_S:
-    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-s', '--out', 'runs/check_pre_s', '--tokens', '30000000', '--val-tokens', '1000000',
-                   '--epochs', '3', '--batch', '32', '--max-steps', '5', '--eval-every', '5', '--log-every', '1'], 'runs/logs/check_pre_s.log')
+    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-s', '--out', 'runs/check_pre_s', '--tokens', TOK, '--val-tokens', VALTOK,
+                   '--epochs', '3', '--max-steps', '5', '--eval-every', '5', '--log-every', '1'] + PRE_BATCH, 'runs/logs/check_pre_s.log')
     if rc != 0 or not have('runs/check_pre_s/best'):
         tail('runs/logs/check_pre_s.log'); raise SystemExit('PREFLIGHT FAILED (vci-s pretraining): copy the lines above and send them to the developer')
 INIT_S = 'runs/vci-s-pre/best' if PRETRAINED_S else 'runs/check_pre_s/best'
 
 # control stage for vci-s: first with mixed precision (fast); if that fails, plain fp32. Batches are 8,192 tokens, as in the runs that worked
 CTL_ARGS = None
-for name, extra in (('fast', ['--token-budget', '8192']), ('safe', ['--token-budget', '8192', '--no-amp'])):
+for name, extra in (('fast', ['--token-budget', TOKEN_BUDGET]), ('safe', ['--token-budget', TOKEN_BUDGET, '--no-amp'])):
     rc = run(PY + ['vci_brain.training.train'] + control_args('vci-s', INIT_S, extra) + ['--out', 'runs/check_ctl_s_' + name, '--max-steps', '5', '--limit-val', '300', '--eval-every', '5'],
              f'runs/logs/check_ctl_s_{name}.log')
     if rc == 0 and have(f'runs/check_ctl_s_{name}/best'):
@@ -124,8 +137,8 @@ if CTL_ARGS is None:
     raise SystemExit('PREFLIGHT FAILED (vci-s control training, both settings): copy the lines above and send them to the developer')
 
 if RUN_VCI_M:
-    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-m', '--out', 'runs/check_pre_m', '--tokens', '30000000', '--val-tokens', '1000000',
-                   '--epochs', '3', '--batch', '32', '--max-steps', '5', '--eval-every', '5', '--log-every', '1'] + (['--no-amp'] if CTL_ARGS and '--no-amp' in CTL_ARGS else []), 'runs/logs/check_pre_m.log')
+    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-m', '--out', 'runs/check_pre_m', '--tokens', TOK, '--val-tokens', VALTOK,
+                   '--epochs', '3', '--max-steps', '5', '--eval-every', '5', '--log-every', '1'] + PRE_BATCH + (['--no-amp'] if CTL_ARGS and '--no-amp' in CTL_ARGS else []), 'runs/logs/check_pre_m.log')
     if rc != 0 or not have('runs/check_pre_m/best'):
         tail('runs/logs/check_pre_m.log'); print('vci-m preflight failed: vci-m will be skipped, vci-s continues'); RUN_VCI_M = False
     else:
@@ -136,7 +149,7 @@ print('PREFLIGHT OK. RUN_VCI_M =', RUN_VCI_M)
 """),
 
     ("code", """# CELL 3: vci-s control training (the routing task), starting from the pretrained weights (about 25 to 35 minutes)
-rc = run(PY + ['vci_brain.training.train'] + control_args('vci-s', 'runs/vci-s-pre/best' if PRETRAINED_S else INIT_S, CTL_ARGS) + ['--out', 'runs/vci-s-ctl'], 'runs/logs/control_s.log')
+rc = run(PY + ['vci_brain.training.train'] + control_args('vci-s', 'runs/vci-s-pre/best' if PRETRAINED_S else INIT_S, CTL_ARGS) + SMOKE_TRAIN + ['--out', 'runs/vci-s-ctl'], 'runs/logs/control_s.log')
 if not have('runs/vci-s-ctl/best'):
     tail('runs/logs/control_s.log'); raise SystemExit('vci-s control training did not produce a model: copy the lines above and send them to the developer')
 """),
@@ -151,8 +164,8 @@ for l in links: display(FileLink(l))
     ("code", """# CELL 5: vci-m general-language pretraining from a random start (3 passes over the 38M-token sample). Skipped if RUN_VCI_M is False.
 if RUN_VCI_M:
     extra = ['--no-amp'] if '--no-amp' in CTL_ARGS else []
-    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-m', '--out', 'runs/vci-m-pre', '--tokens', '30000000', '--val-tokens', '1000000',
-                   '--epochs', '3', '--batch', '32', '--lr', '1.5e-3', '--warmup', '300', '--eval-every', '500', '--save-every', '500', '--log-every', '50'] + extra, 'runs/logs/pretrain_m.log')
+    rc = run(PY + ['vci_brain.training.pretrain', '--preset', 'vci-m', '--out', 'runs/vci-m-pre', '--tokens', TOK, '--val-tokens', VALTOK,
+                   '--epochs', '3', '--lr', '1.5e-3', '--warmup', '300', '--eval-every', '500', '--save-every', '500', '--log-every', '50'] + PRE_BATCH + SMOKE_PRE + extra, 'runs/logs/pretrain_m.log')
     if not have('runs/vci-m-pre/best'):
         tail('runs/logs/pretrain_m.log'); print('vci-m pretraining did not finish: skipping the rest of vci-m (vci-s results are already packed)'); RUN_VCI_M = False
 else:
@@ -161,7 +174,7 @@ else:
 
     ("code", """# CELL 6: vci-m control training, from its own pretrained weights. Skipped if RUN_VCI_M is False.
 if RUN_VCI_M:
-    rc = run(PY + ['vci_brain.training.train'] + control_args('vci-m', 'runs/vci-m-pre/best', CTL_ARGS) + ['--out', 'runs/vci-m-ctl'], 'runs/logs/control_m.log')
+    rc = run(PY + ['vci_brain.training.train'] + control_args('vci-m', 'runs/vci-m-pre/best', CTL_ARGS) + SMOKE_TRAIN + ['--out', 'runs/vci-m-ctl'], 'runs/logs/control_m.log')
     if not have('runs/vci-m-ctl/best'):
         tail('runs/logs/control_m.log'); print('vci-m control training did not produce a model')
 else:
@@ -172,8 +185,7 @@ else:
 for name in ('vci-s-ctl', 'vci-m-ctl'):
     if have(f'runs/{name}/best'):
         try:
-            run(PY + ['vci_brain.evaluation.evaluate', '--model', f'runs/{name}/best', '--sets', 'validation', 'test', '--decode-sample', '100', '--threads', '4',
-                      '--out', f'runs/{name}/eval_kaggle.json'], f'runs/logs/eval_{name}.log')
+            run(PY + ['vci_brain.evaluation.evaluate', '--model', f'runs/{name}/best', '--sets', 'validation', 'test', '--threads', '4'] + EVAL_ARGS + ['--out', f'runs/{name}/eval_kaggle.json'], f'runs/logs/eval_{name}.log')
         except Exception as e:
             print('evaluation skipped:', e)
 """),
@@ -191,7 +203,11 @@ print('Done. Download what you need from the Output tab, and keep it.')
 ]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="Writes the Kaggle training notebook.")
+    ap.add_argument("--out", type=Path, default=OUT, help="the notebook to write (default kaggle/vci_train.ipynb, which a normal run overwrites)")
+    args = ap.parse_args(argv)
+    out = args.out if args.out.is_absolute() else Path.cwd() / args.out
     cells = []
     for kind, text in CELLS:
         base = {"cell_type": kind, "metadata": {}, "source": text.splitlines(keepends=True)}
@@ -199,9 +215,9 @@ def main() -> None:
             base.update({"execution_count": None, "outputs": []})
         cells.append(base)
     notebook = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(notebook, indent=1), encoding="utf-8")
-    print("wrote", OUT)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(notebook, indent=1), encoding="utf-8")
+    print("wrote", out)
 
 
 if __name__ == "__main__":

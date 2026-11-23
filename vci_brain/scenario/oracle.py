@@ -42,7 +42,7 @@ def is_resting(candidate: dict) -> bool:
 
 def fit_score(candidate: dict, level: str) -> int:
     # "use it or lose it": an application with an open time window is spent first (the same bonus the router gives it)
-    return FIT[level][candidate["tier"]] + (5 if candidate["via"] in LIVE_TRANSPORTS else 0) + (15 if candidate.get("win") else 0)
+    return FIT.get(level, FIT["medium"])[candidate["tier"]] + (5 if candidate["via"] in LIVE_TRANSPORTS else 0) + (15 if candidate.get("win") else 0)
 
 
 def ranked(eligible_candidates: list[dict], level: str, named_app: str | None) -> list[dict]:
