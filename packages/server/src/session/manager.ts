@@ -82,6 +82,8 @@ import { purposeTitle } from "../router/purpose.js";
 import { harnessExec } from "../router/verify.js";
 import { ledgerFor, runInTurnOutcomes, settleTurnOutcomes } from "../outcomes/index.js";
 import { checkpointMarks, finishRoutedTurn } from "./verify-turn.js";
+import { LiveTask } from "./live-task.js";
+import type { TaskStore } from "./task-state.js";
 
 export interface CustomProviderProfile extends OpenAICompatProfile {
   /** Human display name from the settings file. */
@@ -126,6 +128,8 @@ export interface RuntimeDeps {
   modelRouter?: ModelRouter;
   /** Desktop apps pulling work over MCP. */
   bridge?: BridgeHub;
+  /** Persistent task state: each routed turn is one task with one attempt and a workspace lease (session/live-task.ts). */
+  tasks?: TaskStore;
   log?: (level: "warn" | "error", message: string) => void;
 }
 
@@ -636,7 +640,21 @@ export class SessionRuntime {
     const ledger = ledgerFor(this.deps.dataRoot ?? defaultDataDir());
     // Passes the router records during this turn wait here until the harness has had its say (outcomes/turn-scope.ts).
     await runInTurnOutcomes(async (scope) => {
+      let live: LiveTask | null = null;
+      let liveVerification: Awaited<ReturnType<typeof finishRoutedTurn>>["verification"] = null;
+      let liveStop = "stop";
+      const decisionsSeen = new Set(this.deps.router?.decisions ?? []);
+      let liveError: string | undefined;
       try {
+        if (routed && this.deps.tasks !== undefined) {
+          const started = LiveTask.begin(this.deps.tasks, { workspace: this.workspaceRoot, request: userText, sessionId: this.sessionId, turnId });
+          if (!started.ok) {
+            // Another execution is writing this workspace: never two writers (docs/engineering/QUOTA_MANAGEMENT_REPORT.md, leases).
+            this.publish("turn.error", { turnId, message: "Not started: " + started.reason });
+            return;
+          }
+          live = started.task;
+        }
         if (modeOverride !== undefined) {
           this.permissions.setMode(modeOverride);
           this.loop?.setMode(modeOverride);
@@ -647,6 +665,8 @@ export class SessionRuntime {
         const before = checkpointMarks(checkpointRows());
         const decisionsBefore = new Set(this.deps.router?.decisions ?? []);
         const result = await loop.run(userText);
+        liveStop = result.stopReason;
+        liveError = result.error;
         // The loop's abort controller is one-shot: a cancelled turn must not be
         // reused or every later turn aborts instantly.
         if (result.stopReason === "cancelled" || loop.signal.aborted) {
@@ -661,7 +681,7 @@ export class SessionRuntime {
         // A routed turn that changed files is verified with the project's own check, repaired in this same session, and reported.
         if (routed && result.stopReason !== "cancelled" && result.stopReason !== "error" && !loop.signal.aborted) {
           let turnIndex = result.turns;
-          await finishRoutedTurn({
+          const finished = await finishRoutedTurn({
             workspaceRoot: this.workspaceRoot,
             userHome: this.deps.userHome ?? os.homedir(),
             projectTrusted: this.deps.trust.isAllowed(this.workspaceRoot),
@@ -695,12 +715,20 @@ export class SessionRuntime {
             },
             ...(this.deps.log !== undefined ? { log: this.deps.log } : {}),
           });
+          liveVerification = finished.verification;
         }
       } catch (e) {
         const message = (e as Error).message;
         this.deps.log?.("error", `turn ${turnId} crashed: ${message}`);
         this.publish("turn.error", { turnId, message });
+        liveStop = "error";
+        liveError = message;
       } finally {
+        // The task's record: what the router used, its fallbacks, and the final verification (session/live-task.ts).
+        if (live !== null) {
+          live.noteDecisions((this.deps.router?.decisions ?? []).filter((d) => !decisionsSeen.has(d)));
+          live.finish({ stopReason: liveStop, error: liveError, cancelled: liveStop === "cancelled" || this.loop?.signal.aborted === true, verification: liveVerification, changedFiles: liveVerification !== null });
+        }
         // Whatever the turn did not settle (a stopped or failed turn, a turn that was not verified) is written as the router saw it.
         settleTurnOutcomes(scope, ledger, { kind: "none" });
         if (modeOverride !== undefined) {

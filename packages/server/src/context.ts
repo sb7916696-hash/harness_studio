@@ -26,6 +26,7 @@ import { RuntimeManager, type CustomProviderProfile } from "./session/manager.js
 import { Scheduler } from "./schedules.js";
 import { SettingsController, customProfilesFromSettings } from "./settings.js";
 import { ModelPool } from "./model-pool.js";
+import { TaskStore } from "./session/task-state.js";
 import { MCP_APPS } from "./agents.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
@@ -66,6 +67,8 @@ export interface ServerContext {
   /** Chatbots and desktop apps driven through their windows: only after the user allows each one (router/desktop). */
   desktop: DesktopManager;
   bridge: BridgeHub;
+  /** Persistent task state: one task per routed turn, with attempts, a workspace lease and a final verification. */
+  tasks: TaskStore;
   /** The OpenClaw Gateway connection: off by default (openclaw/). */
   openclaw: OpenClawService;
   workspace: WorkspaceController;
@@ -282,7 +285,10 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     }),
     run: (id, task, signal) => bridge.run(id, "task", task, "", signal),
   });
+  // Tests keep task state in memory unless they set their own home, like the router rests.
+  const tasks = new TaskStore({ file: opts.userHome !== undefined || process.env.VITEST === undefined ? path.join(dataDir, "task-state.json") : null });
   const sessions = new RuntimeManager({
+    tasks,
     modelPool,
     router,
     modelRouter,
@@ -338,6 +344,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     connections,
     desktop,
     bridge,
+    tasks,
     openclaw,
     workspace,
     settings,

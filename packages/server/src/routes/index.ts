@@ -18,6 +18,7 @@ import { registerAutopilotRoutes } from "../autopilot/routes.js";
 import { registerOpenClawRoutes } from "../openclaw/index.js";
 import { registerInventoryRoutes } from "./inventory.js";
 import { registerPerformanceRoutes } from "../performance/index.js";
+import { registerTaskRoutes } from "./tasks.js";
 import { registerBenchmarkRoutes } from "../benchmarks/index.js";
 import { registerSessionRoutes } from "./sessions.js";
 import { registerSettingsRoutes } from "./settings.js";
@@ -39,6 +40,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ServerContext): void {
   registerOpenClawRoutes(app, ctx);
   registerOutcomeRoutes(app, ctx);
   registerPerformanceRoutes(app, ctx);
+  registerTaskRoutes(app, ctx);
   registerBenchmarkRoutes(app, ctx);
   // Every model this computer can reach: the pool's list, the router's live state, the Gateway when it is a provider, ready desktop apps.
   const inventory = registerInventoryRoutes(app, { router: ctx.router, openclaw: ctx.openclaw, get desktop() { return ctx.desktop; }, modelPool: ctx.modelPool });
