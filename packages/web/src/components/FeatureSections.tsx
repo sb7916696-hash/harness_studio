@@ -249,7 +249,7 @@ export function SchedulesSection() {
   return (
     <div className="flex flex-col gap-2" data-testid="schedules-section">
       <p className="text-[11px] leading-5 text-faint">
-        Runs a prompt on a schedule in this folder, as a new session. It only runs while THE-VEL is open. If a run needs
+        Runs a prompt on a schedule in this folder, as a new session. It only runs while UNIVERSAL-HARNESS is open. If a run needs
         your approval, it waits for you.
       </p>
       {tasks?.length === 0 && <div className="text-[11px] text-faint">Nothing scheduled.</div>}
@@ -352,7 +352,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error("THE-VEL UI crashed", error, info.componentStack);
+    console.error("UNIVERSAL-HARNESS UI crashed", error, info.componentStack);
   }
 
   override render(): ReactNode {

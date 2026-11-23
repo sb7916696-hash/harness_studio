@@ -1,5 +1,5 @@
 /**
- * THE-VEL shell: rail · header · stream · inspector, with the composer
+ * UNIVERSAL-HARNESS shell: rail · header · stream · inspector, with the composer
  * docked at the bottom and overlays for model/workspace/settings (master §11).
  */
 import { Suspense, lazy, useEffect, useState } from "react";

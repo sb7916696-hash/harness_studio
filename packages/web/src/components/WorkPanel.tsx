@@ -370,6 +370,7 @@ function BrowserView({ visible }: { visible: boolean }) {
   const [picking, setPicking] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [selection, setSelection] = useState<BrowserSelection | null>(null);
+  const [, setComment] = useState("");
   /** Drawing over the page: the tool in hand and the marks so far. The view stops following the page meanwhile. */
   const [drawTool, setDrawTool] = useState<DrawTool | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);

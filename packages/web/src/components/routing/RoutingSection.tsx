@@ -1,5 +1,5 @@
 /**
- * Settings → Routing: how THE-VEL decides where each prompt goes. The primary brain is the routing model hosted by OpenClaw; the
+ * Settings → Routing: how UNIVERSAL-HARNESS decides where each prompt goes. The primary brain is the routing model hosted by OpenClaw; the
  * CLI and desktop AI apps on this computer are the workers. This replaces the old single-page "Universal Router" screen; every
  * control it had is still here, split by purpose.
  */

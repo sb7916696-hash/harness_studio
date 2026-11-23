@@ -1,5 +1,5 @@
 /**
- * Routing → Autopilot: what THE-VEL does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
+ * Routing → Autopilot: what UNIVERSAL-HARNESS does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
  * connect CLI apps, and desktop apps only with your one-time consent). Nothing here needs a click except the consent switch.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -116,7 +116,7 @@ export function AutopilotTab() {
   return (
     <div className="flex flex-col gap-3" data-testid="autopilot-tab">
       <p className="text-[11px] leading-4 text-muted">
-        THE-VEL looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
+        UNIVERSAL-HARNESS looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
         each model's level and connects what it can. It never sends your prompts anywhere and never spends paid quota.
       </p>
 
@@ -131,8 +131,8 @@ export function AutopilotTab() {
             data-testid="autopilot-consent-toggle"
           />
           <span>
-            Let THE-VEL use my desktop apps
-            <span className="block text-[10px] leading-4 text-muted">THE-VEL may bring my consented desktop apps to the front and type a short test message into them.</span>
+            Let UNIVERSAL-HARNESS use my desktop apps
+            <span className="block text-[10px] leading-4 text-muted">UNIVERSAL-HARNESS may bring my consented desktop apps to the front and type a short test message into them.</span>
           </span>
         </label>
       </section>
@@ -153,7 +153,7 @@ export function AutopilotTab() {
           </div>
         )}
         {report === null ? (
-          <div className="text-[11px] text-faint" data-testid="autopilot-empty">No run has finished yet. The first one starts shortly after THE-VEL starts, or press Run now.</div>
+          <div className="text-[11px] text-faint" data-testid="autopilot-empty">No run has finished yet. The first one starts shortly after UNIVERSAL-HARNESS starts, or press Run now.</div>
         ) : (
           <ol className="flex flex-col" data-testid="autopilot-steps">
             {report.steps.map((s) => <StepRow key={s.step} s={s} />)}

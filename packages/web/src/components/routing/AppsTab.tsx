@@ -68,14 +68,14 @@ export function ScanPanel({ view, onScan, onConnectAll, onChanged }: { view: Rou
       </div>
       {scan.mcpApps.some((m) => m.present) && (
         <div className="mt-1 flex items-center gap-1.5">
-          <span className="text-[11px] text-muted">Apps that can call THE-VEL over MCP</span>
+          <span className="text-[11px] text-muted">Apps that can call UNIVERSAL-HARNESS over MCP</span>
           <button type="button" className={BUTTON + " ml-auto"} onClick={onConnectAll} data-testid="router-connect-all">Connect all</button>
         </div>
       )}
       {scan.mcpApps.filter((m) => m.present).map((m) => (
         <div key={m.id} className="flex items-center gap-1.5 px-1.5 text-[11px]" data-testid={"router-mcp-" + m.id}>
           <span className="text-fg">{m.name}</span>
-          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "THE-VEL added" : "not added"}</Badge>
+          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "UNIVERSAL-HARNESS added" : "not added"}</Badge>
           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-faint" title={m.file}>{m.file}</span>
         </div>
       ))}
@@ -107,7 +107,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="mt-0.5 text-[11px] text-muted">
         <span className="font-mono text-[10px] text-faint">{app.reasonCode}</span> {app.humanReason}
       </div>
-      {/* Fix hints are not shown: THE-VEL retries by itself instead of handing the user a to-do.
+      {/* Fix hints are not shown: UNIVERSAL-HARNESS retries by itself instead of handing the user a to-do.
       {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
       {app.handshake !== undefined && (
         <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-danger")}>

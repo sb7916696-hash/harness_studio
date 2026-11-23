@@ -1,4 +1,4 @@
-/** Routing → Live: what each level would pick now, the agents THE-VEL connected, what is resting, and recent routing. */
+/** Routing → Live: what each level would pick now, the agents UNIVERSAL-HARNESS connected, what is resting, and recent routing. */
 import { useCallback, useEffect, useState } from "react";
 import type { CliRouterView, RouterView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
@@ -56,13 +56,13 @@ export function LiveTab() {
             checked={settings.harnessOwnedWrites}
             onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
           />
-          Require harness-owned writes: file changes go through THE-VEL's own checkpointed tools
+          Require harness-owned writes: file changes go through UNIVERSAL-HARNESS's own checkpointed tools
         </label>
       )}
       {state.connections.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="router-connections">
           <div className="flex items-center text-[11px] text-muted">
-            CLI agents THE-VEL connected itself (each proved with a real task on this start)
+            CLI agents UNIVERSAL-HARNESS connected itself (each proved with a real task on this start)
             <button type="button" className={BUTTON + " ml-auto"} onClick={() => void api.retryConnections().then(() => toastNow("Trying every agent again", "info")).catch((e: unknown) => toastNow(errorText(e), "error"))}>Try again</button>
           </div>
           {state.connections.map((c) => (
@@ -81,7 +81,7 @@ export function LiveTab() {
                       checked={settings.directAccess[c.agentId] === true}
                       onChange={(e) => {
                         const allowed = e.target.checked;
-                        if (allowed && !window.confirm("This agent will edit files itself. THE-VEL will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
+                        if (allowed && !window.confirm("This agent will edit files itself. UNIVERSAL-HARNESS will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
                         void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
                       }}
                     />

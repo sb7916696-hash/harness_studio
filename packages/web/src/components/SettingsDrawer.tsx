@@ -164,7 +164,7 @@ export function SettingsDrawer() {
               )}
               <Divider />
               <p className="text-[11px] leading-5 text-faint">
-                THE-VEL binds to loopback only. API keys live in the OS credential store
+                UNIVERSAL-HARNESS binds to loopback only. API keys live in the OS credential store
                 (encrypted-file fallback) and are never written to the database, logs, or session
                 transcripts.
               </p>

@@ -53,7 +53,7 @@ export function RouterSection() {
         Pick <span className="text-fg">Universal Router · Auto</span> as the model and every prompt goes to one of the CLI agents on
         this computer. The router rates the prompt easy, medium or hard and sends it to the model that fits best, from its tier,
         benchmark scores and tests. If that model hits a limit or fails, the same task goes to the next one. Agents and their models
-        are found and set up by themselves when THE-VEL starts, and checked again every 15 minutes.
+        are found and set up by themselves when UNIVERSAL-HARNESS starts, and checked again every 15 minutes.
       </p>
       <CliRouterPanel />
       <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={() => void load()} onScan={() => void act(() => api.scanDesktopApps())} onConnectAll={() => undefined} />
@@ -68,7 +68,7 @@ function BenchmarkPanel({ onImported, onReset, onToast }: { onImported: () => vo
     <section className="flex flex-col gap-1" data-testid="router-benchmarks">
       <h3 className="text-[12px] text-fg">Scores</h3>
       <p className="text-[11px] leading-4 text-faint">
-        Each score blends your benchmark file (each entry with its source and date) with what THE-VEL measures here:
+        Each score blends your benchmark file (each entry with its source and date) with what UNIVERSAL-HARNESS measures here:
         speed in tokens a second, and how often requests go through. Measured numbers count for more as they pile up.
         A model with neither is a neutral 50. Numbers you type on a model win over both.
       </p>
@@ -161,14 +161,14 @@ function ScanPanel({ view, onScan, onConnectAll, onChanged }: { view: RouterView
       </div>
       {scan.mcpApps.some((m) => m.present) && (
         <div className="mt-1 flex items-center gap-1.5">
-          <span className="text-[11px] text-muted">Apps that can call THE-VEL over MCP</span>
+          <span className="text-[11px] text-muted">Apps that can call UNIVERSAL-HARNESS over MCP</span>
           <button type="button" className={BUTTON + " ml-auto"} onClick={onConnectAll} data-testid="router-connect-all">Connect all</button>
         </div>
       )}
       {scan.mcpApps.filter((m) => m.present).map((m) => (
         <div key={m.id} className="flex items-center gap-1.5 px-1.5 text-[11px]" data-testid={"router-mcp-" + m.id}>
           <span className="text-fg">{m.name}</span>
-          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "THE-VEL added" : "not added"}</Badge>
+          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "UNIVERSAL-HARNESS added" : "not added"}</Badge>
           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-faint" title={m.file}>{m.file}</span>
         </div>
       ))}
@@ -200,7 +200,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="mt-0.5 text-[11px] text-muted">
         <span className="font-mono text-[10px] text-faint">{app.reasonCode}</span> {app.humanReason}
       </div>
-      {/* Fix hints are not shown: THE-VEL retries by itself instead of handing the user a to-do.
+      {/* Fix hints are not shown: UNIVERSAL-HARNESS retries by itself instead of handing the user a to-do.
       {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
       {app.handshake !== undefined && (
         <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-danger")}>
@@ -269,13 +269,13 @@ function CliRouterPanel() {
             checked={settings.harnessOwnedWrites}
             onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
           />
-          Require harness-owned writes: file changes go through THE-VEL's own checkpointed tools
+          Require harness-owned writes: file changes go through UNIVERSAL-HARNESS's own checkpointed tools
         </label>
       )}
       {state.connections.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="router-connections">
           <div className="flex items-center text-[11px] text-muted">
-            CLI agents THE-VEL connected itself (each proved with a real task on this start)
+            CLI agents UNIVERSAL-HARNESS connected itself (each proved with a real task on this start)
             <button type="button" className={BUTTON + " ml-auto"} onClick={() => void api.retryConnections().then(() => toastNow("Trying every agent again", "info")).catch((e: unknown) => toastNow(errorText(e), "error"))}>Try again</button>
           </div>
           {state.connections.map((c) => (
@@ -294,7 +294,7 @@ function CliRouterPanel() {
                       checked={settings.directAccess[c.agentId] === true}
                       onChange={(e) => {
                         const allowed = e.target.checked;
-                        if (allowed && !window.confirm("This agent will edit files itself. THE-VEL will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
+                        if (allowed && !window.confirm("This agent will edit files itself. UNIVERSAL-HARNESS will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
                         void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
                       }}
                     />

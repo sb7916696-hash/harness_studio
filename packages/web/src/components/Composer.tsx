@@ -509,7 +509,7 @@ export function Composer() {
             }}
             placeholder={busy
               ? "Working… type here to add to it. The agent reads this at its next step, or now with Ctrl+Enter."
-              : "Ask THE-VEL…  ( / commands · @ files · ! shell · Shift+Enter newline )"}
+              : "Ask UNIVERSAL-HARNESS…  ( / commands · @ files · ! shell · Shift+Enter newline )"}
             rows={1}
             className="hs-scroll block w-full resize-none bg-transparent px-2.5 py-2 text-[13px] leading-5 text-fg outline-none placeholder:text-faint"
             data-testid="composer-input"

@@ -130,7 +130,7 @@ export function PerformanceTab() {
   return (
     <div className="flex flex-col gap-3" data-testid="routing-performance">
       <p className="text-[11px] leading-4 text-muted">
-        How routed work went, from the outcome ledger: every figure is a recorded attempt, and "accepted" is THE-VEL's own check, not the
+        How routed work went, from the outcome ledger: every figure is a recorded attempt, and "accepted" is UNIVERSAL-HARNESS's own check, not the
         model's claim. Latency is shown as p50 · p90 · p99 over attempts that recorded a duration.
       </p>
       {error !== null && <div className="text-[11px] text-warn">Could not refresh: {error}</div>}

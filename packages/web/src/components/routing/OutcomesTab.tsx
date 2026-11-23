@@ -55,7 +55,7 @@ export function OutcomesTab() {
     <div className="flex flex-col gap-3" data-testid="routing-outcomes">
       <p className="text-[11px] leading-4 text-muted">
         Every routed attempt is recorded here: which app and model, how hard the prompt was, and whether the answer was accepted
-        (+1) or not (−1). "Accepted" is THE-VEL's own check of the attempt, not the model's claim. Prompt text is never stored. Older
+        (+1) or not (−1). "Accepted" is UNIVERSAL-HARNESS's own check of the attempt, not the model's claim. Prompt text is never stored. Older
         results count for less (a 14-day half-life), and quota or sign-in failures are not held against a model's quality.
       </p>
       <div className="flex flex-wrap items-center gap-2 text-[11px]">

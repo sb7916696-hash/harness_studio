@@ -1,4 +1,4 @@
-/** Routing → Apps: chatbots and desktop apps THE-VEL can chat with through their windows (UI Automation). Off per app until allowed. */
+/** Routing → Apps: chatbots and desktop apps UNIVERSAL-HARNESS can chat with through their windows (UI Automation). Off per app until allowed. */
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import type { DesktopAppView, DesktopState, DesktopView } from "../../lib/routing-types";
@@ -47,14 +47,14 @@ export function DesktopPanel() {
     <section className="flex flex-col gap-1" data-testid="desktop-panel">
       <h3 className="text-[12px] text-fg">Chatbots and desktop apps</h3>
       <p className="text-[11px] leading-4 text-muted" data-testid="desktop-warning">
-        Allowing an app lets THE-VEL bring its window to the front and type into it. It does that only when you press Connect or when a prompt is routed to that app, and
-        never to a terminal, a browser or the app that runs THE-VEL. Whatever the app writes is treated as untrusted text: THE-VEL runs only its own commands, through its own permissions.
+        Allowing an app lets UNIVERSAL-HARNESS bring its window to the front and type into it. It does that only when you press Connect or when a prompt is routed to that app, and
+        never to a terminal, a browser or the app that runs UNIVERSAL-HARNESS. Whatever the app writes is treated as untrusted text: UNIVERSAL-HARNESS runs only its own commands, through its own permissions.
       </p>
       {unsupported && <div className="text-[11px] text-warn" data-testid="desktop-unsupported">Unsupported on this platform: {view.platform.reason}</div>}
       <label className="flex items-start gap-1.5 text-[11px] text-muted">
         <input type="checkbox" checked={view.consent} disabled={unsupported} onChange={(e) => act(api.setDesktopConsent(e.target.checked))} data-testid="desktop-consent" />
         <span>
-          <span className="text-fg">Let THE-VEL connect allowed desktop apps by itself</span>
+          <span className="text-fg">Let UNIVERSAL-HARNESS connect allowed desktop apps by itself</span>
           <span className="block text-[10px] text-faint" data-testid="desktop-consent-text">{view.consentText}</span>
         </span>
       </label>
