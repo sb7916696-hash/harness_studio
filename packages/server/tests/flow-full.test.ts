@@ -508,7 +508,9 @@ describe.skipIf(!realUp)("F. the REAL OpenClaw Gateway and the REAL Python worke
     expect(st.lastError?.message ?? "").toBe("");
     expect(st.decisions).toBeGreaterThanOrEqual(1);
     expect(st.lastDecision?.decision).toBe("execute");
-    expect(lastDecision(f)!.picked).toBe("codex/a-1");
+    // Model-dependent pick (owner-approved): the old trained checkpoint rated this prompt medium (codex/a-1); BotPsy-0.8B rates it
+    // easy and the fast stand-in (gemini-cli/b-1) wins on level fit. Either is a valid routing outcome; a stand-in agent must do the work.
+    expect(["codex/a-1", "gemini-cli/b-1"]).toContain(lastDecision(f)!.picked);
     expect(fs.readFileSync(path.join(f.workspace, "hello.txt"), "utf8")).toBe("hello\n");
     expect(verifyWorkspace(f.workspace).ok).toBe(true);
     expect(replyText(detail)).toContain("Done:");
