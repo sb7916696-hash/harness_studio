@@ -109,7 +109,13 @@ export function AutopilotTab() {
   };
   const setConsent = (on: boolean) => {
     setBusy("consent");
-    void api.setAutopilotConsent(on).then(setView).catch((e: unknown) => toastNow(errorText(e), "error")).finally(() => setBusy(null));
+    // The switch moves at once; the server's answer is what stays, and a failed save puts it back.
+    const before = view;
+    setView({ ...view, desktopConsent: on });
+    void api.setAutopilotConsent(on).then(setView).catch((e: unknown) => {
+      setView(before);
+      toastNow(errorText(e), "error");
+    }).finally(() => setBusy(null));
   };
   const lv = report?.levels;
 

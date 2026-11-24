@@ -376,6 +376,19 @@ export class TaskStore {
     return a;
   }
 
+  /**
+   * Fills in what is only known once the router has picked (app, model, effort) and what was really sent (prompt version and hash).
+   * Only a live attempt can be annotated; the change is logged as an event so the audit trail shows it.
+   */
+  annotateAttempt(taskId: string, attemptId: string, patch: Partial<Pick<AttemptRecord, "app" | "provider" | "model" | "effort" | "connectionMethod" | "promptVersion" | "promptHash" | "quota" | "sessionId">>): void {
+    const t = this.must(taskId);
+    const a = this.attemptOf(t, attemptId);
+    if (!this.live.has(a.executionId)) throw new TaskStateError("no-live-execution", "attempt " + attemptId + " is not live");
+    Object.assign(a, patch);
+    this.addEventInner(t, "attempt-annotated:" + attemptId + ":" + (patch.promptHash ?? "").slice(0, 12), "attempt-annotated", attemptId, { app: a.app, model: a.model, promptVersion: a.promptVersion, promptHash: a.promptHash });
+    this.save();
+  }
+
   /** Ends an attempt that ran out (quota, window, session, provider): the task is suspended with its saved state. */
   endAttempt(taskId: string, attemptId: string, outcome: { state: "EXHAUSTED" | "FAILED" | "STOPPED" | "COMPLETED"; failure?: { scope: string; reason: string; state?: string } }): void {
     const t = this.must(taskId);

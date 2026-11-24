@@ -547,3 +547,56 @@ export type BrowserSelection = z.infer<typeof BrowserSelectionSchema>;
 export type BrowserPromptBody = z.infer<typeof BrowserPromptBodySchema>;
 export type BrowserPromptResponse = z.infer<typeof BrowserPromptResponseSchema>;
 export type BrowserSelectionResponse = z.infer<typeof BrowserSelectionResponseSchema>;
+
+// ---- persistent tasks (GET /api/tasks, GET /api/tasks/:id) ----
+export const TaskStatusSchema = z.enum(["PLANNED", "RUNNING", "CHECKPOINTED", "SUSPENDED", "AWAITING_APPROVAL", "INTERRUPTED", "VERIFYING", "NEEDS_REVIEW", "COMPLETED", "FAILED", "CANCELLED"]);
+export const TaskVerificationStatusSchema = z.enum(["pass", "fail", "unverified", "not-applicable"]);
+export const TaskViewSchema = z.object({
+  taskId: z.string(),
+  workspace: z.string(),
+  request: z.string(),
+  complexity: z.string(),
+  status: TaskStatusSchema,
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  attempts: z.number(),
+  fallbacks: z.number(),
+  verification: TaskVerificationStatusSchema.nullable(),
+  note: z.string().nullable(),
+});
+export const TasksResponseSchema = z.object({ tasks: z.array(TaskViewSchema) });
+export const TaskAttemptViewSchema = z.object({
+  attemptId: z.string(),
+  app: z.string(),
+  provider: z.string(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+  connectionMethod: z.string(),
+  state: z.enum(["STARTING", "RUNNING", "COMPLETED", "EXHAUSTED", "FAILED", "INTERRUPTED", "STOPPED"]),
+  startedAt: z.number(),
+  endedAt: z.number().nullable(),
+  failure: z.object({ scope: z.string(), reason: z.string(), state: z.string().optional() }).nullable(),
+}).passthrough();
+export const TaskDetailSchema = z.object({
+  taskId: z.string(),
+  workspace: z.string(),
+  request: z.string(),
+  objective: z.string(),
+  complexity: z.string(),
+  status: TaskStatusSchema,
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  attempts: z.array(TaskAttemptViewSchema),
+  events: z.array(z.object({ id: z.string(), at: z.number(), type: z.string(), attemptId: z.string().nullable(), detail: z.record(z.string(), z.unknown()) })),
+  completed: z.array(z.string()),
+  remaining: z.array(z.string()),
+  fileChanges: z.array(z.object({ path: z.string(), status: z.enum(["created", "modified", "deleted"]), contentHash: z.string().optional() })),
+  tests: z.array(z.object({ command: z.string(), result: z.enum(["passed", "failed"]), at: z.number() })),
+  fallbacks: z.array(z.object({ at: z.number(), fromAttempt: z.string(), tier: z.string(), from: z.string(), to: z.string().nullable(), reason: z.string(), continuityHash: z.string().nullable() })),
+  finalVerification: z.object({ status: TaskVerificationStatusSchema, command: z.string().nullable(), detail: z.string(), at: z.number() }).nullable(),
+  note: z.string().nullable(),
+}).passthrough();
+export const TaskDetailResponseSchema = z.object({ task: TaskDetailSchema });
+export type TaskView = z.infer<typeof TaskViewSchema>;
+export type TasksResponse = z.infer<typeof TasksResponseSchema>;
+export type TaskDetailResponse = z.infer<typeof TaskDetailResponseSchema>;

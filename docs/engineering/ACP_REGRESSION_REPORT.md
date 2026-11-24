@@ -41,12 +41,12 @@ reproduced). Tests use `fixtures/fake-acp-agent.mjs` and `fake-acp-env-agent.mjs
 ## 3. Findings about the code (read, not changed)
 
 1. `inside()` is a lexical check (`path.resolve` and `path.relative`). A **symlink or junction inside the workspace that points
-   outside it would be followed** by `fs.readFileSync`/`writeFileSync`. Not covered by any test; flagged as a gap, not fixed.
+   outside it would be followed** by `fs.readFileSync`/`writeFileSync`. **CLOSED** (real-path check, junction/symlink tests in `acp-fs-guard.test.ts`; see `docs/engineering/live/acp-and-stack.md`).
 2. `fs/read_text_file` has no sensitive-file filter: an ACP agent can read `.env` or key files that sit inside the workspace.
    The harness's own tools have a sensitive-file policy (`tests/security/sensitive-files.test.ts`); the ACP client does not
-   share it. Gap.
+   share it. **CLOSED** (the ACP client now reuses the harness's `sensitivePathEffect`; tests added).
 3. `THEVEL_ACP_LOG`, when set, appends raw protocol lines (up to 2,000 characters) to a file without running the redactor.
-   Debug-only (off by default), but the lines can contain prompts and file contents.
+   Debug-only (off by default), but the lines can contain prompts and file contents. **CLOSED** (lines pass through the global redactor before being cut and written; test added).
 4. `listAcpModels` has no caller and no test (the unused-exports report lists it as dead code). `liveSessions` likewise.
 5. `acp-brain.test.ts` has a single test; it covers refusal, the model reported by the agent, step-2 incremental prompt, and one
    process reused. Not covered: the 8-session cap, 3 h idle close, `keepAgentsReady` health check/respawn, abort mid-prompt,
@@ -79,4 +79,4 @@ generated in a temp folder (no change to existing fixtures):
 
 All three tests pass. Mutation check (breaking `inside()` to confirm the test fails) was **NOT RUN**, because it would require editing source that other agents are changing; the assertions check concrete error text and file absence.
 
-Remaining gaps are items 1, 2, 3 and 5 of section 3.
+Remaining gaps are item 5 of section 3 (items 1, 2 and 3 closed, see `live/acp-and-stack.md`).

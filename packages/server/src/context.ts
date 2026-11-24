@@ -27,6 +27,7 @@ import { Scheduler } from "./schedules.js";
 import { SettingsController, customProfilesFromSettings } from "./settings.js";
 import { ModelPool } from "./model-pool.js";
 import { TaskStore } from "./session/task-state.js";
+import { QuotaLedger } from "./router/quota-policy.js";
 import { MCP_APPS } from "./agents.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
@@ -69,6 +70,8 @@ export interface ServerContext {
   bridge: BridgeHub;
   /** Persistent task state: one task per routed turn, with attempts, a workspace lease and a final verification. */
   tasks: TaskStore;
+  /** What is known about each limit: read before a routed turn starts, written when a limit is hit (router/quota-policy.ts). */
+  quota: QuotaLedger;
   /** The OpenClaw Gateway connection: off by default (openclaw/). */
   openclaw: OpenClawService;
   workspace: WorkspaceController;
@@ -276,6 +279,8 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     log,
   });
   modelRouter.setBrain((input) => openclaw.advise(input));
+  const quota = new QuotaLedger();
+  modelRouter.setQuotaLedger(quota);
   syncProviderRegistration(openclaw, registry);
   const bridge = new BridgeHub();
   router.setWorkers({
@@ -345,6 +350,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     desktop,
     bridge,
     tasks,
+    quota,
     openclaw,
     workspace,
     settings,

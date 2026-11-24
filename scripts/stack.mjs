@@ -6,8 +6,13 @@
  *   npm run stack:status               what is running (ports, pids, health, brain ready, harness OpenClaw status)
  *   npm run stack:stop                 stop only the processes this script started (pid file in the state folder)
  *   npm run stack -- --no-harness      Gateway only
+ *   npm run stack -- --no-llama        do not start the BotPsy llama-server
  *   npm run stack -- --isolated <dir>  run the harness with an isolated home/data/PATH inside <dir> (for tests)
  *   npm run stack -- --dry-run         print the plan, change nothing
+ *
+ * The BotPsy llama-server (the config's llama-cpp provider) is started first, via openclaw-config/start-botpsy-llama-server.ps1,
+ * only when that provider's baseUrl is loopback and nothing listens there; an existing listener is reused, never duplicated, and a
+ * non-loopback baseUrl is never touched. Its pid is recorded, so `stop` stops it and `status` shows it.
  *
  * Environment: OPENCLAW_DIR (OpenClaw checkout), HARNESS_PORT (default 4747), VCI_CHECKPOINT (checkpoint folder).
  * The Gateway token lives in <state>/.gateway-token (random, git-ignored, never printed).
@@ -32,6 +37,8 @@ const pidFile = path.join(stateDir, "stack.pids.json");
 const templateFile = path.join(root, "openclaw-config", "openclaw.template.json5");
 const serverEntry = path.join(root, "packages", "server", "dist", "start.js");
 const uiDir = path.join(root, "packages", "web", "dist");
+const llamaScript = path.join(root, "openclaw-config", "start-botpsy-llama-server.ps1");
+const llamaPidFile = path.join(process.env.BOTPSY_LOG_DIR ?? "D:\models\botpsy-0.8b\logs", "llama-server.pid");
 
 const argv = process.argv.slice(2);
 const command = argv[0] !== undefined && !argv[0].startsWith("--") ? argv[0] : "start";
@@ -120,6 +127,72 @@ async function brainProbe() {
   if (r.status === 200 && details?.status === "unavailable") return { state: "starting", detail: "decision provider unavailable (" + (details.reason ?? "unknown") + "): the plugin is still loading" };
   if (r.status === 200 && r.json?.ok === true && details?.status === "ok") return { state: "ready", detail: "decision_evaluate ok" };
   return { state: "error", detail: "HTTP " + r.status + " " + r.text.replace(/Bearer\s+\S+/g, "Bearer [token]").slice(0, 200) };
+}
+
+// ---------- BotPsy llama-server (helpers take injected functions so they are unit-testable) ----------
+/** The llama-cpp provider's baseUrl from the OpenClaw config text, as {baseUrl, host, port}, or null when absent or malformed. */
+export function parseLlamaBaseUrl(configText) {
+  const block = /["']?llama-cpp["']?\s*:\s*\{[^}]*?baseUrl\s*:\s*["']([^"']+)["']/s.exec(configText);
+  if (block === null) return null;
+  try {
+    const u = new URL(block[1]);
+    const port = u.port !== "" ? Number.parseInt(u.port, 10) : u.protocol === "https:" ? 443 : 80;
+    return { baseUrl: block[1], host: u.hostname.replace(/^\[|\]$/g, ""), port };
+  } catch { return null; }
+}
+
+export const isLoopbackHost = (host) => ["127.0.0.1", "localhost", "::1"].includes(host.toLowerCase());
+
+/**
+ * Decides and performs the llama-server step. deps: { portOpen(port), health(port), pids (object, mutated), alive(pid), runScript(port) -> pid|null, writePids(), sleep(ms), say(msg) }.
+ * Returns "skipped" | "reused" | "waited" | "started".
+ */
+export async function ensureLlama(llama, deps) {
+  if (llama === null) { deps.say("llama:   no llama-cpp provider in the config; skipped"); return "skipped"; }
+  if (!isLoopbackHost(llama.host)) { deps.say(`llama:   provider is not loopback (${llama.host}); not started, not touched`); return "skipped"; }
+  if (await deps.portOpen(llama.port)) {
+    deps.say(`llama:   reusing the server already listening on ${llama.port}` + (deps.pids.llama ? ` (started by the stack, pid ${deps.pids.llama.pid})` : " (not started by the stack: stack:stop will leave it running)"));
+    return "reused";
+  }
+  if (deps.pids.llama && deps.alive(deps.pids.llama.pid)) {
+    // Started by an earlier run and still loading the model: wait for it, never start a second one.
+    for (let i = 0; i < 60 && !(await deps.health(llama.port)); i++) await deps.sleep(1000);
+    deps.say(`llama:   waited for the stack's own server (pid ${deps.pids.llama.pid}) on ${llama.port}`);
+    return "waited";
+  }
+  const pid = await deps.runScript(llama.port);
+  if (pid === null) throw new Error("the llama-server start script did not report a pid");
+  deps.pids.llama = { pid, port: llama.port, startedAt: new Date().toISOString(), match: "llama-server" };
+  deps.writePids();
+  deps.say(`llama:   started (pid ${pid}) on ${llama.port}, /health ok`);
+  return "started";
+}
+
+function llamaFromConfig() {
+  const file = fs.existsSync(configFile) ? configFile : templateFile;
+  try { return parseLlamaBaseUrl(fs.readFileSync(file, "utf8")); } catch { return null; }
+}
+
+async function startLlama() {
+  if (flag("no-llama")) { say("llama:   skipped (--no-llama)"); return; }
+  if (process.platform !== "win32") { say("llama:   start script is PowerShell only; skipped on this platform"); return; }
+  const pids = readPids();
+  await ensureLlama(llamaFromConfig(), {
+    portOpen: (p) => portOpen(p),
+    health: async (p) => (await http("GET", `http://127.0.0.1:${p}/health`, { timeoutMs: 2000 })).status === 200,
+    pids,
+    alive: (pid) => processInfo(pid) !== null,
+    writePids: () => writePids(pids),
+    sleep,
+    say,
+    runScript: async (port) => {
+      // The script waits for /health itself (up to 60 s) and writes the pid file; exit code is non-zero if it never became healthy.
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", llamaScript, "-Port", String(port)], { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+      if (r.status !== 0) fail("llama-server start script failed: " + ((r.stderr || r.stdout) ?? "").trim().slice(0, 300));
+      const pid = Number.parseInt(fs.readFileSync(llamaPidFile, "utf8").trim(), 10);
+      return Number.isInteger(pid) ? pid : null;
+    },
+  });
 }
 
 // ---------- steps ----------
@@ -272,6 +345,12 @@ async function status() {
   const gwHealth = gw && (await gatewayHealth());
   const brain = gwHealth ? await brainProbe() : { state: "n/a", detail: "" };
   const alive = (e) => (e && processInfo(e.pid) !== null ? "alive" : e ? "gone" : "not started by the stack");
+  const llama = llamaFromConfig();
+  if (llama !== null && isLoopbackHost(llama.host)) {
+    const lOn = await portOpen(llama.port);
+    const lHealth = lOn && (await http("GET", `http://127.0.0.1:${llama.port}/health`, { timeoutMs: 2000 })).status === 200;
+    rows.push(["Llama server", `port ${llama.port}`, lOn ? "listening" : "closed", "pid " + (pids.llama?.pid ?? "-") + " (" + alive(pids.llama) + ")", "health " + (lHealth ? "ok" : "no")]);
+  }
   rows.push(["Gateway", `port ${GATEWAY_PORT}`, gw ? "listening" : "closed", "pid " + (pids.gateway?.pid ?? "-") + " (" + alive(pids.gateway) + ")", "health " + (gwHealth ? "ok" : "no")]);
   rows.push(["Brain agent", "agent brain", brain.state === "ready" ? "ready" : brain.state, "", brain.detail]);
   const hOn = await portOpen(harnessPort);
@@ -315,6 +394,8 @@ function plan(openclawDir) {
   say("  token:          " + (readToken() !== "" ? "exists, kept" : "will be created (random, not printed)") + " at " + fwd(tokenFile));
   say("  plugin sync:    " + fwd(PLUGIN_SOURCE) + " -> " + fwd(path.join(openclawDir, "extensions", "vci-router")) + " (node_modules kept, hashes verified)");
   say("  gateway config: " + (fs.existsSync(configFile) ? "exists, kept, never overwritten" : "will be generated from openclaw-config/openclaw.template.json5") + " at " + fwd(configFile));
+  const ll = llamaFromConfig();
+  say("  llama-server:   " + (flag("no-llama") ? "skipped (--no-llama)" : ll === null ? "no llama-cpp provider in the config" : !isLoopbackHost(ll.host) ? `provider ${ll.host} is not loopback: never started or touched` : `first, if nothing listens on ${ll.port}: powershell -File ${fwd(path.relative(root, llamaScript))} -Port ${ll.port} (waits /health, pid recorded; reused if already up)`));
   say(`  gateway:        in ${fwd(openclawDir)}: node openclaw.mjs gateway run --port ${GATEWAY_PORT} --bind loopback --auth token`);
   say("                  env OPENCLAW_STATE_DIR, OPENCLAW_CONFIG_PATH, OPENCLAW_GATEWAY_TOKEN; detached; logs gateway.out.log / gateway.err.log; reused if /health already answers");
   say("  wait:           /health, then decision_evaluate for agent brain (backoff, up to 3 min)");
@@ -327,6 +408,8 @@ function plan(openclawDir) {
   say("  stop later:     npm run stack:stop (only pids recorded in " + fwd(pidFile) + ")");
 }
 
+export const isMain = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
 // ---------- main ----------
 const openclawDir = resolveOpenClawDir();
 if (command === "stop") await stop();
@@ -338,6 +421,7 @@ else if (command === "start") {
     ensureToken();
     syncPlugin(openclawDir, (m) => say("plugin:  " + m));
     ensureConfig(openclawDir);
+    await startLlama();
     await startGateway(openclawDir);
     await waitGatewayReady();
     if (!flag("no-harness")) {
@@ -348,3 +432,4 @@ else if (command === "start") {
     if (!s.gwHealth || s.brain.state !== "ready") process.exit(1);
   }
 } else fail(`unknown command "${command}" (use start, status or stop)`);
+}

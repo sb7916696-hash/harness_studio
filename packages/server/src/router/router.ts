@@ -65,6 +65,12 @@ export interface Decision {
   effort?: string | null;
   /** What the launch said while the prompt ran (a retry that supplied files, ...). */
   notes?: string[];
+  /** The structured prompt each attempt really received (router/prompt-builder.ts): version, sha256, and whether the user's request is in it verbatim. One entry per candidate that was sent the prompt. */
+  prompts?: Array<{ key: string; version: string; hash: string; verbatim: boolean; continuityHash: string | null }>;
+  /** Quota fit read from the ledger before the turn started, per candidate considered (router/quota-policy.ts checkFit). */
+  quotaChecks?: Array<{ key: string; fit: "yes" | "no" | "unknown"; blockers: string[] }>;
+  /** A fallback that was not taken because it needs the user's approval (router/fallback.ts planFallback). */
+  approval?: { to: string; qualityDrop: number; why: string[] };
 }
 
 const AVAILABILITY_STATES: readonly Availability[] = ["BUSY", "RATE_LIMITED", "QUOTA_EXHAUSTED", "BILLING_REQUIRED", "AUTH", "CAPABILITY_MISMATCH", "CONTEXT_LIMIT"];
@@ -394,6 +400,21 @@ export class Router {
     if (this.decisions.length > 50) this.decisions.splice(0, this.decisions.length - 50);
     this.current = d;
     return d;
+  }
+
+  /** Records the prompt an attempt was really sent (also in the decision notes, so the launch record shows it). */
+  notePrompt(p: NonNullable<Decision["prompts"]>[number]): void {
+    if (this.current === null) return;
+    this.current.prompts = [...(this.current.prompts ?? []), p].slice(-10);
+    this.current.notes = [...(this.current.notes ?? []), "prompt " + p.version + " sha256 " + p.hash.slice(0, 16) + " to " + p.key + (p.verbatim ? " (request verbatim)" : " (REQUEST NOT VERBATIM)") + (p.continuityHash !== null ? ", continuation " + p.continuityHash.slice(0, 12) : "")].slice(-10);
+    this.changed();
+  }
+
+  /** Sets a field of the decision in progress that the control or the quota check learned. */
+  noteDecisionExtra(patch: Pick<Decision, "quotaChecks" | "approval">): void {
+    if (this.current === null) return;
+    Object.assign(this.current, patch);
+    this.changed();
   }
 
   /** A line from the launch of a CLI call (the supplied-files retry): kept with the decision in progress. */

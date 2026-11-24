@@ -13,7 +13,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { killTree } from "@harness-studio/harness";
+import { killTree, sensitivePathEffect } from "@harness-studio/harness";
+import { globalRedactor } from "./vault/redactor.js";
 import type { AgentAccess } from "./agents.js";
 
 export interface AcpModel {
@@ -50,11 +51,48 @@ const ALLOWED: Record<AgentAccess, Set<string>> = {
   full: new Set(["read", "search", "think", "fetch", "edit", "move", "delete", "execute", "other"]),
 };
 
-function inside(root: string, file: string): string {
+/** Real path of a target that may not exist yet: the nearest existing ancestor's real path plus the missing tail. A dangling link is refused (a write would follow it). */
+function realTarget(full: string): string {
+  const tail: string[] = [];
+  let cur = full;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(cur), ...tail.reverse());
+    } catch {
+      try {
+        fs.lstatSync(cur);
+        throw new Error("Outside the workspace: unresolvable link " + full);
+      } catch (e) {
+        if ((e as Error).message.startsWith("Outside the workspace")) throw e;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) throw new Error("Outside the workspace: " + full);
+      tail.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+const within = (root: string, file: string): boolean => {
+  const rel = path.relative(root, file);
+  return !(rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel));
+};
+
+/** The workspace file a request names. Refuses text and real-path escapes (symlinks, junctions) and secret files (same deny list as the harness tools). */
+export function inside(root: string, file: string): string {
   const full = path.resolve(root, file);
-  const rel = path.relative(root, full);
-  if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("Outside the workspace: " + file);
+  if (!within(root, full)) throw new Error("Outside the workspace: " + file);
+  const real = realTarget(full);
+  if (!within(fs.realpathSync(root), real)) throw new Error("Outside the workspace (real path leaves it): " + file);
+  if (sensitivePathEffect(full) === "deny" || sensitivePathEffect(real) === "deny") throw new Error("Refused: secret file " + path.basename(full));
   return full;
+}
+
+/** One raw protocol line for THEVEL_ACP_LOG: secrets scrubbed before it is cut, so a cut cannot leave a token prefix. */
+function logLine(prefix: string, text: string, max: number): void {
+  const target = process.env.THEVEL_ACP_LOG;
+  if (target === undefined) return;
+  fs.appendFileSync(target, prefix + globalRedactor.redact(text).slice(0, max) + "\n");
 }
 
 export class AcpClient {
@@ -84,7 +122,7 @@ export class AcpClient {
   }
 
   private send(message: Record<string, unknown>): void {
-    if (process.env.THEVEL_ACP_LOG !== undefined) fs.appendFileSync(process.env.THEVEL_ACP_LOG, ">> " + JSON.stringify(message).slice(0, 600) + String.fromCharCode(10));
+    logLine(">> ", JSON.stringify(message), 600);
     this.child?.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
   }
 
@@ -207,7 +245,7 @@ export class AcpClient {
   }
 
   private async receive(line: string): Promise<void> {
-    if (process.env.THEVEL_ACP_LOG !== undefined) fs.appendFileSync(process.env.THEVEL_ACP_LOG, line.slice(0, 2000) + "\n");
+    logLine("", line, 2000);
     let message: { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message?: string } };
     try {
       message = JSON.parse(line) as typeof message;

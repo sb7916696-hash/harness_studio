@@ -11,8 +11,9 @@ import { DesktopControlField, HooksSection, ImportSection, PluginsSection, Skill
 import { GlobalHomeField, MemoryField, OutputStyleField, SchedulesSection, ShortcutsField } from "./FeatureSections";
 import { Icon } from "./icons";
 import { Badge, Divider } from "./primitives";
+import { RoutingSection } from "./routing/RoutingSection";
 
-type Section = "appearance" | "providers" | "connectors" | "mcp" | "lsp" | "skills" | "plugins" | "hooks" | "schedules" | "import";
+type Section = "appearance" | "router" | "providers" | "connectors" | "mcp" | "lsp" | "skills" | "plugins" | "hooks" | "schedules" | "import";
 
 export function SettingsDrawer() {
   const open = useApp((s) => s.settingsOpen);
@@ -74,7 +75,7 @@ export function SettingsDrawer() {
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-1 border-b border-line px-1.5 py-1">
-          {(["appearance", "providers", "connectors", "mcp", "lsp", "skills", "plugins", "hooks", "schedules", "import"] as Section[]).map((item) => (
+          {(["appearance", "router", "providers", "connectors", "mcp", "lsp", "skills", "plugins", "hooks", "schedules", "import"] as Section[]).map((item) => (
             <button
               key={item}
               type="button"
@@ -85,7 +86,7 @@ export function SettingsDrawer() {
               }
               data-testid={"settings-tab-" + item}
             >
-              {item === "mcp" ? "MCP" : item === "lsp" ? "LSP" : item}
+              {item === "router" ? "Routing" : item === "mcp" ? "MCP" : item === "lsp" ? "LSP" : item}
             </button>
           ))}
         </div>
@@ -200,6 +201,7 @@ export function SettingsDrawer() {
           {section === "plugins" && <PluginsSection />}
           {section === "hooks" && <HooksSection />}
           {section === "schedules" && <SchedulesSection />}
+          {section === "router" && <RoutingSection />}
           {section === "import" && <ImportSection onImported={() => void refreshMcp()} />}
         </div>
       </div>

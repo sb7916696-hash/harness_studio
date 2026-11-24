@@ -203,7 +203,17 @@ export class BrowserController {
         if (target.kind !== "domain" || !/ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/i.test((e as Error).message)) throw e;
         const query = raw.trim();
         const search: OmniboxResult = { kind: "search", url: checkBrowserUrl(searchUrl(query)), query };
-        await page.goto(search.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+        // Chromium is still committing its own "site can't be reached" page; a goto fired right now is cancelled by it
+        // ("interrupted by another navigation to chrome-error://..."). Wait for it to settle and try again.
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            await page.goto(search.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+            break;
+          } catch (retry) {
+            if (attempt >= 3 || !/interrupted by another navigation/i.test((retry as Error).message)) throw retry;
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        }
         return { ...search, fellBack: true };
       }
     } catch (e) {

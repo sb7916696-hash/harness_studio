@@ -40,7 +40,7 @@ export { compactHistory, type CompactionRequest, type CompactionOutcome, buildCo
 export { isCredentialEnvName, sanitizeChildEnv, strippedEnvNames, type SanitizeEnvOptions } from "./env.js";
 export { assertPublicUrl, isBlockedAddress, blockedRangeLabel, SsrfError, type Lookup, type UrlCheck, type UrlGuardOptions } from "./net/ssrf.js";
 export { webFetchTool, htmlToText } from "./tools/webfetch.js";
-export { sensitiveFileInCommand } from "./permissions/engine.js";
+export { sensitiveFileInCommand, sensitivePathEffect } from "./permissions/engine.js";
 export { resolveRequestedMode, DEFAULT_PERMISSION_MODE, type ModeOrigin, type ModeDecision } from "./permissions/modes.js";
 
 // Phase 5 exports

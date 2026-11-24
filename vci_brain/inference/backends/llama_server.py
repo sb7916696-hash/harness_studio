@@ -167,12 +167,12 @@ class LlamaServerBackend(Backend):
             with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310 loopback only (checked)
                 return json.loads(r.read().decode("utf-8"))
         except TimeoutError:
-            raise BackendError("timeout", f"llama-server did not answer within {self.timeout_s:.0f}s") from None
+            raise BackendError("timeout", f"llama-server did not answer within {self.timeout_s:g}s") from None
         except urllib.error.HTTPError as e:
             raise BackendError("model_error", f"llama-server HTTP {e.code}") from None
         except (urllib.error.URLError, OSError, ValueError) as e:
             if "timed out" in repr(e):
-                raise BackendError("timeout", f"llama-server did not answer within {self.timeout_s:.0f}s") from None
+                raise BackendError("timeout", f"llama-server did not answer within {self.timeout_s:g}s") from None
             raise BackendError("model_error", f"llama-server unreachable: {type(e).__name__}") from None
 
     # -- prompt -------------------------------------------------------------------------------------------------------------

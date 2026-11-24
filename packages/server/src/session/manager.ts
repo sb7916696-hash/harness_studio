@@ -81,7 +81,7 @@ import type { Vault } from "../vault/vault.js";
 import { purposeTitle } from "../router/purpose.js";
 import { harnessExec } from "../router/verify.js";
 import { ledgerFor, runInTurnOutcomes, settleTurnOutcomes } from "../outcomes/index.js";
-import { checkpointMarks, finishRoutedTurn } from "./verify-turn.js";
+import { changedFilesSince, checkpointMarks, finishRoutedTurn } from "./verify-turn.js";
 import { LiveTask } from "./live-task.js";
 import type { TaskStore } from "./task-state.js";
 
@@ -634,6 +634,9 @@ export class SessionRuntime {
     return true;
   }
 
+  /** The live task of the routed turn in progress: the router reports each attempt to it (session/live-task.ts). */
+  private activeLive: LiveTask | null = null;
+
   private async runTurn(userText: string, turnId: string, modeOverride?: PermissionMode): Promise<void> {
     const restoreMode = this.mode;
     const routed = this.providerId === ROUTER_PROVIDER && this.deps.router !== undefined;
@@ -654,6 +657,7 @@ export class SessionRuntime {
             return;
           }
           live = started.task;
+          this.activeLive = live;
         }
         if (modeOverride !== undefined) {
           this.permissions.setMode(modeOverride);
@@ -663,6 +667,8 @@ export class SessionRuntime {
         await this.applyTurnThinking(userText);
         const checkpointRows = () => this.deps.store.listCheckpoints(this.sessionId).map((c) => ({ ckpt_id: c.ckpt_id, manifest_json: c.manifest_json }));
         const before = checkpointMarks(checkpointRows());
+        // The files this turn changed so far, from the checkpoint marks: what a continuation after a limit must not redo.
+        live?.setProgress(() => changedFilesSince(before, checkpointRows(), this.workspaceRoot).map((f) => ({ path: f.path, status: f.change })));
         const decisionsBefore = new Set(this.deps.router?.decisions ?? []);
         const result = await loop.run(userText);
         liveStop = result.stopReason;
@@ -725,6 +731,7 @@ export class SessionRuntime {
         liveError = message;
       } finally {
         // The task's record: what the router used, its fallbacks, and the final verification (session/live-task.ts).
+        this.activeLive = null;
         if (live !== null) {
           live.noteDecisions((this.deps.router?.decisions ?? []).filter((d) => !decisionsSeen.has(d)));
           live.finish({ stopReason: liveStop, error: liveError, cancelled: liveStop === "cancelled" || this.loop?.signal.aborted === true, verification: liveVerification, changedFiles: liveVerification !== null });
@@ -1210,7 +1217,7 @@ export class SessionRuntime {
     if (providerId === ROUTER_PROVIDER) {
       const router = this.deps.modelRouter;
       if (router === undefined) throw badRequest("The router isn't available in this server.");
-      return { adapter: new RouterAdapter(router, this.workspaceRoot, (p, m) => this.resolveProvider(p, m) as never, (h) => { try { this.deps.store.saveHandoff({ ...h, sessionId: this.sessionId }); } catch { /* the record is a convenience */ } }), model: RouterAdapter.model(), auth: this.deps.vault.authContext() };
+      return { adapter: new RouterAdapter(router, this.workspaceRoot, (p, m) => this.resolveProvider(p, m) as never, (h) => { try { this.deps.store.saveHandoff({ ...h, sessionId: this.sessionId }); } catch { /* the record is a convenience */ } }, () => this.activeLive ?? undefined), model: RouterAdapter.model(), auth: this.deps.vault.authContext() };
     }
     const baseAuth = this.deps.vault.authContext();
     const custom = this.deps.customProviders?.[providerId];

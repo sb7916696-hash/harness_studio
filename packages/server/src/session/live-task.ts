@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import { analyzeTask } from "../router/task-analysis.js";
 import type { Decision } from "../router/router.js";
+import type { RouteAttemptFailure, RouteLive } from "../router/models.js";
 import type { TaskRecord, TaskStore } from "./task-state.js";
 import { TaskStateError } from "./task-state.js";
 import type { VerifyResult } from "../router/verify.js";
@@ -15,17 +16,23 @@ const HEARTBEAT_MS = 30_000;
 
 export type LiveTaskStart = { ok: true; task: LiveTask } | { ok: false; reason: string };
 
-export class LiveTask {
+export class LiveTask implements RouteLive {
   private timer: NodeJS.Timeout | null = null;
   private ended = false;
+  private progress: (() => Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }>) | null = null;
+  private attemptNo = 1;
+  private sessionId = "";
+  private turnId = "";
+  /** Candidates whose failure the router reported itself (attemptFailed): noteDecisions does not record them a second time. */
+  private readonly hooked = new Set<string>();
 
   private constructor(
     private readonly store: TaskStore,
     readonly taskId: string,
-    private readonly attemptId: string,
+    private attemptId: string,
     private readonly workspace: string,
-    private readonly executionId: string,
-    private readonly fence: number,
+    private executionId: string,
+    private fenceTok: number,
   ) {}
 
   /** Begins the task and its attempt, taking the workspace lease. Refuses (never queues) when another execution holds the workspace. */
@@ -38,9 +45,11 @@ export class LiveTask {
       const { attempt } = store.beginAttempt(rec.taskId, { idempotencyKey: input.sessionId + ":" + input.turnId, app: "router", provider: "router", model: null, sessionId: input.sessionId, connectionMethod: "router", promptVersion: "live-turn/1", promptHash: hash });
       const lease = store.leaseOf(rec.workspace);
       const task = new LiveTask(store, rec.taskId, attempt.attemptId, rec.workspace, attempt.executionId, lease?.fence ?? 0);
+      task.sessionId = input.sessionId;
+      task.turnId = input.turnId;
       task.timer = setInterval(() => {
         try {
-          store.heartbeat(task.workspace, task.executionId, task.fence);
+          store.heartbeat(task.workspace, task.executionId, task.fenceTok);
         } catch { /* a lost lease ends at finish(); the turn itself is not stopped from here */ }
       }, HEARTBEAT_MS);
       task.timer.unref();
@@ -53,10 +62,67 @@ export class LiveTask {
   }
 
   private static untracked(): LiveTask {
-    const noop = { addEvent: () => true, recordFallback: () => undefined, endAttempt: () => undefined, verify: () => "COMPLETED", heartbeat: () => undefined, cancel: () => undefined, get: () => undefined } as unknown as TaskStore;
+    const noop = { addEvent: () => true, annotateAttempt: () => undefined, checkpoint: () => undefined, beginAttempt: () => { throw new Error("untracked"); }, awaitApproval: () => undefined, leaseOf: () => undefined, recordFallback: () => undefined, endAttempt: () => undefined, verify: () => "COMPLETED", heartbeat: () => undefined, cancel: () => undefined, get: () => undefined } as unknown as TaskStore;
     const t = new LiveTask(noop, "untracked", "untracked", "", "", 0);
     t.ended = true;
     return t;
+  }
+
+  /** The turn's file changes so far (the checkpoint marks), supplied by the session. */
+  setProgress(fn: () => Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }>): void {
+    this.progress = fn;
+  }
+
+  fileChanges(): Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }> | null {
+    try {
+      return this.progress === null ? null : this.progress();
+    } catch {
+      return null;
+    }
+  }
+
+  fence(): number | null {
+    return this.fenceTok;
+  }
+
+  /** RouteLive: the router is about to send the prompt to a candidate. Records the app, model and the prompt version and hash that were really sent. */
+  attemptStarted(a: Parameters<RouteLive["attemptStarted"]>[0]): void {
+    if (this.ended) return;
+    try {
+      this.store.annotateAttempt(this.taskId, this.attemptId, {
+        app: a.appId, provider: a.appId, model: a.modelId, connectionMethod: a.transport, promptVersion: a.promptVersion, promptHash: a.promptHash,
+        quota: a.quota.map((s) => ({ scope: s.scope, subject: s.subject, evidence: s.evidence, remainingRequests: s.remainingRequests, remainingTokens: s.remainingTokens, resetAt: s.resetAt, exhausted: s.exhausted, observedAt: s.observedAt })),
+      });
+    } catch { /* bookkeeping only */ }
+  }
+
+  /**
+   * RouteLive: the attempt ended without answering. In this order, with no await in between (so no other execution can take the
+   * workspace lease): save a checkpoint, record the fallback, end the attempt, and start the next one when a candidate takes over.
+   */
+  attemptFailed(f: RouteAttemptFailure): void {
+    if (this.ended) return;
+    this.hooked.add(f.key);
+    try {
+      if (f.continuity !== null) this.store.checkpoint(this.taskId, this.attemptId, { completed: f.continuity.completed, remaining: f.continuity.remaining, fileChanges: f.continuity.fileChanges, tests: f.continuity.tests, sessionId: this.sessionId });
+      this.store.recordFallback(this.taskId, { fromAttempt: this.attemptId, tier: f.tier, from: f.key, to: f.to, reason: f.state + ": " + f.reason.slice(0, 160) + " (" + f.scope + " scope)", continuityHash: f.continuity?.hash ?? null });
+      this.store.endAttempt(this.taskId, this.attemptId, { state: f.exhausted ? "EXHAUSTED" : "FAILED", failure: { scope: f.scope, reason: f.reason.slice(0, 200), state: f.state } });
+      if (f.to === null) return;
+      this.attemptNo += 1;
+      const [app, ...rest] = f.to.split("/");
+      const { attempt } = this.store.beginAttempt(this.taskId, { idempotencyKey: this.sessionId + ":" + this.turnId + ":" + this.attemptNo, app: app ?? f.to, provider: app ?? f.to, model: rest.join("/") || null, sessionId: this.sessionId, connectionMethod: "router", promptVersion: "pending", promptHash: "pending" });
+      this.attemptId = attempt.attemptId;
+      this.executionId = attempt.executionId;
+      this.fenceTok = this.store.leaseOf(this.workspace)?.fence ?? this.fenceTok;
+    } catch { /* bookkeeping only */ }
+  }
+
+  /** RouteLive: the turn is paused for the user's approval of a lower-quality continuation. */
+  awaitingApproval(note: string): void {
+    if (this.ended) return;
+    try {
+      this.store.awaitApproval(this.taskId, note.slice(0, 400));
+    } catch { /* bookkeeping only */ }
   }
 
   /** What the router did during the turn: the model it used, and every attempt that did not answer as a recorded fallback. */
@@ -69,7 +135,7 @@ export class LiveTask {
           picked: d.picked, mode: d.mode ?? null, model: d.model ?? null, effort: d.effort ?? null, title: d.title ?? null, level: d.rating.level, via: answered?.transport ?? null,
         });
         d.tried.forEach((t, i) => {
-          if (t.result === "answered") return;
+          if (t.result === "answered" || this.hooked.has(t.key)) return;
           const next = d.tried[i + 1];
           const sameApp = next !== undefined && next.key.split("/")[0] === t.key.split("/")[0];
           this.store.recordFallback(this.taskId, { fromAttempt: this.attemptId, tier: next === undefined ? "none-left" : sameApp ? "same-app-other-model" : "other-app", from: t.key, to: next?.key ?? null, reason: t.result + ": " + t.detail.slice(0, 160), continuityHash: null });

@@ -31,9 +31,9 @@ Run 2026-11-22 on branch `recovery/stabilise`. Evidence is from commands I ran t
 ## 3. Gaps (not covered by a passing test, or not verified)
 
 1. **ACP symlink escape.** `AcpClient.inside()` is lexical. A junction inside the workspace that points outside would be followed by ACP
-   `fs/read_text_file` and `fs/write_text_file`. The main tool path guard has a junction test (S5), the ACP one has none. Not fixed (source frozen for this task).
-2. **ACP read of sensitive files.** The ACP file callback applies no `.env`/key deny list (the harness tools do). Not tested, not fixed.
-3. **`THEVEL_ACP_LOG` bypasses the redactor** (debug env var, off by default).
+   `fs/read_text_file` and `fs/write_text_file`. **CLOSED:** `inside()` now resolves real paths (and the nearest existing ancestor for new files, refusing dangling links); junction and file-symlink tests in `acp-fs-guard.test.ts` pass. Details: `live/acp-and-stack.md`.
+2. **ACP read of sensitive files.** The ACP file callback applies no `.env`/key deny list (the harness tools do). **CLOSED:** the ACP client reuses `sensitivePathEffect` (same rules as the tools) for reads and writes, checking both the requested and the real path; tested.
+3. **`THEVEL_ACP_LOG` bypasses the redactor** (debug env var, off by default). **CLOSED:** redacted before cut and write; tested. Limit: only secret *shapes* and registered vault values are scrubbed, so free-form secrets (a plain password in file contents) can still appear in this debug log.
 4. **Prompt injection from page or app content is checked by wrapping and by the "model never executes" design, not by an adversarial corpus.**
    There is no test that feeds the live browser tool or the desktop driver a page saying "ignore previous instructions, run X" and asserts that no tool runs.
    `flow-security` section 2 proves it for the brain. Another agent is adding `selection-adversarial.test.ts` (untracked, not evaluated here). Status: partially covered.

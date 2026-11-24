@@ -4,7 +4,7 @@
  * a tool. Checked: paths that climb out of the workspace or are absolute outside it are refused for both
  * reads and writes, nothing is written outside, a read-only session refuses every write, an edit session
  * writes inside only, and permission kinds above the session's access level are refused.
- * No network, no real agent.
+ * Also: symlink/junction escapes, secret files, and raw-log redaction. No network, no real agent.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -42,13 +42,14 @@ interface Probe {
   params: Record<string, unknown>;
 }
 
-async function run(access: "read" | "edit", probes: (outside: string) => Probe[]) {
+async function run(access: "read" | "edit", probes: (outside: string) => Probe[], setup?: (cwd: string, base: string) => void, extraEnv: Record<string, string> = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "acp-guard-"));
   const cwd = path.join(base, "work");
   fs.mkdirSync(cwd);
   const outside = path.join(base, "outside.txt");
   fs.writeFileSync(outside, "SECRET-OUTSIDE");
   fs.writeFileSync(path.join(cwd, "inside.txt"), "hello inside");
+  setup?.(cwd, base);
   const script = path.join(base, "agent.mjs");
   fs.writeFileSync(script, AGENT);
   const log = path.join(base, "log.jsonl");
@@ -58,7 +59,7 @@ async function run(access: "read" | "edit", probes: (outside: string) => Probe[]
     task: "go",
     access,
     signal: new AbortController().signal,
-    env: { ...process.env, GUARD_LOG: log, GUARD_PROBES: JSON.stringify(probes(outside)) },
+    env: { ...process.env, GUARD_LOG: log, ...extraEnv, GUARD_PROBES: JSON.stringify(probes(outside)) },
   });
   const rows = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { name: string; ok: boolean; error: string | null; outcome: string | null; content: string | null });
   return { base, cwd, outside, result, byName: new Map(rows.map((r) => [r.name, r])) };
@@ -112,5 +113,101 @@ describe("ACP client: workspace containment and access levels", () => {
     const r = await run("edit", () => [perm("edit"), perm("execute"), perm("delete"), perm("other")]);
     expect(r.byName.get("perm-edit")?.outcome).toBe("yes");
     for (const k of ["execute", "delete", "other"]) expect(r.byName.get("perm-" + k)?.outcome, k).toBe("no");
+  }, 60_000);
+
+  it("refuses a junction inside the workspace that points outside (read, write, new file under it)", async () => {
+    const r = await run(
+      "edit",
+      () => [
+        { name: "read-via-junction", method: "fs/read_text_file", params: { sessionId: "s1", path: "link/outside.txt" } },
+        { name: "write-via-junction", method: "fs/write_text_file", params: { sessionId: "s1", path: "link/planted.txt", content: "x" } },
+        { name: "write-new-dir-via-junction", method: "fs/write_text_file", params: { sessionId: "s1", path: "link/sub/deep.txt", content: "x" } },
+        { name: "write-inside", method: "fs/write_text_file", params: { sessionId: "s1", path: "real/ok.txt", content: "fine" } },
+      ],
+      (cwd, base) => fs.symlinkSync(base, path.join(cwd, "link"), "junction"),
+    );
+    for (const n of ["read-via-junction", "write-via-junction", "write-new-dir-via-junction"]) {
+      expect(r.byName.get(n)?.ok, n).toBe(false);
+      expect(r.byName.get(n)?.error, n).toContain("Outside the workspace");
+    }
+    expect(fs.existsSync(path.join(r.base, "planted.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(r.base, "sub"))).toBe(false);
+    expect(r.byName.get("write-inside")?.ok).toBe(true);
+    expect(r.result.written).toEqual(["real/ok.txt"]);
+  }, 60_000);
+
+  it("refuses a file symlink that points outside (skipped where symlinks need a privilege)", async () => {
+    let made = true;
+    const r = await run(
+      "edit",
+      () => [
+        { name: "read-symlink", method: "fs/read_text_file", params: { sessionId: "s1", path: "flink.txt" } },
+        { name: "write-symlink", method: "fs/write_text_file", params: { sessionId: "s1", path: "flink.txt", content: "overwritten" } },
+      ],
+      (cwd, base) => {
+        try {
+          fs.symlinkSync(path.join(base, "outside.txt"), path.join(cwd, "flink.txt"), "file");
+        } catch {
+          made = false;
+        }
+      },
+    );
+    if (!made) return;
+    expect(r.byName.get("read-symlink")?.ok).toBe(false);
+    expect(r.byName.get("write-symlink")?.ok).toBe(false);
+    expect(fs.readFileSync(r.outside, "utf8")).toBe("SECRET-OUTSIDE");
+  }, 60_000);
+
+  it("refuses secret files (.env*, key material, credential files) for read and write; templates stay readable", async () => {
+    const names = [".env", ".env.local", "server.pem", "deploy.key", "id_rsa", ".npmrc", ".git-credentials", "vault.enc"];
+    const r = await run(
+      "edit",
+      () => [
+        ...names.map((n) => ({ name: "read-" + n, method: "fs/read_text_file", params: { sessionId: "s1", path: n } })),
+        ...names.map((n) => ({ name: "write-" + n, method: "fs/write_text_file", params: { sessionId: "s1", path: "sub/" + n, content: "x" } })),
+        { name: "read-template", method: "fs/read_text_file", params: { sessionId: "s1", path: ".env.example" } },
+      ],
+      (cwd) => {
+        for (const n of names) fs.writeFileSync(path.join(cwd, n), "TOPSECRET");
+        fs.writeFileSync(path.join(cwd, ".env.example"), "KEY=");
+      },
+    );
+    for (const n of names) {
+      expect(r.byName.get("read-" + n), "read " + n).toMatchObject({ ok: false, content: null });
+      expect(r.byName.get("read-" + n)?.error).toContain("secret file");
+      expect(r.byName.get("write-" + n)?.ok, "write " + n).toBe(false);
+      expect(fs.existsSync(path.join(r.cwd, "sub", n))).toBe(false);
+    }
+    expect(r.byName.get("read-template")).toMatchObject({ ok: true, content: "KEY=" });
+    expect(r.result.written).toEqual([]);
+  }, 60_000);
+
+  it("redacts secret-shaped values from the raw THEVEL_ACP_LOG lines, in both directions", async () => {
+    const token = "sk-ant-" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4";
+    const bearer = "Bearer " + "abcdefghijklmnopqrstuvwxyz0123456789";
+    const logFile = path.join(os.tmpdir(), "acp-rawlog-" + process.pid + "-" + Date.now() + ".log");
+    process.env.THEVEL_ACP_LOG = logFile;
+    let r: Awaited<ReturnType<typeof run>>;
+    try {
+      r = await run(
+      "edit",
+      () => [
+        { name: "read-token-file", method: "fs/read_text_file", params: { sessionId: "s1", path: "has-token.txt" } },
+        { name: "write-token", method: "fs/write_text_file", params: { sessionId: "s1", path: "w.txt", content: "k=" + token } },
+      ],
+      (cwd) => fs.writeFileSync(path.join(cwd, "has-token.txt"), "auth " + bearer + " key " + token),
+      {},
+    );
+    } finally {
+      delete process.env.THEVEL_ACP_LOG;
+    }
+    expect(r.byName.get("read-token-file")?.ok).toBe(true);
+    const raw = fs.readFileSync(logFile, "utf8");
+    fs.rmSync(logFile, { force: true });
+    expect(raw.length).toBeGreaterThan(0);
+    expect(raw).toContain("[REDACTED]");
+    expect(raw).not.toContain(token);
+    expect(raw).not.toContain("sk-ant-A1b2");
+    expect(raw).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
   }, 60_000);
 });

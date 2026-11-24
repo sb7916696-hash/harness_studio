@@ -57,7 +57,8 @@
   "\\b(news|headlines|politics|election|celebrity|horoscope|relationship advice|dating|colour for|color for|bedroom walls|budget for my|taxes|mortgage|visa application)\\b"
  ],
  "software_veto": [
-  "(?<![\\w-])(code|coding|codebase|function|functions|script|scripts|bug|bugs|repo|repository|commit|branch|pull request|merge|refactor\\w*|unit tests?|test (suite|case|file)s?|lint\\w*|compile\\w*|build|deploy\\w*|docker\\w*|kubernetes|ci|pipeline|api|apis|endpoint|database|sql|query|queries|schema|migration|server|servers|frontend|backend|component|components|module|modules|class|method|variable|regex|json|yaml|config\\w*|typescript|javascript|python|java|rust|golang|react|vue|node|npm|git|github|stack trace|exception|compile error|runtime|library|package|framework|widget|ticker|ui|ux|app|website|webhook|dashboard|plugin|sdk|cli|terminal|shell|bash|dockerfile|readme|docs|documentation|forms?|pages?|tables?|columns?|rows?|features?|buttons?|fields?|screens?|routes?|endpoints?|views?)(?![\\w-])",
-  "\\b[\\w./-]+\\.(py|ts|tsx|js|jsx|go|rs|rb|php|java|c|h|cpp|cs|sql|sh|ya?ml|json|toml|md|html|css|vue)\\b"
+  "(?<![\\w-])(code|coding|codebase|function|functions|script|scripts|bug|bugs|repo|repository|commit|branch|pull request|merge|refactor\\w*|unit tests?|test (suite|case|file)s?|lint\\w*|compile\\w*|build|deploy\\w*|docker\\w*|kubernetes|ci|pipeline|api|apis|endpoint|database|sql|query|queries|schema|migration|server|servers|frontend|backend|component|components|module|modules|class|method|variable|regex|json|yaml|config\\w*|typescript|javascript|python|java|rust|golang|react|vue|node|npm|git|github|stack trace|exception|compile error|runtime|library|package|framework|widget|ticker|ui|ux|app|website|webhook|dashboard|plugin|sdk|cli|terminal|shell|bash|dockerfile|readme|docs|documentation|forms?|pages?|tables?|columns?|rows?|features?|buttons?|fields?|screens?|routes|endpoints?|views?)(?![\\w-])",
+  "\\b[\\w./-]+\\.(py|ts|tsx|js|jsx|go|rs|rb|php|java|c|h|cpp|cs|sql|sh|ya?ml|json|toml|md|html|css|vue)\\b",
+  "\\b(the|an?|new|this|that|each|every|any|all|my|your|our|api|http|rest|express|flask|django)\\s+route\\b"
  ]
 }

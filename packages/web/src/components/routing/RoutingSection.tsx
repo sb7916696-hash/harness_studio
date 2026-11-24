@@ -7,20 +7,24 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
 import { AppsTab, ModelsTab } from "./AppsTab";
+import { AutopilotTab } from "./AutopilotTab";
 import { BenchmarksTab } from "./BenchmarksTab";
 import { BrainTab } from "./BrainTab";
 import { InventoryTab } from "./InventoryTab";
 import { LiveTab } from "./LiveTab";
 import { OutcomesTab } from "./OutcomesTab";
 import { PerformanceTab } from "./PerformanceTab";
+import { TasksTab } from "./TasksTab";
 import { useRouterView } from "./shared";
 
 const TABS = [
   { id: "live", label: "Live" },
+  { id: "autopilot", label: "Autopilot" },
   { id: "apps", label: "Apps" },
   { id: "models", label: "Models" },
   { id: "inventory", label: "Inventory" },
   { id: "brain", label: "Brain" },
+  { id: "tasks", label: "Tasks" },
   { id: "outcomes", label: "Outcomes" },
   { id: "performance", label: "Performance" },
   { id: "benchmarks", label: "Benchmarks" },
@@ -70,6 +74,8 @@ export function RoutingSection() {
       {tab === "models" && <ModelsTab />}
       {tab === "inventory" && <InventoryTab />}
       {tab === "brain" && <BrainTab />}
+      {tab === "autopilot" && <AutopilotTab />}
+      {tab === "tasks" && <TasksTab />}
       {tab === "outcomes" && <OutcomesTab />}
       {tab === "performance" && <PerformanceTab />}
       {tab === "benchmarks" && (

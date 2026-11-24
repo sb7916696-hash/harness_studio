@@ -18,7 +18,10 @@ import { classifyUnavailable, describeUnavailable, type Unavailable } from "./av
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { buildHandoff, hasWorkSoFar, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
 import { tierOf, type Tier } from "../model-pool.js";
-import { fitFor, levelResolver, type Level, type LevelResult } from "./levels.js";
+import { fitFor, levelIndex, levelResolver, type Level, type LevelResult } from "./levels.js";
+import { buildTaskPrompt, keepsRequestVerbatim, type BuiltPrompt } from "./prompt-builder.js";
+import { buildContinuity, planFallback, renderContinuity, type FailedParty, type FallbackCandidate, type FallbackPlan, type FallbackTask } from "./fallback.js";
+import { checkFit, estimateUsage, restKeyFor, scopeOfFailure, type FitResult, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type UsageEstimate } from "./quota-policy.js";
 import { tieBreakByReliability } from "../outcomes/tiebreak.js";
 import { cliTextStream, type CliLaunch, type Way } from "./cli-text.js";
 import { supplyContext, taskNeedsOf } from "./bridge.js";
@@ -104,6 +107,37 @@ export interface ModelSource {
 /** Turns a direct model into something that can stream, the way the session resolves any provider. */
 export type Resolve = (providerId: string, modelId: string) => Promise<{ adapter: ProviderAdapter; model: ModelInfo; auth: ProviderAuthContext }>;
 
+/** What the live task records about an in-turn fallback attempt (implemented by session/live-task.ts). */
+export interface RouteAttemptFailure {
+  key: string;
+  appId: string;
+  modelId: string | null;
+  scope: QuotaScope;
+  state: string;
+  reason: string;
+  /** A limit (quota, billing, rate) rather than a plain failure. */
+  exhausted: boolean;
+  /** The candidate that takes over, or null when none does. */
+  to: string | null;
+  tier: string;
+  /** What had been done when it stopped, and the hash of the continuity payload handed on (null: nothing had been done). */
+  continuity: { hash: string; completed: string[]; remaining: string[]; fileChanges: Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }>; tests: Array<{ command: string; result: "passed" | "failed" }> } | null;
+}
+
+/** The live task as the router sees it: told about each attempt, asked what the workspace holds so far. */
+export interface RouteLive {
+  /** A candidate is about to be sent the prompt: the prompt it really gets and the quota that was known for it. */
+  attemptStarted(a: { key: string; appId: string; modelId: string | null; transport: string; promptVersion: string; promptHash: string; quota: QuotaSnapshot[] }): void;
+  /** The current attempt ended without answering. Ends it, records the fallback and checkpoint, and starts the next attempt when `to` is set. */
+  attemptFailed(f: RouteAttemptFailure): void;
+  /** The turn cannot go on without the user's approval (a significant quality drop): nothing was downgraded. */
+  awaitingApproval(note: string): void;
+  /** Files changed so far in this turn (the checkpoint marks), or null when not known. */
+  fileChanges(): Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }> | null;
+  /** The workspace lease fence of the live attempt. */
+  fence(): number | null;
+}
+
 export interface RouteState {
   /** This chat's own key: an agent's live ACP session belongs to one chat. */
   key: string;
@@ -130,6 +164,14 @@ export interface RouteState {
   title?: string;
   /** What the control prepared for each CLI candidate of the prompt in progress, so later steps do not prepare again. */
   prepared?: Map<string, CliPrep>;
+  /** The structured prompt the current attempt was sent (prompt-builder.ts): kept so later steps of the same attempt send the same text. */
+  built?: BuiltPrompt;
+  /** The continuation text and hash handed to the next candidate after a limit (fallback.ts renderContinuity). */
+  continuity?: { text: string; hash: string };
+  /** Candidates already tried and failed for this prompt: never planned again. */
+  triedKeys?: Set<string>;
+  /** The live task of the turn (session/live-task.ts), when the session records one. */
+  live?: () => RouteLive | undefined;
   resolve: Resolve;
 }
 
@@ -192,6 +234,8 @@ export class ModelRouter {
   /** One AppControl per app (control.ts): names the session, selects and verifies the model and effort, plans the bridge. */
   private controls: ControlHub | null = null;
   private brain: BrainHook | null = null;
+  /** What is known about each limit (quota-policy.ts): stated limits and observed exhaustion. Null: no quota check. */
+  private quota: QuotaLedger | null = null;
 
   constructor(private readonly router: Router) {}
 
@@ -268,6 +312,20 @@ export class ModelRouter {
   /** The routing brain (OpenClaw): advises on a prompt's level and the application the user named; never blocks. */
   setBrain(brain: BrainHook | null): void {
     this.brain = brain;
+  }
+
+  /** The quota ledger: read before a routed turn starts, written when a limit is hit. */
+  setQuotaLedger(ledger: QuotaLedger | null): void {
+    this.quota = ledger;
+  }
+
+  /** Whether a task of this estimate fits what is known about the candidate's application, provider and model (never invents a figure). */
+  private fitOf(c: ModelCandidate, est: UsageEstimate): { fit: FitResult; snaps: QuotaSnapshot[] } | null {
+    if (this.quota === null) return null;
+    const id = identityOf(c);
+    const now = Date.now();
+    const snaps = [this.quota.snapshot("application", id.appId, now), this.quota.snapshot("provider", id.appId, now), this.quota.snapshot("model", c.key, now)];
+    return { fit: checkFit(snaps, est, now, { safetyMarginMs: this.router.windowSettings.safetyMarginMs, canCheckpoint: this.router.windowSettings.canCheckpoint }), snaps };
   }
 
   /** What the control last read of an app (instant; null when nothing was read yet). Feeds the ranking explanation. */
@@ -484,6 +542,9 @@ export class ModelRouter {
       if (chat) delete state.analysis;
       else state.analysis = analyzeTask(prompt);
       delete state.prepared;
+      delete state.built;
+      delete state.continuity;
+      state.triedKeys = new Set();
       state.taskTokens = 0;
       const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
       state.queue = await rankFor(rating.level);
@@ -524,6 +585,22 @@ export class ModelRouter {
       }
       state.current = null;
       this.router.startDecision(prompt, rating, state.title);
+      // Known quota before the turn starts: a candidate whose limit cannot hold this task is not the first choice (never invented: unknown stays unknown).
+      if (!chat && state.analysis !== undefined && this.quota !== null && state.queue.length > 0) {
+        const est = estimateUsage(state.analysis.complexity);
+        const checks = state.queue.map((q) => ({ q, r: this.fitOf(q, est)! }));
+        const rank = (f: string): number => (f === "yes" ? 0 : f === "unknown" ? 1 : 2);
+        const ordered = checks.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x.r.fit.fit) - rank(b.x.r.fit.fit) || a.i - b.i).map((y) => y.x);
+        this.router.noteDecisionExtra({ quotaChecks: checks.map((x) => ({ key: x.q.key, fit: x.r.fit.fit, blockers: x.r.fit.blockers })) });
+        const blocked = checks.filter((x) => x.r.fit.fit === "no");
+        if (blocked.length > 0 && ordered.some((x) => x.r.fit.fit !== "no")) {
+          const firstOk = ordered.find((x) => x.r.fit.fit !== "no")!;
+          yield { type: "thinking-delta", text: "Quota: " + blocked.map((x) => x.q.label + " does not fit (" + x.r.fit.blockers.join("; ") + ")").join(" | ") + ". Preferring " + firstOk.q.label + (firstOk.r.fit.fit === "unknown" ? " (its quota is not known: progress is saved if it runs out)" : "") + ".\n" };
+          state.queue = ordered.map((x) => x.q);
+        } else if (blocked.length > 0) {
+          yield { type: "thinking-delta", text: "Quota: every candidate's known limit is used up (" + blocked.map((x) => x.q.label + ": " + x.r.fit.blockers[0]).join(" | ") + "). Trying the best anyway: the figures may be stale.\n" };
+        }
+      }
       if (brainNote !== "") yield { type: "thinking-delta", text: brainNote + "\n" };
       yield { type: "thinking-delta", text: "Router: " + rating.level + " (" + rating.why.join("; ") + "). " + (state.queue.length === 0 ? "No model can take this right now: " + (this.describeRejections() || "none is connected") + "." : "Best: " + state.queue.slice(0, 3).map((c) => c.label).join(", ") + ".") + "\n" };
     }
@@ -566,6 +643,7 @@ export class ModelRouter {
       if (state.current === null) yield { type: "thinking-delta", text: "→ " + c.label + " (" + c.why + ")\n" };
       const started = Date.now();
       let emitted = false;
+      let stepTokens = 0;
       let failure: (Unavailable & { failed?: false }) | { failed: true; reason: string } | null = null;
       const who = identityOf(c);
       // Who is answering, so the reply and its tokens are recorded under the real app and model.
@@ -591,7 +669,19 @@ export class ModelRouter {
         }
         // A desktop chat starts with the purpose title as its first line (and as a new chat when an earlier model failed on this prompt).
         if (c.kind === "desktop-text" && state.title !== undefined && state.current === null) this.desktop?.setNextTitle(c.appId, state.title);
-        const brief = [state.brief, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
+        // The structured, versioned task prompt for this attempt (prompt-builder.ts): the user's request verbatim in its own section, THE-VEL's
+        // rules and any continuation labelled as generated. One prompt per attempt; the next step of the same attempt sends the same text.
+        let built: BuiltPrompt | undefined;
+        if (state.conversation !== true && state.analysis !== undefined) {
+          if (state.current === null || state.built === undefined) {
+            built = buildTaskPrompt(state.analysis, { target: { appId: who.appId, modelId: who.modelId }, ...(state.brief !== undefined ? { harnessRules: state.brief } : {}), ...(state.continuity !== undefined ? { continuation: state.continuity.text } : {}) });
+            state.built = built;
+            this.router.notePrompt({ key: c.key, version: built.version, hash: built.hash, verbatim: keepsRequestVerbatim(built, state.analysis.request), continuityHash: state.continuity?.hash ?? null });
+            const est = estimateUsage(state.analysis.complexity);
+            state.live?.()?.attemptStarted({ key: c.key, appId: who.appId, modelId: who.modelId, transport: who.transport, promptVersion: built.version, promptHash: built.hash, quota: this.fitOf(c, est)?.snaps ?? [] });
+          } else built = state.built;
+        }
+        const brief = [built?.text ?? state.brief, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
@@ -610,7 +700,10 @@ export class ModelRouter {
           }
           if (event.type === "text-delta" || event.type === "tool-call") emitted = true;
           // Tokens the provider or agent reported count against the task's limit; unknown adds nothing.
-          if (event.type === "usage") state.taskTokens = (state.taskTokens ?? 0) + event.inputTokens + event.outputTokens;
+          if (event.type === "usage") {
+            state.taskTokens = (state.taskTokens ?? 0) + event.inputTokens + event.outputTokens;
+            stepTokens += event.inputTokens + event.outputTokens;
+          }
           yield event;
         }
       } catch (e) {
@@ -621,11 +714,17 @@ export class ModelRouter {
       if (guard.report !== undefined) yield { type: "text-delta", text: ["", "", guard.report, ""].join("\n") };
       if (signal.aborted) return;
       if (failure === null) {
+        // What THE-VEL itself observed: one more request (and the tokens the app reported) on this model and application.
+        if (this.quota !== null && state.conversation !== true) {
+          this.quota.record("model", c.key, Date.now(), { requests: 1, tokens: stepTokens });
+          this.quota.record("application", who.appId, Date.now(), { requests: 1, tokens: stepTokens });
+        }
         this.router.clearStrikes(c.key);
         this.router.noteAnswer(c.key, c.kind, Date.now() - started, state.current === null);
         state.current = c;
         return;
       }
+      let restedWhole = false;
       if (failure.failed === true) {
         this.router.noteFailure(c.key, c.kind, "failed", failure.reason, Date.now() - started);
         this.router.rest(c.key, FAILED_REST_MS, "failed: " + failure.reason, undefined, { backoff: true });
@@ -649,23 +748,114 @@ export class ModelRouter {
           // Only waits THE-VEL chose (nothing from the provider) grow with repeated failures.
           const backoff = failure.basis === "assumed" && (failure.state === "BUSY" || failure.state === "RATE_LIMITED");
           this.router.rest(account ? provider + "/*" : c.key, failure.until - Date.now(), failure.state + ": " + failure.reason, failure.state, { backoff });
+          restedWhole = account;
         }
         yield { type: "thinking-delta", text: "✗ " + describeUnavailable(c.label, failure) + ". Next model takes this step…\n" };
         yield { type: "attempt-failed", reason: failure.reason, state: failure.state };
       }
       // The next model continues this task; it is told what the one before it already did.
-      this.noteHandoff(state, req, cwd, who, failure.failed === true ? "it failed: " + failure.reason : failure.state + ": " + failure.reason);
+      const reason = failure.failed === true ? "it failed: " + failure.reason : failure.state + ": " + failure.reason;
+      const handoff = this.noteHandoff(state, req, cwd, who, reason);
+      const failedState = failure.failed === true ? "failed" : failure.state;
+      const scoped = scopeOfFailure({ state: failedState, detail: failure.reason });
+      const exhausted = failure.failed !== true && (failure.state === "QUOTA_EXHAUSTED" || failure.state === "BILLING_REQUIRED" || failure.state === "RATE_LIMITED");
+      // The scope the router really acted on: explicit wording (account, key, model) as read; an unowned quota is the model's until a second model of the provider says otherwise.
+      const scope: QuotaScope = scoped.scope === "application" || scoped.scope === "provider" ? (restedWhole ? "application" : "model") : scoped.scope;
+      if (exhausted && this.quota !== null && scope !== "session") this.quota.markExhausted(scope, scope === "model" ? c.key : who.appId, Date.now(), failure.failed !== true && failure.basis === "provider" ? failure.until : null);
+      // Rest the right key for an explicit scope the checks above did not already cover (restKeyFor).
+      const restKey = restKeyFor(scoped, { appId: who.appId, modelKey: c.key });
+      if (failure.failed !== true && restKey !== null && restKey.endsWith("/*") && scoped.rests === "provider" && this.router.restOf(restKey) === undefined && failure.state !== "CONTEXT_LIMIT") this.router.rest(restKey, Math.max(60_000, failure.until - Date.now()), failure.state + ": " + failure.reason + " (" + scoped.scope + " scope)", failure.state);
+      (state.triedKeys ??= new Set()).add(c.key);
+      // The next candidate, by the downgrade policy (fallback.ts planFallback): same level first, a lower one only when it is allowed, and never a significant drop without the user's approval.
+      const plan = this.planNext(state, c, who, scope, reason);
+      // Approval is for a real loss of quality. When nothing available is lower than the app that stopped (the task's minimum level is a
+      // separate, earlier note: "Quality: no connected model reaches the minimum"), the next candidate is simply taken.
+      // A transient failure (rate limit, busy, a plain failed answer) clears in minutes: the next candidate is taken as before and the drop is recorded.
+      // A durable stop (the allowance or the account's credit is gone) or a critical task is where a significant drop waits for the user.
+      const durable = exhausted && failure.failed !== true && failure.state !== "RATE_LIMITED";
+      const needsApproval = plan !== null && plan.kind === "needs-approval" && plan.qualityDrop > 0 && (durable || state.analysis?.critical === true);
+      const takeTo = plan !== null && !needsApproval && (plan.kind === "switch" || plan.kind === "needs-approval") ? plan.to : null;
+      if (takeTo !== null) {
+        const head = state.queue.find((q) => this.router.restOf(q.key) === undefined);
+        if (head !== undefined && head.key !== takeTo.key && levelIndex(head.level) < levelIndex(c.level)) {
+          const to = state.queue.find((q) => q.key === takeTo.key);
+          if (to !== undefined) {
+            state.queue = [to, ...state.queue.filter((q) => q !== to)];
+            yield { type: "thinking-delta", text: "Fallback policy: " + to.label + " (level " + to.level + ") before " + head.label + " (level " + head.level + "): same or higher level first.\n" };
+          }
+        }
+      }
+      if (takeTo !== null && levelIndex(takeTo.level) < levelIndex(c.level)) yield { type: "thinking-delta", text: "Downgrade: " + c.label + " (level " + c.level + ") -> " + takeTo.key + " (level " + takeTo.level + "), recorded on the task" + (plan?.kind === "needs-approval" ? " (a short-lived limit, so the user's approval is not asked)" : "") + ".\n" };
+      const nextC = needsApproval ? undefined : state.queue.find((q) => this.router.restOf(q.key) === undefined);
+      const continuity = this.continuityFor(state, c, who, handoff, scope, failure.failed === true ? failure.reason : failure.state + ": " + failure.reason, cwd);
+      if (continuity !== null) state.continuity = { text: renderContinuity(continuity.payload), hash: continuity.payload.hash };
+      const tier = nextC === undefined ? "none-left" : plan?.kind === "switch" && plan.to.key === nextC.key ? plan.tier : identityOf(nextC).appId === who.appId ? "same-app-other-model" : "other-app";
+      state.live?.()?.attemptFailed({ key: c.key, appId: who.appId, modelId: who.modelId, scope, state: failedState, reason: failure.reason, exhausted, to: nextC?.key ?? null, tier, continuity: continuity === null ? null : { hash: continuity.payload.hash, completed: continuity.payload.completed, remaining: continuity.payload.remaining, fileChanges: continuity.payload.fileChanges, tests: continuity.payload.tests.map((t) => ({ command: t.command, result: t.result })) } });
+      if (plan !== null && plan.kind === "needs-approval" && needsApproval) {
+        const msg = "Paused, approval needed: " + c.label + " stopped (" + reason.slice(0, 160) + "). The best available continuation is " + plan.to.key + " (level " + plan.to.level + "), " + plan.qualityDrop + " level(s) below " + c.level + (state.analysis?.critical === true ? " and this task is critical" : "") + ". Nothing was downgraded; the work done so far is saved on the task. Approve a lower-quality continuation, or wait for " + c.label + " to be available again.";
+        this.router.noteDecisionExtra({ approval: { to: plan.to.key, qualityDrop: plan.qualityDrop, why: plan.why } });
+        state.live?.()?.awaitingApproval(msg);
+        state.current = null;
+        yield { type: "thinking-delta", text: msg + "\n" };
+        yield { type: "error", error: { kind: "invalid_request", detail: msg } };
+        return;
+      }
       state.current = null;
     }
   }
 
-  private noteHandoff(state: RouteState, req: HarnessModelRequest, cwd: string, from: { appId: string; modelId: string | null }, reason: string): void {
-    if (state.conversation === true || !hasWorkSoFar(req.messages)) return;
+  /** The fallback plan for the candidate that just failed (fallback.ts), or null for small talk. */
+  private planNext(state: RouteState, c: ModelCandidate, who: { appId: string; modelId: string | null }, scope: QuotaScope, reason: string): FallbackPlan | null {
+    if (state.conversation === true || state.analysis === undefined) return null;
+    const est = estimateUsage(state.analysis.complexity);
+    const cands: FallbackCandidate[] = state.queue.map((q) => {
+      const id = identityOf(q);
+      const rest = this.router.restOf(q.key);
+      const fit = this.fitOf(q, est)?.fit.fit;
+      return { key: q.key, appId: id.appId, providerId: id.appId, modelId: id.modelId, level: q.level, available: rest === undefined, ...(rest !== undefined ? { unavailableReason: "resting: " + rest.reason } : {}), ...(fit !== undefined ? { quotaFit: fit } : {}) };
+    });
+    const failed: FailedParty = { appId: who.appId, providerId: who.appId, modelId: who.modelId, level: c.level, scope, reason: reason.slice(0, 200) };
+    const task: FallbackTask = { minLevel: state.analysis.minLevel, plannedLevel: state.analysis.complexity, critical: state.analysis.critical };
+    return planFallback(failed, cands, task, { excluded: [...(state.triedKeys ?? [])] });
+  }
+
+  /**
+   * What the next candidate is told after a stop (fallback.ts): the user's request verbatim, what is done (never redone), what remains,
+   * the file changes (from the live task's checkpoint marks when it has them, else from what the tool ledger shows), and why the app stopped.
+   * Null when nothing had been done yet: the next candidate then simply gets the whole task.
+   */
+  private continuityFor(state: RouteState, c: ModelCandidate, who: { appId: string; modelId: string | null }, handoff: TaskHandoff | null, scope: QuotaScope, reason: string, cwd: string): { payload: ReturnType<typeof buildContinuity> } | null {
+    if (state.analysis === undefined || handoff === null) return null;
+    const live = state.live?.();
+    const marks = live?.fileChanges() ?? null;
+    const dedupe = (xs: string[]): string[] => [...new Set(xs.filter((x) => x.trim() !== ""))];
+    const fileChanges = marks !== null && marks.length > 0 ? marks : handoff.modifiedFiles.filter((f) => f.status !== "failed").map((f) => ({ path: f.path, status: "modified" as const, ...(f.contentHash !== undefined ? { contentHash: f.contentHash } : {}) }));
+    const payload = buildContinuity({
+      taskId: handoff.taskId,
+      originalRequest: state.analysis.request,
+      approvedPrompt: { text: state.built?.text ?? "", hash: state.built?.hash ?? "", version: state.built?.version ?? "" },
+      objective: state.analysis.objective,
+      completed: dedupe([...handoff.completedSideEffects, ...handoff.plan.completed]),
+      remaining: dedupe([...handoff.plan.pending, ...handoff.nextActions]),
+      fileChanges,
+      diffs: [],
+      tests: handoff.tests.map((t) => ({ command: t.command, result: t.result })),
+      sessionState: { sessionId: state.key, sessionStatus: "unknown" },
+      failed: { appId: who.appId, providerId: who.appId, modelId: who.modelId, scope, reason: reason.slice(0, 200) },
+      workspace: { path: cwd, leaseFence: live?.fence() ?? null },
+    });
+    return { payload };
+  }
+
+  private noteHandoff(state: RouteState, req: HarnessModelRequest, cwd: string, from: { appId: string; modelId: string | null }, reason: string): TaskHandoff | null {
+    if (state.conversation === true || !hasWorkSoFar(req.messages)) return null;
     try {
       const handoff = buildHandoff({ sessionId: state.key, history: req.messages, workspaceRoot: cwd, from: { providerId: from.appId, modelId: from.modelId ?? "default" }, reason });
       state.handoffNote = "<handoff>\n" + renderHandoff(handoff) + "\n</handoff>";
       state.recordHandoff?.(handoff);
+      return handoff;
     } catch { /* a handoff that can't be built never stops the fallback */ }
+    return null;
   }
 
   /**

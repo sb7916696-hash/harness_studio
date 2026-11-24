@@ -131,6 +131,11 @@ const ENV_TEMPLATES = new Set([".env.example", ".env.sample", ".env.template"]);
 /** True when the target resolves into a builtin-sensitive file (name-level: `.env` handling). */
 function isSensitiveTarget(toolName: string, target: string | undefined): Effect | null {
   if (target === undefined || !PATH_TOOLS.has(toolName) && !toolName.startsWith("mcp__")) return null;
+  return sensitivePathEffect(target);
+}
+
+/** The same name-level secret-file rules for any path (used by non-tool file access, e.g. the ACP client). "deny" = refuse. */
+export function sensitivePathEffect(target: string): Effect | null {
   const base = path.basename(target.split("\\").join("/")).toLowerCase();
   // Templates are allow-listed by name BEFORE the `.env.*` deny rule so
   // `.env.example` stays readable (it is documentation, not a credential).

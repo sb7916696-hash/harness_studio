@@ -75,7 +75,8 @@ Final run of the broader existing suites is listed in the routing report.
 ## 7. Limitations
 
 - No real provider headers are parsed here (that stays in `availability.ts`/`providers`); the ledger uses stated limits and observed usage.
-- The task store is not yet created by `context.ts` nor shown in the UI; `SessionRuntime.runRouted` does not call `TaskRunner` (needs `manager.ts`/`context.ts` wiring).
+- Update 2026-11-23: `context.ts` creates the task store and a `QuotaLedger` (`ctx.quota`). The live path reads the ledger before a routed turn (`checkFit`: `no` is demoted, `unknown` stays conservative), records a scoped failure into it on a limit, rests the right key, saves a checkpoint on the task and passes the continuity payload to the next candidate (see `live/task-runner-live.md`). `TaskRunner` is still not called by the live path (`ModelRouter` and `LiveTask` do the work).
+- Still not true: the ledger has no stated limits in production (nothing calls `setLimit`, no provider headers are parsed), so live pre-start fits are mostly `unknown`; the UI does not show tasks; there is no approval/resume endpoint.
 - Session status and stopping are injected callbacks; per-app implementations (desktop/CLI) are not provided by this phase.
 - Per-class usage estimates are assumptions, labelled `assumed`.
 - Lease liveness is per process; a second server process on the same workspace would rely on lease expiry (TTL 120 s default).

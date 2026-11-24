@@ -5,14 +5,14 @@ import crypto from "node:crypto";
  */
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
 import type { TaskHandoff } from "@harness-studio/harness";
-import type { ModelRouter, Resolve, RouteState } from "./models.js";
+import type { ModelRouter, Resolve, RouteLive, RouteState } from "./models.js";
 
 export { Router, envelopeFor, type Attempt, type Candidate, type Decision } from "./router.js";
 export { LEVEL_TABLE, LEVELS, deriveLevel, levelResolver, levelToWire, type Level, type LevelResult, type BenchmarkScorer } from "./levels.js";
 export { ratePrompt, type Difficulty, type Rating } from "./rate.js";
 export { RouterSettings, type ThinkingChoice } from "./settings.js";
 export type { Transport } from "./transports.js";
-export { ModelRouter, type DirectModel, type ModelCandidate, type ModelSource, type Resolve } from "./models.js";
+export { ModelRouter, type RouteLive, type RouteAttemptFailure, type DirectModel, type ModelCandidate, type ModelSource, type Resolve } from "./models.js";
 export { textModePrompt, parseReply, parseStructured, cliTextStream, type Way } from "./cli-text.js";
 export { Connections, waysFromHelp, tryWay, type Connection, type WayOption } from "./connect.js";
 
@@ -26,8 +26,8 @@ export class RouterAdapter implements ProviderAdapter {
   /** The model doing the prompt in progress, kept across its steps. */
   private readonly state: RouteState;
 
-  constructor(private readonly router: ModelRouter, private readonly cwd: string, resolve: Resolve, recordHandoff?: (handoff: TaskHandoff) => void) {
-    this.state = { key: crypto.randomUUID(), current: null, queue: [], rating: null, resolve, ...(recordHandoff !== undefined ? { recordHandoff } : {}) };
+  constructor(private readonly router: ModelRouter, private readonly cwd: string, resolve: Resolve, recordHandoff?: (handoff: TaskHandoff) => void, live?: () => RouteLive | undefined) {
+    this.state = { key: crypto.randomUUID(), current: null, queue: [], rating: null, resolve, ...(recordHandoff !== undefined ? { recordHandoff } : {}), ...(live !== undefined ? { live } : {}) };
   }
 
   /** THE-VEL runs the tools, so the router is a model that takes them. */
