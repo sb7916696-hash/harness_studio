@@ -31,6 +31,7 @@ import type { ServerContext } from "../context.js";
 import { loadCustomProfiles } from "../context.js";
 import { badRequest, conflict, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
 import { isRecord } from "../settings.js";
+import { RouterAdapter } from "../router/index.js";
 
 const ProviderParams = z.object({ id: z.string().min(1) });
 
@@ -203,7 +204,11 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
       };
     }));
 
-    providers.push(...nativeRows, ...customRows);
+    // The router itself: "Universal Router · Auto" is one entry that is not a provider's model. A session on it picks a model per prompt.
+    const routerModel = RouterAdapter.model();
+    const routerRow = { id: String(routerModel.provider), displayName: "Universal Router", status: "connected" as const, keyHint: null, models: [toModelView({ ...routerModel, displayName: "Auto" })] };
+
+    providers.push(...nativeRows, ...customRows, routerRow);
     providers.sort((a, b) => a.id.localeCompare(b.id));
     return sendParsed(reply, ProviderListResponseSchema, { providers });
   });

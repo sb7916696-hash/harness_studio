@@ -74,7 +74,8 @@ export function errorText(error: unknown): string {
 
 /** One the user has set up wins, then one running locally, then Anthropic, whose models are always listed. */
 export function pickDefaultProvider(providers: ProviderView[]): ProviderView | null {
-  const withModels = providers.filter((p) => p.models.some((m) => !m.id.endsWith("/*")));
+  // The Universal Router is a choice the user makes in the picker, never the automatic default.
+  const withModels = providers.filter((p) => p.id !== "router" && p.models.some((m) => !m.id.endsWith("/*")));
   return (
     withModels.find((p) => p.keyHint !== null && p.status === "connected") ??
     withModels.find((p) => p.status === "connected") ??
