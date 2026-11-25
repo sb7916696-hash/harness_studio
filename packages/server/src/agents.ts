@@ -278,6 +278,12 @@ async function which(command: string): Promise<string | null> {
     const hit = indexPath().get(process.platform === "win32" ? command.toLowerCase() : command);
     return hit ?? null;
   }
+  // A full path to a program (a command the user added by path): used as it is. `where.exe` takes patterns, not full paths.
+  if (path.isAbsolute(command)) {
+    try {
+      if (fs.statSync(command).isFile()) return command;
+    } catch { /* not a file: looked up below */ }
+  }
   try {
     const { stdout } = await run(process.platform === "win32" ? "where.exe" : "which", [command], { encoding: "utf-8", timeout: 5_000, windowsHide: true });
     const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

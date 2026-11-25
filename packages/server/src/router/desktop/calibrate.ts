@@ -30,6 +30,14 @@ export interface Timing {
 }
 export const DEFAULT_TIMING: Timing = { pollMs: 500, quietMs: 2500, replyTimeoutMs: 300_000, settleMs: 1500 };
 
+/** Reads a reply that UI Automation shows no text for (clipboard copy, OCR). `baseline` runs before the send; `read` while waiting for the reply. */
+export interface AltReader {
+  baseline(snap: WindowSnapshot): Promise<void>;
+  read(snap: WindowSnapshot, prompt: string): Promise<{ text: string; via: "clipboard" | "ocr" } | null>;
+  /** Clipboard or OCR returned text at least once: the window is readable that way. */
+  readonly sawText: boolean;
+}
+
 export interface ConverseOptions {
   signal?: AbortSignal;
   timing?: Partial<Timing>;
@@ -40,6 +48,12 @@ export interface ConverseOptions {
   onStage?: (s: Stage) => void;
   /** No focus change and no key: the prompt goes in through the value pattern and is sent by invoking a send control. Fails (NO_SEND) when that is not possible. */
   background?: boolean;
+  /** Called while the window shows no text (an app with accessibility off): asks it for its accessibility tree. */
+  wake?: () => Promise<unknown>;
+  /** Read the reply by clipboard copy or OCR when UI Automation shows no new text for `altAfterMs`. */
+  altReader?: AltReader;
+  /** How long UI Automation text gets before the other readers are tried (default: a third of the reply timeout, at most 8 s). */
+  altAfterMs?: number;
 }
 
 export interface Learned {
@@ -51,6 +65,8 @@ export interface Learned {
   echoFound: boolean;
   timedOut: boolean;
   clipboardRestored: boolean;
+  /** Which reading way produced the reply: UI Automation text, a clipboard copy or OCR. */
+  readVia: "uia" | "clipboard" | "ocr";
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -75,7 +91,7 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 }
 
 /** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) to have one. */
-export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal): Promise<WindowSnapshot> {
+export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
   for (let i = 0; i < 6; i++) {
     checkStop(signal);
@@ -83,6 +99,8 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
     // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
     const own = norm(snap.title);
     if (contentLines(snap.nodes).some((l) => norm(l) !== own) || findInput(snap.nodes) !== null) return snap;
+    // Chromium builds its accessibility tree only when something asks for it: ask once (what a screen reader does), then look again.
+    if (i === 1 && wake !== undefined) await wake().catch(() => undefined);
     await sleep(700, signal);
   }
   throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: UI Automation shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.");
@@ -126,7 +144,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   };
 
   if (opts.background !== true) await stage("foreground", () => foregroundWindow(driver, win), () => "the app's window is in front");
-  let snap = await stage("snapshot", () => readyWindow(driver, win, signal), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
+  let snap = await stage("snapshot", () => readyWindow(driver, win, signal, opts.wake), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
     await stage("new chat", async () => {
@@ -142,6 +160,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   const signature: InputSignature = profile?.input ?? (choice !== null && choice.node.id === input.id ? signatureOf(choice) : { type: input.type, automationId: input.automationId, name: input.name, className: input.className, multiline: input.rect[3] - input.rect[1] >= 40 });
   await stage("input", async () => input, (n) => (n === null ? "" : n.type + (n.automationId !== "" ? " #" + n.automationId : "") + (n.name !== "" ? ' "' + n.name.slice(0, 40) + '"' : "")));
 
+  await opts.altReader?.baseline(snap).catch(() => undefined);
   const before = contentLines(snap.nodes);
   const promptKey = norm(prompt).slice(0, 30);
   const modes: Array<"value" | "paste"> = opts.background === true ? ["value"] : profile?.insert === "paste" ? ["paste"] : profile?.insert === "value" ? ["value", "paste"] : ["value", "paste"];
@@ -244,11 +263,24 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   let maxGap = 0;
   let extracted = { text: "", lines: [] as string[], echoFound: false };
   let timedOut = false;
+  let readVia: Learned["readVia"] = "uia";
+  let lastAlt: { text: string; via: "clipboard" | "ocr" } | null = null;
+  const altAfterMs = opts.altAfterMs ?? Math.min(8000, Math.floor(timing.replyTimeoutMs / 3));
   const quietMs = Math.max(profile?.quietMs ?? 0, timing.quietMs);
   while (true) {
     await sleep(timing.pollMs, signal);
     const s = await guarded(driver.snapshot(win));
     extracted = extractReply(before, contentLines(s.nodes), prompt, chromeNames(s.nodes));
+    readVia = "uia";
+    if (extracted.text === "" && opts.altReader !== undefined && Date.now() - started >= altAfterMs) {
+      // A throttled or failed read keeps what the last good one found (the screen readers are slow and are not asked on every poll).
+      const alt: { text: string; via: "clipboard" | "ocr" } | null = (await opts.altReader.read(s, prompt).catch(() => null)) ?? lastAlt;
+      if (alt !== null) {
+        lastAlt = alt;
+        extracted = { text: alt.text, lines: alt.text.split(/\n/), echoFound: false };
+        readVia = alt.via;
+      }
+    }
     if (extracted.text !== last) {
       if (last !== "") maxGap = Math.max(maxGap, Date.now() - lastChange);
       last = extracted.text;
@@ -260,6 +292,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
       break;
     }
   }
+  if (extracted.text === "" && opts.altReader !== undefined && before.length === 0 && !opts.altReader.sawText) throw new DesktopRunError("UNREADABLE", "the message was sent, but the window's reply cannot be read: UI Automation shows no text, no Copy control gave any text and OCR saw none (or is unavailable)");
   if (extracted.text === "") throw new DesktopRunError("NO_REPLY", "no reply appeared within " + Math.round(timing.replyTimeoutMs / 1000) + " s");
   opts.onStage?.({ stage: "reply", ok: true, detail: (timedOut ? "partial (timed out): " : "") + extracted.text.slice(0, 80).replace(/\s+/g, " "), ms: Date.now() - started });
   return {
@@ -271,6 +304,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     echoFound: extracted.echoFound,
     timedOut,
     clipboardRestored,
+    readVia,
   };
 }
 

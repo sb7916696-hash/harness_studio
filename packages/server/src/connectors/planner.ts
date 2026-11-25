@@ -162,11 +162,11 @@ export function planDesktop(ev: DesktopEvidence, opts: DesktopPlanOptions = {}):
     // The universal last resort, after every protocol way: operate the window like a person. Not offered for a window with nothing to read or type into.
     if (!gameOnly) {
       ways.push(way("human-like", "human-like", "operate the window like a person (last resort)", {
-        data: { modes: ["background", "brief-foreground"], readBack: ["uia-text", "clipboard-copy"], ocr: "not implemented" },
+        data: { modes: ["background", "brief-foreground"], readBack: ["uia-text", "clipboard-copy", "ocr"], ocr: "Windows.Media.Ocr (local, needs an OCR language pack)" },
         explain: [
           "finds the message box, puts the prompt in (UIA value pattern, else clipboard paste with the clipboard saved and restored), sends, waits for the reply to settle and reads only text that was not there before",
           "background (no focus change, no key) when the app allows the UIA value + invoke patterns; otherwise the window comes forward briefly and the previous window is restored: the mode used is always recorded",
-          ...(ev.uiaOpaque ? ["the accessibility tree is nearly empty: the reply cannot be read as text; it would need a clipboard copy or OCR (OCR is not implemented)"] : []),
+          ...(ev.uiaOpaque ? ["the accessibility tree is nearly empty: the window is first asked for its tree; if it stays empty no input can be found, so nothing is typed. When only the reply is invisible to UIA it is read by clipboard copy or OCR (Windows.Media.Ocr)"] : []),
         ],
       }));
     }

@@ -7,9 +7,10 @@
  *  - keeps the learned `ConnectorProfile` of such a CLI under `<data>/connectors/<key>.json` (ProfileStore),
  *  - reports needs-login / needs-payment as states, never as failures.
  *
- * Only ways the live runners can execute are turned into WayOptions: ACP (live session), plain-text headless
- * and the hidden terminal. Structured-output headless, local HTTP servers and MCP server mode are kept in the
- * plan (and shown in its explanation) but are not handed to the old runners, which cannot read them.
+ * Ways the live runners can execute are turned into WayOptions: ACP (live session), plain-text headless, structured
+ * headless (json / stream-json: the answer is read out of the envelope by cli-text.ts), the hidden terminal, a local
+ * OpenAI-compatible server (executed by the connector runner, router/connector-streams.ts) and MCP server mode
+ * (the existing MCP client, router/mcp-agent.ts). Desktop and browser mechanisms are not handled here.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,6 +31,7 @@ import {
   type MechanismId,
   type PlannedWay,
   type ProfileFs,
+  type ResolvedTarget,
   type Target,
 } from "../connectors/index.js";
 import { CLI_AGENTS, type CliAgentDef } from "../agents.js";
@@ -42,7 +44,7 @@ export function badgeOfMechanism(id: MechanismId): TransportBadge | null {
 }
 
 /** A WayOption the live runners can execute, or null when this planned way is reported only. */
-export function wayOptionFromPlanned(w: PlannedWay, file: string | null, baseArgs: string[] = []): WayOption | null {
+export function wayOptionFromPlanned(w: PlannedWay, file: string | null, baseArgs: string[] = [], target: ResolvedTarget | null = null): WayOption | null {
   if (w.confirmed === false && w.mechanism === "acp") return null; // advertised, handshake failed: not offered to the old runner
   if (w.mechanism === "acp") {
     return { id: "ACP · live session · found by probe (" + (w.invocation?.args.join(" ") ?? "?") + ") · <tool_call> text", args: [], inline: true, structured: false, transport: "CLI-ACP", plannedId: w.id };
@@ -53,6 +55,20 @@ export function wayOptionFromPlanned(w: PlannedWay, file: string | null, baseArg
     const args = [...baseArgs, ...w.invocation.args, ...readOnly, ...w.invocation.ephemeral];
     return { id: guard + " · <tool_call> text · prompt inline · found by probe (" + w.invocation.id + ")", args, inline: true, structured: false, transport: "CLI-HEADLESS", plannedId: w.id };
   }
+  if (w.mechanism === "headless-structured" && w.invocation !== null && (w.invocation.parser === "json" || w.invocation.parser === "ndjson") && w.invocation.args.includes("{prompt}")) {
+    const readOnly = w.invocation.readOnly;
+    const guard = readOnly.length > 0 ? readOnly.join(" ") : "no read-only mode";
+    const args = [...baseArgs, ...w.invocation.args, ...readOnly, ...w.invocation.ephemeral];
+    return { id: guard + " · " + w.invocation.parser + " output read for <tool_call> text · prompt inline · found by probe (" + w.invocation.id + ")", args, inline: true, structured: false, parser: w.invocation.parser, transport: "CLI-HEADLESS", plannedId: w.id };
+  }
+  // A local OpenAI-compatible server the CLI starts (`<cli> serve --port N`): no tools of its own are reachable through a chat completion.
+  if (w.mechanism === "http-api" && w.invocation !== null && target !== null && w.confirmed !== false) {
+    return { id: "local server · " + w.invocation.args.join(" ") + " · OpenAI-compatible chat · <tool_call> text · found by probe", args: [], inline: true, structured: false, transport: "LOCAL-HTTP", plannedId: w.id, connector: { target, planned: w } };
+  }
+  // MCP server mode: the CLI as an MCP server, driven by the existing MCP client (prompt tool read from its schema).
+  if (w.mechanism === "mcp-worker" && w.invocation !== null && file !== null && w.confirmed !== false) {
+    return { id: "MCP server · " + w.invocation.args.join(" ") + " · prompt tool from its schema · found by probe", args: [...baseArgs, ...w.invocation.args], inline: true, structured: false, transport: "MCP-SERVER", file, plannedId: w.id };
+  }
   if (w.mechanism === "pty" && file !== null) {
     return { id: "hidden terminal (PTY) · its own tools on · found by probe", args: [...baseArgs], inline: true, structured: false, transport: "PTY", file, actsItself: true, plannedId: w.id };
   }
@@ -60,10 +76,10 @@ export function wayOptionFromPlanned(w: PlannedWay, file: string | null, baseArg
 }
 
 /** The runnable ways of a plan, best first (the plan's own order). */
-export function waysFromPlan(plan: ConnectionPlan, file: string | null, baseArgs: string[] = []): WayOption[] {
+export function waysFromPlan(plan: ConnectionPlan, file: string | null, baseArgs: string[] = [], target: ResolvedTarget | null = null): WayOption[] {
   const out: WayOption[] = [];
-  for (const w of plan.ways) {
-    const o = wayOptionFromPlanned(w, file, baseArgs);
+  for (const w of [...plan.ways, ...plan.tools]) {
+    const o = wayOptionFromPlanned(w, file, baseArgs, target);
     if (o !== null && !out.some((x) => x.id === o.id)) out.push(o);
   }
   return out;
@@ -73,7 +89,7 @@ export function waysFromPlan(plan: ConnectionPlan, file: string | null, baseArgs
 export function notRunnable(plan: ConnectionPlan): string[] {
   const out: string[] = [];
   for (const w of [...plan.ways, ...plan.tools]) {
-    if (wayOptionFromPlanned(w, "x") !== null) continue;
+    if (wayOptionFromPlanned(w, "x", [], { command: "x", resolved: "x", kind: "exe", notes: [] }) !== null) continue;
     out.push(w.mechanism + ": " + w.label + (w.confirmed === false ? " (handshake failed)" : ""));
   }
   return out;
@@ -86,10 +102,12 @@ export function explainPlan(plan: ConnectionPlan): string[] {
 
 /** An agent definition for a CLI the table and catalog do not know, from what the probes found. Null when no runnable way exists. */
 export function defFromPlan(target: Target, plan: ConnectionPlan, id?: string, name?: string): CliAgentDef | null {
-  const text = plan.ways.map((w) => wayOptionFromPlanned(w, null, target.baseArgs ?? [])).find((o) => o !== null && o.transport === "CLI-HEADLESS") ?? null;
+  const text = plan.ways.map((w) => wayOptionFromPlanned(w, null, target.baseArgs ?? [])).find((o) => o !== null && o.transport === "CLI-HEADLESS" && o.parser === undefined) ?? null;
   const acp = plan.ways.find((w) => w.mechanism === "acp" && w.confirmed === true && w.invocation !== null) ?? null;
   const pty = plan.ways.find((w) => w.mechanism === "pty") ?? null;
-  if (text === null && acp === null && pty === null) return null;
+  // A local server or MCP server way alone is enough to define the agent: those ways carry their own program and arguments.
+  const other = [...plan.ways, ...plan.tools].some((w) => (w.mechanism === "http-api" || w.mechanism === "mcp-worker" || (w.mechanism === "headless-structured")) && wayOptionFromPlanned(w, "x", [], { command: target.command, resolved: "x", kind: "exe", notes: [] }) !== null);
+  if (text === null && acp === null && pty === null && !other) return null;
   const key = profileKey(target.command);
   const base = target.baseArgs ?? [];
   return {
@@ -161,7 +179,7 @@ export async function discoverUnknown(h: UnknownCliHooks, target: Target, force:
   const status = discovered.plan.status;
   const blocked = status === "needs-login" || status === "needs-payment" ? status : null;
   const file = discovered.evidence.target.resolved;
-  const ways = blocked === null ? waysFromPlan(discovered.plan, file, target.baseArgs ?? []) : [];
+  const ways = blocked === null ? waysFromPlan(discovered.plan, file, target.baseArgs ?? [], discovered.evidence.target) : [];
   return { discovered, blocked, ways, def: blocked === null ? defFromPlan(target, discovered.plan) : null };
 }
 

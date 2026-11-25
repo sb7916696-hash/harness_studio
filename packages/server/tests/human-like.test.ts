@@ -21,17 +21,46 @@ interface Opts {
   opaque?: boolean;
   /** Invoking Send moves the foreground to the app (an app that steals focus). */
   stealsFocus?: boolean;
+  /** The reply is on screen but NOT in the accessibility tree (Chromium with accessibility off). The tree starts without conversation text. */
+  hideReply?: boolean;
+  /** A Copy control exists and copies the last reply. */
+  copy?: boolean;
+  /** Windows OCR reads the screen (false: the capture/OCR call fails). */
+  ocr?: boolean;
+  /** The tree is empty until the window is asked for it (wakeAccessibility). */
+  emptyUntilWake?: boolean;
 }
 
 class Chat implements DesktopDriver {
   calls: string[] = [];
   lines = ["How can I help today?"];
+  /** Everything visible on screen (what OCR sees); `lines` is what the accessibility tree shows. */
+  screen: string[] = [];
+  lastReply = "";
+  awake = false;
   box = "";
   fg = { hwnd: 555, pid: 4444, exe: "editor" };
   seq = 1;
   window: DesktopWindow = { hwnd: 777, pid: 9001, title: "Fixture Chat", className: "X", rect: [0, 0, 1000, 800], visible: true, exePath: "C:\\fixture\\fixturechat.exe", version: "1" };
   other: DesktopWindow = { hwnd: 555, pid: 4444, title: "Editor", className: "Y", rect: [0, 0, 500, 500], visible: true, exePath: "C:\\x\\editor.exe", version: "1" };
-  constructor(readonly o: Opts = {}) {}
+  constructor(readonly o: Opts = {}) {
+    if (o.hideReply) this.lines = [];
+    this.screen = [...this.lines];
+  }
+  async wakeAccessibility() {
+    this.calls.push("wake");
+    this.awake = true;
+    return { asked: 3 };
+  }
+  async copyText(_w: DesktopWindow, _s: number, _id: string, opts: { keys: boolean }) {
+    this.calls.push("copyText keys=" + opts.keys);
+    return { text: this.lastReply === "" ? null : this.lastReply, clipboardRestored: true, how: "button" as const };
+  }
+  async ocrWindow() {
+    this.calls.push("ocr");
+    if (!this.o.ocr) throw Object.assign(new Error("no OCR language pack"), { code: "OCR_UNAVAILABLE" });
+    return { lines: [...this.screen], language: "en-US" };
+  }
   supported() {
     return { ok: true as const };
   }
@@ -55,8 +84,9 @@ class Chat implements DesktopDriver {
     this.seq++;
     const base = { automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1 };
     const nodes: UiaNode[] = [];
-    if (!this.o.opaque) {
+    if (!this.o.opaque && !(this.o.emptyUntilWake && !this.awake)) {
       this.lines.forEach((l, i) => nodes.push({ ...base, id: "t" + i, type: "Text", name: l, rect: [10, 100 + i * 20, 900, 118 + i * 20] }));
+      if (this.o.copy) nodes.push({ ...base, id: "cp", type: "Button", name: "Copy", focusable: true, rect: [900, 300, 940, 320] });
       if (!this.o.noInput) nodes.push({ ...base, id: "in", type: "Edit", name: "Message", automationId: "msg", focusable: true, value: this.box, readOnly: false, rect: [10, 600, 800, 700] });
       if (!this.o.noSendButton && !this.o.noInput) nodes.push({ ...base, id: "send", type: "Button", name: "Send", focusable: true, rect: [810, 660, 880, 700] });
     }
@@ -94,8 +124,15 @@ class Chat implements DesktopDriver {
     if (this.o.deaf || this.box === "") return;
     const m = this.box;
     this.box = "";
-    this.lines.push(...m.split("\n"));
-    if (!this.o.mute) setTimeout(() => this.lines.push("Fixture reply: Done."), 30);
+    this.screen.push(...m.split("\n"));
+    if (!this.o.hideReply) this.lines.push(...m.split("\n"));
+    if (!this.o.mute) {
+      setTimeout(() => {
+        this.screen.push("Fixture reply: Done.");
+        this.lastReply = "Fixture reply: Done.";
+        if (!this.o.hideReply) this.lines.push("Fixture reply: Done.");
+      }, 30);
+    }
   }
   abort() {}
   close() {}
@@ -169,6 +206,54 @@ function manager(c: Chat, exe = "fixturechat.exe", allowed = true) {
     hostChain: async () => [{ pid: 1, exe: "node.exe" }],
   });
 }
+
+describe("reading the reply back when UIA shows no text (mock / local fixture; the real driver ops are checked separately)", () => {
+  it("clipboard copy of the reply through the window's Copy control: no key, still background, clipboard restored", async () => {
+    const c = new Chat({ hideReply: true, copy: true });
+    const r = await humanLikeAsk(c, c.window, "Say done please", { timing });
+    expect(r).toMatchObject({ ok: true, readVia: "clipboard", mode: "background", clipboardRestored: true, verifiedNew: true });
+    expect(r.reply).toContain("Fixture reply: Done.");
+    expect(c.calls).toContain("copyText keys=false");
+    expect(c.calls.some((x) => x.startsWith("press") || x.startsWith("foreground"))).toBe(false);
+    expect(r.detail).toMatch(/clipboard copy/);
+  });
+
+  it("OCR of the window when there is neither UIA text nor a Copy control; the result says OCR", async () => {
+    const c = new Chat({ hideReply: true, ocr: true });
+    const r = await humanLikeAsk(c, c.window, "Say done please", { timing });
+    expect(r).toMatchObject({ ok: true, readVia: "ocr", mode: "background" });
+    expect(r.reply).toContain("Fixture reply: Done.");
+    expect(r.reply).not.toContain("Say done please"); // the echo of the prompt is not the reply
+    expect(r.detail).toMatch(/OCR/);
+  });
+
+  it("'unreadable' only when UIA, clipboard and OCR all fail; the prompt is sent once, never twice", async () => {
+    const c = new Chat({ hideReply: true, ocr: false });
+    const r = await humanLikeAsk(c, c.window, "Say done please", { timing });
+    expect(r).toMatchObject({ ok: false, failure: "unreadable", readVia: null });
+    expect(c.calls.filter((x) => x.startsWith("insert")).length).toBe(1);
+    // UIA text present but no answer is a different cause: no-reply.
+    const m = new Chat({ mute: true, ocr: true });
+    expect(await humanLikeAsk(m, m.window, "hello there", { timing })).toMatchObject({ ok: false, failure: "no-reply" });
+  }, 30_000);
+
+  it("a window with an empty tree is asked for its tree first; then the normal path works", async () => {
+    const c = new Chat({ emptyUntilWake: true });
+    const r = await humanLikeAsk(c, c.window, "Say done please", { timing });
+    expect(c.calls).toContain("wake");
+    expect(r).toMatchObject({ ok: true, readVia: "uia" });
+  }, 30_000);
+
+  it("a tree that stays empty after the wake-up is unreadable, nothing is typed, and the detail says what OCR saw", async () => {
+    const c = new Chat({ opaque: true, ocr: true });
+    c.screen = ["some pixels of text"];
+    const r = await humanLikeAsk(c, c.window, "hello there", { timing });
+    expect(r).toMatchObject({ ok: false, failure: "unreadable" });
+    expect(c.calls).toContain("wake");
+    expect(c.calls.some((x) => x.startsWith("insert"))).toBe(false);
+    expect(r.detail).toMatch(/OCR reads 1 lines/);
+  }, 30_000);
+});
 
 describe("human-like through the desktop manager (the normal stream path)", () => {
   it("needs no calibration, runs under the same lock and records the mode used", async () => {

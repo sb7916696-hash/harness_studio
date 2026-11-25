@@ -24,6 +24,8 @@ import { buildContinuity, deriveRemaining, planFallback, renderContinuity, type 
 import { checkFit, estimateUsage, limitFromUserSettings, restKeyFor, scopeOfFailure, scopeSnapshots, USER_LIMITS_SUBJECT, type FitResult, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type UsageEstimate } from "./quota-policy.js";
 import { tieBreakByReliability } from "../outcomes/tiebreak.js";
 import { cliTextStream, type CliLaunch, type Way } from "./cli-text.js";
+import { connectorHttpStream } from "./connector-streams.js";
+import { guardIntentOnly } from "./intent-guard.js";
 import { supplyContext, taskNeedsOf } from "./bridge.js";
 import type { ControlHub } from "./controls.js";
 import type { DesktopManager } from "./desktop/desktop-agent.js";
@@ -463,7 +465,7 @@ export class ModelRouter {
       }
       // The proof answered with the agent's own default model (agy: its listed Gemini models gave
       // empty answers): that is the candidate, ranked as its best tier.
-      if (way.model === null && way.transport !== "LOCAL-HTTP") {
+      if (way.model === null && !(way.transport === "LOCAL-HTTP" && way.connector === undefined)) {
         const key = agent.agentId + "/default";
         const defaultRest = this.router.restOf(key);
         if (defaultRest !== undefined) reject("resting until " + new Date(defaultRest.until).toLocaleTimeString() + " (" + (defaultRest.state ?? "failed") + ")", agent.name);
@@ -484,7 +486,7 @@ export class ModelRouter {
         // Through OpenCode's server only its own Zen models: its google / openrouter / groq models
         // run on the user's API keys, which the router doesn't use.
         // Through OpenCode's server: its free models (Zen, and the free ones on the user's own keys).
-        if (way.transport === "LOCAL-HTTP" && m.access !== "free") continue;
+        if (way.transport === "LOCAL-HTTP" && way.connector === undefined && m.access !== "free") continue;
         // The model the proof answered with goes first.
         const lv = levelResolver.resolve({ key: m.key, modelId: m.modelId, legacyTier: m.tier, contextWindow: m.contextWindow, free: m.access === "free" });
         const fit = fitFor(level, lv.level);
@@ -974,7 +976,9 @@ export class ModelRouter {
       const stream = () =>
         this.cliRun !== undefined
           ? cliTextStream(c.agentId, c.modelId, req, cwd, signal, this.cliRun, way, launch)
-          : way.transport === "LOCAL-HTTP"
+          : way.transport === "LOCAL-HTTP" && way.connector !== undefined
+            ? connectorHttpStream(c.agentId, way, req, cwd, signal)
+            : way.transport === "LOCAL-HTTP"
             ? openCodeServerStream(c.modelId ?? "big-pickle", req, cwd, signal, way.structured)
             : way.transport === "CLI-ACP"
               ? acpBrainStream(sessionKey, c.agentId, c.modelId, req, cwd, signal)
@@ -983,8 +987,10 @@ export class ModelRouter {
                 : way.transport === "PTY" && way.file !== undefined
                   ? ptyAgentStream(c.agentId, { file: way.file, args: way.args }, agentEnv(c.agentId, cwd), req, cwd, signal)
                   : cliTextStream(c.agentId, c.modelId, req, cwd, signal, this.cliRun, way, launch);
-      // c.acts: the user allowed this agent direct file access, so a snapshot comes first.
-      return c.acts ? guarded(stream, cwd, c.label, guard) : stream();
+      // c.acts: the user allowed this agent direct file access, so a snapshot comes first. An agent that may not edit files itself
+      // must answer with commands: a reply that only says what it will do is a failed step (defect D-1), so the next model takes it.
+      // (An agent that may edit is judged by the real diff instead.)
+      return c.acts ? guarded(stream, cwd, c.label, guard) : guardIntentOnly(stream(), req);
     }
     // The whole task, done by the agent itself: snapshot first, the real diff after.
     return guarded(() => this.router.route(req.messages, cwd, "edit", signal), cwd, c.label, guard);

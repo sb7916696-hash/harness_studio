@@ -22,6 +22,17 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+  [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+  private delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public static System.Collections.Generic.List<IntPtr> Children(IntPtr parent) {
+    var l = new System.Collections.Generic.List<IntPtr>();
+    EnumChildWindows(parent, (h, x) => { l.Add(h); return l.Count < 200; }, IntPtr.Zero);
+    return l;
+  }
   [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
   [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
   [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
@@ -159,6 +170,109 @@ function Restore-Clip($saved) {
     } catch { Start-Sleep -Milliseconds 100 }
   }
   return $false
+}
+
+# ---------- reading helpers for the human-like last resort ----------
+# Ask every child window of the target for its accessibility object (WM_GETOBJECT / OBJID_CLIENT), which is what any screen reader does and
+# what makes Chromium build its accessibility tree. No setting is changed and nothing is typed.
+function Wake-Accessibility($hwnd) {
+  $asked = 0
+  $targets = @([IntPtr][int64]$hwnd) + @([Win]::Children([IntPtr][int64]$hwnd))
+  foreach ($h in $targets) {
+    $r = [IntPtr]::Zero
+    [void][Win]::SendMessageTimeout($h, 0x3D, [IntPtr]::Zero, [IntPtr](-4), 2, 300, [ref]$r)
+    $asked++
+  }
+  try { [void]$UIA::FromHandle([IntPtr][int64]$hwnd) } catch { }
+  return $asked
+}
+
+function Await-Op($op, [Type]$type) {
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+  $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+  [void]$t.Wait(30000)
+  return $t.Result
+}
+
+# Windows' own OCR (Windows.Media.Ocr) on a bitmap. No service, nothing leaves the machine.
+function Ocr-Bitmap($bmp) {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  [void][Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType = WindowsRuntime]
+  [void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
+  [void][Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
+  [void][Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+  if ($null -eq $engine) { Fail 'OCR_UNAVAILABLE' 'Windows has no OCR language pack installed for the user profile languages' }
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+  $ras = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+  $w = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForWrite($ras)
+  $bytes = $ms.ToArray()
+  $w.Write($bytes, 0, $bytes.Length)
+  $w.Flush()
+  $ras.Seek(0)
+  $dec = Await-Op ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+  $sb = Await-Op ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+  $res = Await-Op ($engine.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
+  $lines = @()
+  foreach ($l in $res.Lines) { $lines += [string]$l.Text }
+  return @{ lines = $lines; language = [string]$engine.RecognizerLanguage.LanguageTag }
+}
+
+# Pixels of one window (PrintWindow with full-content rendering, so a window that is behind others is still read). Never a mouse or key.
+function Capture-Window($hwnd) {
+  $h = [IntPtr][int64]$hwnd
+  $r = New-Object Win+RECT
+  if (-not [Win]::GetWindowRect($h, [ref]$r)) { Fail 'NO_WINDOW' 'the window is gone' }
+  $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
+  if ($w -le 0 -or $hh -le 0) { Fail 'NO_WINDOW' 'the window has no size' }
+  $bmp = New-Object System.Drawing.Bitmap $w, $hh
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $hdc = $g.GetHdc()
+  $ok = [Win]::PrintWindow($h, $hdc, 2)
+  $g.ReleaseHdc($hdc)
+  $g.Dispose()
+  if (-not $ok) { $bmp.Dispose(); Fail 'CAPTURE' 'the window could not be captured' }
+  return $bmp
+}
+
+# Copy a control's text through the clipboard, which is saved first and put back after. `keys` = false never sends a key.
+function Copy-Control($e, $keys, $g) {
+  $type = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+  $name = [string]$e.Current.Name
+  $isCopyButton = (@('Button', 'MenuItem', 'SplitButton') -contains $type) -and ($name -match '(?i)^copy' ) -and ($name -notmatch '(?i)code|link|url|path|id\b')
+  if (-not $isCopyButton) {
+    if (-not $keys) { Fail 'REFUSED' ('only a Copy control can be used without sending keys (type=' + $type + ' name=' + $name + ')') }
+    if (@('Edit', 'ComboBox') -contains $type) { Fail 'REFUSED' 'select-all is never sent to an input' }
+  }
+  $saved = Save-Clip
+  $sentinel = '<<harness-copy-' + [guid]::NewGuid().ToString('N') + '>>'
+  for ($try = 0; $try -lt 5; $try++) { try { [System.Windows.Forms.Clipboard]::SetText($sentinel); break } catch { Start-Sleep -Milliseconds 80 } }
+  $text = $null
+  try {
+    if ($isCopyButton) {
+      $ip = $null
+      if (-not $e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { Fail 'REFUSED' 'the Copy control cannot be invoked' }
+      $ip.Invoke()
+    } else {
+      Assert-Guard $g
+      try { $e.SetFocus() } catch { }
+      Send-Chord 'CTRL+A' $g
+      Send-Chord 'CTRL+C' $g
+    }
+    for ($i = 0; $i -lt 20; $i++) {
+      Start-Sleep -Milliseconds 100
+      try {
+        if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+          $t = [System.Windows.Forms.Clipboard]::GetText()
+          if ($t -ne $sentinel) { $text = $t; break }
+        }
+      } catch { }
+    }
+  } finally {
+    $restored = Restore-Clip $saved
+  }
+  return @{ text = $text; clipboardRestored = $restored; how = $(if ($isCopyButton) { 'button' } else { 'keys' }) }
 }
 
 # ---------- elements ----------
@@ -394,6 +508,18 @@ function Handle($req) {
       $ip = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return @{ opened = $name; how = 'invoke' } }
       Fail 'REFUSED' 'the control cannot be opened'
+    }
+    'wake' {
+      return @{ asked = (Wake-Accessibility $req.hwnd) }
+    }
+    'copy' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      return (Copy-Control $e ([bool]$req.keys) $req.guard)
+    }
+    'ocr' {
+      $bmp = Capture-Window $req.hwnd
+      try { return (Ocr-Bitmap $bmp) } finally { $bmp.Dispose() }
     }
     'quit' { return @{ bye = $true; quit = $true } }
     default { Fail 'BAD_REQUEST' ('unknown op ' + $req.op) }

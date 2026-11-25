@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { CLI_AGENTS } from "../agents.js";
+import { extractAnswer } from "../connectors/text.js";
 import { detectMissing, retryMessage } from "./bridge.js";
 import { createRunSandbox, forbiddenIn } from "./run-sandbox.js";
 import { runHeadless, type Runner } from "./transports.js";
@@ -215,6 +216,21 @@ export interface Way {
   transport?: "CLI-HEADLESS" | "LOCAL-HTTP" | "CLI-ACP" | "MCP-SERVER" | "PTY" | "DESKTOP";
   /** The program for MCP-SERVER and PTY ways (args are the way's own). */
   file?: string;
+  /**
+   * How the program prints its answer: "json" (one object) or "ndjson" (one event per line, e.g. stream-json). The answer text is read
+   * out of that envelope (connectors/text.ts extractAnswer) before commands are parsed. Absent or "text": the plain printout.
+   */
+  parser?: "json" | "ndjson";
+  /**
+   * A way found by the connector layer that the connector's own runner executes (local HTTP server): the resolved program and the
+   * planned way. Never set for the OpenCode serve way, which has its own client.
+   */
+  connector?: { target: unknown; planned: unknown };
+  /**
+   * The CLI was proved against the harness's local OpenAI-compatible endpoint (router/local-endpoint.ts): these variables, arguments and
+   * files (in a harness-owned folder) point it there on every run. Set only after the endpoint's request counter moved during the proof.
+   */
+  inject?: { env: Record<string, string>; args: string[]; via: string; confidence: string; endpoint: string };
 }
 
 /** How one CLI call is launched, worked out by the control (cli-control.ts): the session's name, the verified model and effort, and the bridge's supply. */
@@ -296,7 +312,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
       const schemaFile = way?.args.includes("{schema}") === true ? sandbox.schemaFile(REPLY_SCHEMA) : "";
       // Read-only: it may look at files to understand them, but THE-VEL does every change. `env` is the
       // sandbox's (its config and history files, TEMP); runHeadless applies it when its request has `env`.
-      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: sandbox.env(), ...(launch?.extraArgs !== undefined && launch.extraArgs.length > 0 ? { extraArgs: launch.extraArgs } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
+      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? [])] } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
       for await (const chunk of run(request)) {
         if (chunk.type === "text") reply += chunk.text;
         else if (chunk.type === "exit") exit = { code: chunk.code, stderr: chunk.stderr };
@@ -336,7 +352,17 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     yield { type: "error", error: { kind: "invalid_request", detail: failedReport } };
     return;
   }
-  const { text, calls } = parseStructured(reply) ?? parseReply(reply);
+  // A structured printout (json / stream-json envelope): the answer is read out of it first; an envelope with no answer in it is not a reply.
+  let answerText = reply;
+  if (way?.parser !== undefined) {
+    answerText = extractAnswer(reply, way.parser);
+    if (answerText === "") {
+      yield { type: "error", error: { kind: "network", detail: "its " + way.parser + " output held no answer text. " + (exit?.stderr ?? "").replace(/\s+/g, " ").trim().slice(-200) } };
+      return;
+    }
+  }
+  const shaped = parseStructured(reply);
+  const { text, calls } = way?.parser !== undefined ? (shaped !== null && shaped.calls.length > 0 ? shaped : parseReply(answerText)) : (shaped ?? parseReply(answerText));
   if (text === "" && calls.length === 0) {
     // e.g. the agent used a tool of its own, had it denied, and gave back an empty answer.
     yield { type: "error", error: { kind: "network", detail: "empty answer. " + (exit?.stderr ?? "").replace(/\s+/g, " ").trim().slice(-240) } };

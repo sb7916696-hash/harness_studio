@@ -76,6 +76,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // What the install folder says decides how a debuggable instance is started (flag for Electron/Chromium, the environment variable for a pure WebView2 host),
       // and an app whose folder shows a non-Chromium framework is not relaunched at all: a DevTools port would never open.
       const planned = await planForApp({ exePath: app.path }, { timeoutMs: 1500, relaunchPort: await freePort() }).catch(() => null);
+      // The plan's order of ways is what the hybrid driver asks first for this program from now on.
+      if (planned !== null && driver instanceof HybridDesktopDriver) driver.useOrderFromPlan(app.exe ?? app.path, planned.plan);
       if (planned !== null) {
         const fws = planned.evidence.frameworks.map((f) => f.framework);
         if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) return { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" };

@@ -2,17 +2,56 @@
  * The ease ranking for desktop apps in one object: Electron DevTools Protocol first, Windows UI Automation as the fallback.
  *
  * `listWindows` asks the DevTools driver first; when the program has a debuggable page those windows are the app's windows (rank 2),
- * otherwise the UI-Automation windows are (rank 1). Every later call is routed by the window handle or snapshot number alone (the
+ * otherwise the UI-Automation windows are (rank 1). Per app, the connector plan's ordered ways (`planDesktop`, via `useOrder`) decide which
+ * of the two is asked first, and a way the plan does not list is asked last (so a window is never lost, only not probed first). Every later call is routed by the window handle or snapshot number alone (the
  * DevTools driver uses a range no real window handle or UI-Automation snapshot uses), so DesktopManager, calibrate.ts and
  * desktop-control.ts work unchanged over either. `wayOf(window)` says which one a window came from, for the record of the choice.
  */
 import { CDP_HWND_BASE, isCdpSeq, isCdpWindow, type CdpDriver } from "./cdp-driver.js";
-import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
+import { DesktopDriverError, type CopyResult, type DesktopDriver, type OcrResult, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
 
 export type DesktopWay = "electron-cdp" | "uia";
 
+/** The key an app's order is stored under: its executable's file name, lower case. */
+export const orderKey = (exeOrPath: string): string => exeOrPath.replace(/^.*[\\/]/, "").toLowerCase();
+
+const DEFAULT_ORDER: readonly DesktopWay[] = ["electron-cdp", "uia"];
+
 export class HybridDesktopDriver implements DesktopDriver {
+  private readonly orders = new Map<string, DesktopWay[]>();
+  private readonly chosen = new Map<string, { way: DesktopWay; order: DesktopWay[]; at: number }>();
+
   constructor(readonly uia: DesktopDriver, readonly cdp: CdpDriver) {}
+
+  /** Sets the order of ways to ask for an app (from the plan; ways are deduplicated, unknown ways ignored). An empty list clears it. */
+  useOrder(exe: string, ways: readonly DesktopWay[]): void {
+    const clean = ways.filter((w, i) => (w === "electron-cdp" || w === "uia") && ways.indexOf(w) === i);
+    if (clean.length === 0) this.orders.delete(orderKey(exe));
+    else this.orders.set(orderKey(exe), clean);
+  }
+
+  /** Same, from a connector plan (`planDesktop`): its ways in the plan's own order. */
+  useOrderFromPlan(exe: string, plan: { ways: Array<{ mechanism: string }> }): DesktopWay[] {
+    const order: DesktopWay[] = [];
+    for (const w of plan.ways) {
+      const way: DesktopWay | null = w.mechanism === "electron-cdp" || w.mechanism === "webview2-cdp" || w.mechanism === "browser-cdp" ? "electron-cdp" : w.mechanism === "uia" ? "uia" : null;
+      if (way !== null && !order.includes(way)) order.push(way);
+    }
+    this.useOrder(exe, order);
+    return order;
+  }
+
+  /** The order that applies to a program: its plan's, else CDP then UIA. A way missing from the plan comes last. */
+  orderFor(target: { exe?: string }): DesktopWay[] {
+    const planned = target.exe !== undefined ? this.orders.get(orderKey(target.exe)) : undefined;
+    if (planned === undefined) return [...DEFAULT_ORDER];
+    return [...planned, ...DEFAULT_ORDER.filter((w) => !planned.includes(w))];
+  }
+
+  /** Which way last produced windows for a program, and the order that was asked (for the record of the choice). */
+  lastChoice(exe: string): { way: DesktopWay; order: DesktopWay[]; at: number } | null {
+    return this.chosen.get(orderKey(exe)) ?? null;
+  }
 
   /** Which way a window was found by. */
   wayOf(window: { hwnd: number }): DesktopWay {
@@ -30,11 +69,22 @@ export class HybridDesktopDriver implements DesktopDriver {
   }
 
   async listWindows(target: { exe?: string; pids?: number[] }): Promise<DesktopWindow[]> {
-    if (this.cdp.supported().ok) {
-      const viaCdp = await this.cdp.listWindows(target).catch(() => [] as DesktopWindow[]);
-      if (viaCdp.some((w) => w.visible)) return viaCdp;
+    const order = this.orderFor(target);
+    let fallback: DesktopWindow[] = [];
+    for (const way of order) {
+      let found: DesktopWindow[] = [];
+      if (way === "electron-cdp") {
+        if (this.cdp.supported().ok) found = await this.cdp.listWindows(target).catch(() => [] as DesktopWindow[]);
+      } else if (this.uia.supported().ok) {
+        found = await this.uia.listWindows(target).catch(() => [] as DesktopWindow[]);
+      }
+      if (found.some((w) => w.visible)) {
+        if (target.exe !== undefined) this.chosen.set(orderKey(target.exe), { way, order, at: Date.now() });
+        return found;
+      }
+      if (fallback.length === 0) fallback = found;
     }
-    return this.uia.supported().ok ? this.uia.listWindows(target) : [];
+    return fallback;
   }
 
   private forWindow(w: { hwnd: number }): DesktopDriver {
@@ -84,6 +134,23 @@ export class HybridDesktopDriver implements DesktopDriver {
 
   expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
     return this.forWindow(window).expand(window, snapshot, id);
+  }
+
+  // Reading helpers (human-like last resort): only a UI-Automation window has pixels, a clipboard-copyable control or an accessibility tree to wake.
+  private noReader(): Promise<never> {
+    return Promise.reject(new DesktopDriverError("UNSUPPORTED", "this window is read through DevTools (its DOM is already text); the screen readers do not apply"));
+  }
+
+  wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {
+    return isCdpWindow(window) || this.uia.wakeAccessibility === undefined ? this.noReader() : this.uia.wakeAccessibility(window);
+  }
+
+  copyText(window: DesktopWindow, snapshot: number, id: string, opts: { keys: boolean }): Promise<CopyResult> {
+    return isCdpWindow(window) || this.uia.copyText === undefined ? this.noReader() : this.uia.copyText(window, snapshot, id, opts);
+  }
+
+  ocrWindow(window: DesktopWindow): Promise<OcrResult> {
+    return isCdpWindow(window) || this.uia.ocrWindow === undefined ? this.noReader() : this.uia.ocrWindow(window);
   }
 
   abort(): void {

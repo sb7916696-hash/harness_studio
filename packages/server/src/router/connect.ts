@@ -35,6 +35,9 @@ import { acpBrainStream, closeBrain } from "./acp-brain.js";
 import { closeMcpAgent, mcpAgentStream } from "./mcp-agent.js";
 import { ptyAgentStream } from "./pty-agent.js";
 import { cliTextStream, type Way } from "./cli-text.js";
+import { connectorHttpStream } from "./connector-streams.js";
+import { applyInjection, prepareInjection, startCountingProxy, type EndpointLookup } from "./local-endpoint.js";
+import { deriveEndpointInjection } from "../connectors/index.js";
 import { createRunSandbox, ephemeralArgs } from "./run-sandbox.js";
 import { openCodeHandshake, openCodeServerStream } from "./opencode-server.js";
 import { runHeadless, type Runner } from "./transports.js";
@@ -99,6 +102,11 @@ export interface Connection {
   explain?: string[];
   /** Set when the CLI is waiting for the user's account, not broken: a state, never a failure. */
   blocked?: "needs-login" | "needs-payment";
+  /**
+   * Ladder step "local endpoint": the CLI pointed at the harness's local OpenAI-compatible endpoint. "uses local model" only when that
+   * endpoint's request counter moved during the proof; "no local endpoint" when nothing answers there (nothing is faked).
+   */
+  localModel?: { state: "uses local model" | "no local endpoint" | "not used"; endpoint: string | null; note: string };
 }
 
 /** Whether a connection is waiting for a sign-in or a payment (explicit, or read from its state and the unavailability behind it). */
@@ -229,7 +237,9 @@ export async function tryWay(agentId: string, way: Way, run: Runner, opts: { mod
     for (let n = 0; n < samples; n++) {
       let wroteNow = false;
       const probeKey = "probe-" + crypto.randomUUID();
-      const stream = way.transport === "LOCAL-HTTP"
+      const stream = way.transport === "LOCAL-HTTP" && way.connector !== undefined
+        ? connectorHttpStream(agentId, way, PROBE, dir, signal)
+        : way.transport === "LOCAL-HTTP"
         ? openCodeServerStream(opts.modelId ?? "big-pickle", PROBE, dir, signal, way.structured)
         : way.transport === "CLI-ACP"
           ? acpBrainStream(probeKey, agentId, opts.modelId ?? null, PROBE, dir, signal)
@@ -282,6 +292,7 @@ export async function tryWay(agentId: string, way: Way, run: Runner, opts: { mod
 
 /** The command line a way runs, with the prompt and schema left out (for the record). */
 function commandOf(file: string, way: WayOption): string {
+  if (way.transport === "LOCAL-HTTP" && way.connector !== undefined) return path.basename(file) + " (local server found by probe)  →  POST /v1/chat/completions (its own tools not reachable)";
   if (way.transport === "LOCAL-HTTP") return path.basename(file) + " serve  →  POST /session/:id/prompt_async (all tools off)";
   if (way.transport === "CLI-ACP") return path.basename(file) + " acp  →  session/prompt (its edits, deletes and commands refused)";
   if (way.transport === "MCP-SERVER") return path.basename(file) + " " + way.args.join(" ") + "  →  tools/call (prompt tool from its schema, read-only where offered)";
@@ -325,6 +336,13 @@ export interface ConnectHooks {
    * read-only probes, a learned profile per CLI, and the ways found. Absent: nothing is probed (tests, and the old behaviour).
    */
   unknownCli?: UnknownCliHooks;
+  /**
+   * Chooses the local OpenAI-compatible endpoint (resolveLocalEndpoint). Absent: the endpoint step is skipped. It runs only when every
+   * other way failed, for a CLI whose help documents a base-URL flag, variable or config file.
+   */
+  localEndpoint?: () => Promise<EndpointLookup>;
+  /** Where a proved injection keeps its generated files (a harness-owned folder per agent). Default: ~/.harness/local-endpoint/<agent>. */
+  injectionDir?: (agentId: string) => string;
 }
 
 /** What a connect call knows about an agent. `command` names a program to probe when the table has no definition for it. */
@@ -457,9 +475,11 @@ export class Connections {
     const known = this.data.agents[agent.id];
     if (!opts.force && known?.state === "connected" && known.hasUsableQuota && known.agentVersion === agent.version && this.provedThisRun.has(agent.id)) return known;
     const explainNow: { v?: string[] } = {};
+    const localNote: { v?: NonNullable<Connection["localModel"]> } = {};
     const record = (c: Omit<Connection, "agentId" | "name" | "agentVersion" | "at" | "finder">): Connection => {
       const conn: Connection = { agentId: agent.id, name: agent.name, agentVersion: agent.version, at: this.now(), finder: FINDER_VERSION, ...c };
       if (conn.explain === undefined && explainNow.v !== undefined) conn.explain = explainNow.v;
+      if (conn.localModel === undefined && localNote.v !== undefined) conn.localModel = localNote.v;
       this.data.agents[agent.id] = conn;
       this.save();
       return conn;
@@ -527,13 +547,13 @@ export class Connections {
     const mcpArgs = def.mcpServer ?? (/^\s+mcp-server\b/m.test(topHelp) ? ["mcp-server"] : null);
     if (mcpArgs !== null) ways.push({ id: "MCP server · " + mcpArgs.join(" ") + " · prompt tool from its schema", args: mcpArgs, inline: true, structured: false, transport: "MCP-SERVER", file });
     // Ladder step 2: one-shot ways from its help (and, for catalog agents, its documented form).
-    if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS"));
+    if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS" || (w.transport === "LOCAL-HTTP" && w.connector !== undefined) || (w.transport === "MCP-SERVER" && !ways.some((x) => x.transport === "MCP-SERVER"))));
     else if (!interactiveOnly) ways.push(...waysFromHelp(def, help, shell));
     // A catalog agent whose help shows no way at all gets the generic probes before it is left to the hidden terminal.
     if (ways.length === 0 && probed === null && uh !== undefined) {
       const blockedConn = await probeFor(def);
       if (blockedConn !== null) return blockedConn;
-      if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS" || (w.transport === "CLI-ACP" && def!.acp === undefined)));
+      if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS" || (w.transport === "LOCAL-HTTP" && w.connector !== undefined) || (w.transport === "MCP-SERVER" && !ways.some((x) => x.transport === "MCP-SERVER")) || (w.transport === "CLI-ACP" && def!.acp === undefined)));
     }
     // Ladder step 3 (last): a hidden terminal, for an agent with NO other way in. The agent keeps
     // its own tools there, so this runs only with direct file access, between a snapshot and a diff.
@@ -542,7 +562,7 @@ export class Connections {
     // (Cline opened openrouter.ai/models on every start). Such an agent is reported as needing setup instead.
     if (ways.length === 0) ways.push((probed as UnknownCliResult | null)?.ways.find((w) => w.transport === "PTY") ?? { id: "hidden terminal (PTY) · its own tools on · <tool_call> text", args: [], inline: true, structured: false, transport: "PTY", file, actsItself: true });
     const seen = probed === null ? [] : notRunnable((probed as UnknownCliResult).discovered.plan);
-    const acpNote = seen.length > 0 ? " Also seen by the probes, not driven by the router yet: " + seen.join("; ") + "." : "";
+    const acpNote = seen.length > 0 ? " Also seen by the probes, not driven by the router: " + seen.join("; ") + "." : "";
     if (probed !== null) explainNow.v = explainPlan((probed as UnknownCliResult).discovered.plan);
     if (ways.length === 0) return record({ state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag and no server THE-VEL can drive." + acpNote, tried: [] });
     // A way that worked before is proved again first (one call), so "connected" is never stale.
@@ -559,18 +579,69 @@ export class Connections {
     record({ state: "testing", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Trying " + (order.length === 1 ? "the one way" : order.length + " ways") + " its help allows, with a real small task", tried: [] });
     const tried: Connection["tried"] = [];
     let handshakeOk = false;
-    if (agent.id === "opencode" && order.some((w) => w.transport === "LOCAL-HTTP")) {
+    if (agent.id === "opencode" && order.some((w) => w.transport === "LOCAL-HTTP" && w.connector === undefined)) {
       const h = await (this.hooks.openCodeHandshake ?? openCodeHandshake)();
       handshakeOk = h.ok;
       if (!h.ok) tried.push({ way: "opencode serve · health check", transport: "LOCAL-HTTP", command: "opencode serve → GET /global/health", ok: false, ms: 0, error: h.error ?? "not healthy" });
     }
     const probeModel = this.hooks.probeModel?.(agent.id) ?? null;
+    // Ladder step 4 (last): the CLI pointed at the harness's local endpoint, when its help documents how and the others failed.
+    const rescue = async (): Promise<Connection | null> => {
+      const lookup = this.hooks.localEndpoint;
+      const headless = ways.find((w) => w.transport === "CLI-HEADLESS" && w.parser === undefined) ?? ways.find((w) => w.transport === "CLI-HEADLESS");
+      if (lookup === undefined || headless === undefined) return null;
+      const basics = (probed as UnknownCliResult | null)?.discovered.evidence.basics;
+      const helpAll = [help, topHelp, basics?.help ?? "", ...Object.values(basics?.subHelpText ?? {})].join("\n");
+      const supported = deriveEndpointInjection({ help: helpAll, baseUrl: "http://127.0.0.1:1/v1", sandboxDir: "x" });
+      if (supported.via === "none" || supported.confidence !== "documented") return null;
+      const found = await lookup();
+      if (found.endpoint === null) {
+        localNote.v = { state: "no local endpoint", endpoint: null, note: found.reason };
+        return null;
+      }
+      const proxy = await startCountingProxy(found.endpoint.baseUrl);
+      const sandbox = createRunSandbox({ taskId: "endpoint-probe", agentId: agent.id });
+      let result: TryResult;
+      let moved = 0;
+      try {
+        const prep = prepareInjection(helpAll, { baseUrl: proxy.baseUrl, ...(found.endpoint.model !== undefined ? { model: found.endpoint.model } : {}) }, sandbox.path("inject"));
+        const base = this.hooks.run ?? runHeadless;
+        const injected: Runner = (req) => base(applyInjection(req, prep.plan));
+        result = await tryWay(agent.id, headless, injected, { modelId: null });
+        moved = proxy.hits();
+      } finally {
+        await proxy.close();
+        sandbox.dispose();
+      }
+      const label = headless.id + " + local endpoint " + found.endpoint.baseUrl;
+      tried.push({ way: label, transport: "CLI-HEADLESS", command: "(injected: " + supported.via + ", " + supported.confidence + ")", ok: result.ok && moved > 0, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) });
+      if (!(result.ok && moved > 0)) {
+        localNote.v = { state: "not used", endpoint: found.endpoint.baseUrl, note: result.ok ? "it answered, but the local endpoint's request counter did not move: not claimed as using the local model" : "tried against the local endpoint: " + (result.error ?? "no answer") };
+        return null;
+      }
+      // Proved: the persistent injection points at the real endpoint (not the counting relay), its files in a harness-owned folder.
+      const dir = (this.hooks.injectionDir ?? ((id: string) => path.join(os.homedir(), ".harness", "local-endpoint", id)))(agent.id);
+      const keep = prepareInjection(helpAll, { baseUrl: found.endpoint.baseUrl, ...(found.endpoint.model !== undefined ? { model: found.endpoint.model } : {}) }, dir);
+      localNote.v = { state: "uses local model", endpoint: found.endpoint.baseUrl, note: "the local endpoint served " + moved + " request(s) during the proof (" + supported.via + ", " + supported.confidence + ")" };
+      this.provedThisRun.add(agent.id);
+      return record({
+        state: "connected",
+        transport: "CLI-HEADLESS",
+        way: { ...headless, model: null, inject: { env: keep.plan.env, args: keep.plan.args, via: keep.plan.via, confidence: keep.plan.confidence, endpoint: found.endpoint.baseUrl } },
+        handshakeOk: true,
+        hasUsableQuota: true,
+        answeredModel: found.endpoint.model ?? null,
+        note: "Its other ways failed; pointed at the local endpoint " + found.endpoint.baseUrl + " a real task was answered in " + Math.round(result.ms / 1000) + "s and the endpoint's request counter moved (" + moved + "): it uses the local model. THE-VEL runs its commands." + acpNote + backingNote,
+        tried,
+      });
+    };
     for (const way of order) {
-      if (way.transport === "LOCAL-HTTP" && !handshakeOk) continue;
+      const openCodeServe = way.transport === "LOCAL-HTTP" && way.connector === undefined;
+      if (openCodeServe && !handshakeOk) continue;
       let usedModel: string | null = probeModel;
       let result = await tryWay(agent.id, way, this.hooks.run ?? runHeadless, { modelId: probeModel });
       // OpenCode Zen limits each free model on its own: a used-up one hands over to the next free one.
-      if (way.transport === "LOCAL-HTTP") {
+      if (openCodeServe) {
         for (const next of (this.hooks.probeModels?.(agent.id) ?? []).filter((m) => m !== probeModel).slice(0, 3)) {
           if (result.ok || result.unavailable?.state !== "QUOTA_EXHAUSTED") break;
           tried.push({ way: way.id, transport: "LOCAL-HTTP", command: commandOf(file, way) + " · model " + usedModel, ok: false, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) });
@@ -581,7 +652,7 @@ export class Connections {
       // The model asked for was refused or answered nothing usable: the agent's own default model
       // gets one try on the same way (agy, 2026-11-08: "invalid model selection" for a listed model;
       // on 2026-11-07 its default model answered on this very way). Not for a used-up allowance.
-      if (!result.ok && probeModel !== null && way.transport !== "LOCAL-HTTP" && (result.unavailable === undefined || result.unavailable.state === "BUSY")) {
+      if (!result.ok && probeModel !== null && !openCodeServe && (result.unavailable === undefined || result.unavailable.state === "BUSY")) {
         tried.push({ way: way.id, transport: way.transport ?? "CLI-HEADLESS", command: commandOf(file, way) + " --model " + probeModel, ok: false, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) });
         usedModel = null;
         result = await tryWay(agent.id, way, this.hooks.run ?? runHeadless, { modelId: null });
@@ -610,7 +681,9 @@ export class Connections {
       // The same for every way: stop, and try again when it resets. (Not for OpenCode's server: its
       // limits are per model, and the one-shot way may still reach a model that has allowance.)
       const u = result.unavailable;
-      if (u !== undefined && u.state !== "BUSY" && way.transport !== "LOCAL-HTTP") {
+      if (u !== undefined && u.state !== "BUSY" && !openCodeServe) {
+        const local = await rescue();
+        if (local !== null) return local;
         return record({
           state: connectionStateOf(u),
           transport: way.transport ?? "CLI-HEADLESS",
@@ -625,6 +698,8 @@ export class Connections {
       }
     }
     // Every way failed, and the agent's own error is about the account: say so (with its words) instead of "no way found".
+    const local = await rescue();
+    if (local !== null) return local;
     const signIn = signInProblem(tried);
     if (signIn !== null) return record({ state: "needs sign-in", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: "Needs sign-in: " + signIn + acpNote + backingNote, tried });
     return record({ state: "no way found", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: (order.length === 1 ? "The one way its help allows gave no correct answer." : "None of the " + order.length + " ways its help allows gave a correct answer.") + acpNote + backingNote, tried });

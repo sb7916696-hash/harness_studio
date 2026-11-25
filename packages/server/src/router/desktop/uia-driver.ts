@@ -9,6 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DesktopDriverError,
+  type CopyResult,
+  type OcrResult,
   type DesktopDriver,
   type DesktopWindow,
   type DriverSupport,
@@ -247,6 +249,18 @@ export class UiaDriver implements DesktopDriver {
   /** `background`: the Invoke pattern acts on the control itself, so no foreground check is needed (no key or mouse event is sent). */
   async invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
     return (await this.call<{ invoked: string }>("invoke", { snap: snapshot, node: id, guard: this.guard(window), ...(opts?.background === true ? { background: true } : {}) })).invoked;
+  }
+
+  async wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {
+    return this.call<{ asked: number }>("wake", { hwnd: window.hwnd });
+  }
+
+  copyText(window: DesktopWindow, snapshot: number, id: string, opts: { keys: boolean }): Promise<CopyResult> {
+    return this.call<CopyResult>("copy", { snap: snapshot, node: id, keys: opts.keys, guard: this.guard(window) });
+  }
+
+  ocrWindow(window: DesktopWindow): Promise<OcrResult> {
+    return this.call<OcrResult>("ocr", { hwnd: window.hwnd });
   }
 
   async expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {

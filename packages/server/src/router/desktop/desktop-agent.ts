@@ -502,14 +502,14 @@ export class DesktopManager {
   // ---------- a routed prompt ----------
 
   /** How the last human-like run of each app went (mode, failure cause), for the record and the report. */
-  readonly lastHumanLike = new Map<string, { at: number; ok: boolean; mode: HumanLikeMode | null; failure?: HumanLikeFailure; detail: string; foregroundRestored: boolean | null; clipboardRestored: boolean }>();
+  readonly lastHumanLike = new Map<string, { at: number; ok: boolean; mode: HumanLikeMode | null; failure?: HumanLikeFailure; detail: string; foregroundRestored: boolean | null; clipboardRestored: boolean; readVia: HumanLikeResult["readVia"] }>();
 
   /**
    * The last resort: launch (when a launcher is configured and the app is not running) or find the window, then operate it like a person.
    * Same switch, same refusals (terminals, browsers, the app that hosts THE-VEL) and same lock as every other run. Never closes a window.
    */
   async humanLike(id: string, prompt: string, signal?: AbortSignal): Promise<HumanLikeResult> {
-    const refuse = (failure: HumanLikeFailure, detail: string): HumanLikeResult => ({ ok: false, reply: "", mode: null, failure, detail, stages: [], clipboardRestored: true, foregroundRestored: null, verifiedNew: false, ms: 0 });
+    const refuse = (failure: HumanLikeFailure, detail: string): HumanLikeResult => ({ ok: false, reply: "", mode: null, failure, detail, stages: [], clipboardRestored: true, foregroundRestored: null, verifiedNew: false, readVia: null, ms: 0 });
     if (!this.allowed(id)) return refuse("refused", id + " is switched off (Routing > Autopilot: Allow desktop control, or this app's own switch); nothing was sent");
     const support = this.o.driver.supported();
     if (!support.ok) return refuse("error", support.reason);
@@ -532,7 +532,7 @@ export class DesktopManager {
       const code = e instanceof DesktopRunError ? e.code : "ERROR";
       result = refuse(code === "NOT_RUNNING" || code === "NOT_FOUND" ? "no-input-found" : code === "REFUSED" ? "refused" : code === "STOPPED" ? "stopped" : "error", (e as Error).message);
     }
-    this.lastHumanLike.set(id, { at: Date.now(), ok: result.ok, mode: result.mode, ...(result.failure !== undefined ? { failure: result.failure } : {}), detail: result.detail, foregroundRestored: result.foregroundRestored, clipboardRestored: result.clipboardRestored });
+    this.lastHumanLike.set(id, { at: Date.now(), ok: result.ok, mode: result.mode, ...(result.failure !== undefined ? { failure: result.failure } : {}), detail: result.detail, foregroundRestored: result.foregroundRestored, clipboardRestored: result.clipboardRestored, readVia: result.readVia });
     this.changed();
     return result;
   }

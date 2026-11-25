@@ -72,3 +72,11 @@ Every routed turn in `SessionRuntime.runTurn` is now one persistent task (`sessi
 - Nine slash commands (/status /context /config /export /hooks /skills /add-dir /output-style /tasks) implemented in the app server.
 - Fixes: cookbook.json copied into server dist (server could not start from a build), /vim text, stack.mjs log path, autopilot e2e consent sentence updated to the default-allowed design.
 - Evidence: build and lint clean; harness 352, providers 123, server 1313 (30 skipped), security 66, pytest 190 (40 skipped); e2e run/settings/working/tasks/performance/browser-context/autopilot/router all pass.
+
+## Round 3b addendum (2026-11-25, second pass)
+
+- CLI ladder: local-model endpoint rung (counted by a loopback relay; "uses local model" only when the counter moved), structured headless / local HTTP / MCP ways handed to real runners, intent-only replies treated as failed steps (fallback, no same-model repair round yet).
+- Desktop: human-like reply reading by UIA, clipboard Copy and OCR (reports `readVia`); hybrid driver reads the plan order on the relaunch path; one gated real-window test (HARNESS_DESKTOP_REAL=1).
+- Proof level: mock and local fixture only. NOT TESTED: real CLIs through the new ways, real llama-server through the endpoint rung, real AI desktop apps, Chromium with accessibility off, Ctrl+A/Ctrl+C copy path.
+- Known: desktop-uia.test.ts is stale (calls edge.pids()); flow-full test G failed once in a loaded full run and passed alone and in the next full run (timing flake).
+- Evidence: build, lint, tsc clean; harness 352, providers 123, server 1341 (31 skipped), security 66, pytest 190 (40 skipped); e2e run/settings/working/tasks/performance/browser-context/autopilot/router pass.

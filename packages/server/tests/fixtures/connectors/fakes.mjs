@@ -8,7 +8,10 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
-const kind = String(process.argv[2] ?? "").replace(/^--fake=/, "");
+const rawKind = String(process.argv[2] ?? "").replace(/^--fake=/, "");
+// "<kind>-call": same behaviour, but the model's reply is a fixed <tool_call> (a stand-in model that does the task), so the router-level streams can be tested end to end.
+const asCall = rawKind.endsWith("-call");
+const kind = rawKind.replace(/-call$/, "");
 const rest = process.argv.slice(3);
 const has = (f) => rest.includes(f);
 const val = (...flags) => {
@@ -20,7 +23,8 @@ const val = (...flags) => {
 };
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
-const answer = (p) => "FAKE-ANSWER: " + p;
+const CALL_REPLY = '<tool_call>{"name": "Write", "arguments": {"file_path": "probe.txt", "content": "ok"}}</tool_call>';
+const answer = (p) => (asCall ? CALL_REPLY : "FAKE-ANSWER: " + p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (has("--version") || has("-V")) {
@@ -128,7 +132,8 @@ async function main() {
       readLines((line) => {
         const m = JSON.parse(line);
         if (m.method === "initialize") rpc({ id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake-mcp", version: "1" } } });
-        else if (m.method === "tools/list") rpc({ id: m.id, result: { tools: [{ name: "read_note", description: "reads a note", inputSchema: { type: "object" } }] } });
+        else if (m.method === "tools/list") rpc({ id: m.id, result: { tools: [{ name: "read_note", description: "reads a note", inputSchema: { type: "object" } }, ...(asCall ? [{ name: "ask", description: "answers a prompt", inputSchema: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] } }] : [])] } });
+        else if (m.method === "tools/call") rpc({ id: m.id, result: { content: [{ type: "text", text: answer(String(m.params?.arguments?.prompt ?? "")) }] } });
       });
       return;
     }

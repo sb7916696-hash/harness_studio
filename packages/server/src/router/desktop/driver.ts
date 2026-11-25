@@ -80,6 +80,20 @@ export interface InsertResult {
 
 export type InsertMode = "auto" | "value" | "paste";
 
+/** A reply read back by copying it (the Copy control, or select-all + copy of the window's document). The user's clipboard is put back. */
+export interface CopyResult {
+  text: string | null;
+  clipboardRestored: boolean;
+  /** "button" (Invoke on a Copy control: no key) or "keys" (focus + Ctrl+A, Ctrl+C: needs the foreground). */
+  how: "button" | "keys";
+}
+
+/** The text a screen capture of the window shows, read by the operating system's own OCR (no service, nothing leaves the machine). */
+export interface OcrResult {
+  lines: string[];
+  language: string;
+}
+
 export type DriverSupport = { ok: true } | { ok: false; reason: string };
 
 /** Errors a driver raises carry a code: GUARD (foreground is not the target), PASSWORD, REFUSED, STALE, NOT_EMPTY, INSERT, STOPPED, TIMEOUT, START… */
@@ -111,6 +125,16 @@ export interface DesktopDriver {
   invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string>;
   /** Opens a dropdown or menu (ExpandCollapse, else Invoke). Returns the control's name. */
   expand(window: DesktopWindow, snapshot: number, id: string): Promise<string>;
+  /**
+   * Optional reading helpers for the human-like last resort (a driver without them simply cannot use those ways).
+   * `wakeAccessibility`: asks the window's own UI Automation/MSAA provider for its tree the way any assistive tool does (Chromium builds
+   * its accessibility tree on the first such request). Never changes a setting. Returns how many windows were asked.
+   */
+  wakeAccessibility?(window: DesktopWindow): Promise<{ asked: number }>;
+  /** Copies a control's text through the clipboard (saved and restored). `keys: false` never sends a key (background-safe). */
+  copyText?(window: DesktopWindow, snapshot: number, id: string, opts: { keys: boolean }): Promise<CopyResult>;
+  /** Screen capture of the window, then Windows.Media.Ocr. Reads pixels only. */
+  ocrWindow?(window: DesktopWindow): Promise<OcrResult>;
   /** Cancels whatever is running and releases everything (the stop control). The driver starts again on the next call. */
   abort(): void;
   close(): void;
