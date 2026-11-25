@@ -44,7 +44,11 @@ export function killTreeSync(pid: number | undefined): void {
 }
 
 function mergedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
-  return { ...process.env, ...extra };
+  // No program the connector layer starts may open the user's browser (Aider opened aider.chat/docs/llms/warnings.html on every run
+  // with a model name it did not know). BROWSER is the standard setting; a command that succeeds and does nothing is used, and
+  // a caller that sets BROWSER itself keeps its value.
+  const noBrowser = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem" : "true";
+  return { ...process.env, BROWSER: noBrowser, ...extra };
 }
 
 export function realExec(command: string, args: string[], opts: ExecOptions): Promise<ExecResult> {

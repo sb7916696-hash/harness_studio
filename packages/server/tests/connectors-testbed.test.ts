@@ -152,6 +152,21 @@ describe("synthetic CLI test bed (generic probes + planner + runner)", () => {
     }
   });
 
+  it("Aider-style help: the PROVIDER=KEY variable gets provider=key, and the model is written openai/<name> for --openai-api-base", () => {
+    const help = [
+      "  --model MODEL         Specify the model [env var:\n                        AIDER_MODEL]",
+      "  --show-model-warnings, --no-show-model-warnings\n  --check-update, --no-check-update\n  --analytics, --no-analytics",
+      "  --openai-api-key OPENAI_API_KEY\n                        Specify the OpenAI API key [env var:\n                        AIDER_OPENAI_API_KEY]",
+      "  --openai-api-base OPENAI_API_BASE\n                        Specify the api base url [env var:\n                        AIDER_OPENAI_API_BASE]",
+      "  --api-key PROVIDER=KEY\n                        Set an API key for a provider (eg: --api-key\n                        provider=<key> sets PROVIDER_API_KEY=<key>) [env var:\n                        AIDER_API_KEY]",
+    ].join("\n");
+    const inj = deriveEndpointInjection({ help, baseUrl: "http://127.0.0.1:1/v1", model: "qwen3.5-4b", sandboxDir: "/tmp/x" });
+    expect(inj.via).toBe("flag");
+    expect(inj.args).toEqual(["--openai-api-base", "http://127.0.0.1:1/v1", "--model", "openai/qwen3.5-4b", "--no-show-model-warnings", "--no-check-update", "--no-analytics"]);
+    expect(inj.env["AIDER_API_KEY"]).toBe("openai=local-harness-key");
+    expect(inj.env["AIDER_OPENAI_API_KEY"]).toBe("local-harness-key");
+  });
+
   it("a documented base-URL flag wins; unknown help falls back to conventional variables with low confidence", () => {
     expect(deriveEndpointInjection({ help: "  --api-base <url>  base url\n  --model <m>", baseUrl: "http://127.0.0.1:1/v1", model: "m1", sandboxDir: "/tmp/x" })).toMatchObject({ via: "flag", args: ["--api-base", "http://127.0.0.1:1/v1", "--model", "m1"] });
     const unknown = deriveEndpointInjection({ help: "Usage: tool [options]", baseUrl: "http://127.0.0.1:1/v1", sandboxDir: "/tmp/x" });

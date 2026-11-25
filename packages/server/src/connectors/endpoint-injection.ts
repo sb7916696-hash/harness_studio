@@ -52,6 +52,10 @@ export function deriveEndpointInjection(input: InjectionInput): InjectionPlan {
   // API key variables the help documents are set to a dummy: our local endpoint ignores it.
   const keyVars = [...new Set(help.match(new RegExp(E.apiKeyEnvRegex, "g")) ?? [])];
   for (const k of keyVars) env[k] = apiKey;
+  // A flag whose help says it takes PROVIDER=KEY (Aider: `--api-key PROVIDER=KEY [env var: AIDER_API_KEY]`) gets that shape from its own environment
+  // variable too; a bare dummy there makes the CLI stop with "Invalid --api-key format ... Format should be: provider=key".
+  const providerKeyVar = /--api-key\s+PROVIDER=KEY[\s\S]{0,400}?\[env var:\s*([A-Z][A-Z0-9_]*)\]/.exec(help)?.[1];
+  if (providerKeyVar !== undefined) env[providerKeyVar] = "openai=" + apiKey;
   const modelFlag = input.model !== undefined ? E.modelFlags.find((f) => hasFlag(help, f)) : undefined;
   const withModel = () => {
     if (modelFlag !== undefined && input.model !== undefined) args.push(modelFlag, input.model);
@@ -61,7 +65,13 @@ export function deriveEndpointInjection(input: InjectionInput): InjectionPlan {
   const flag = E.baseUrlFlags.find((f) => hasFlag(help, f));
   if (flag !== undefined) {
     args.push(flag, input.baseUrl);
-    withModel();
+    // LiteLLM-based CLIs (Aider's `--openai-api-base`) only send a model to the OpenAI-compatible base when it is written `openai/<name>`.
+    if (flag === "--openai-api-base" && input.model !== undefined && !input.model.includes("/")) {
+      const mf = E.modelFlags.find((f) => hasFlag(help, f));
+      if (mf !== undefined) args.push(mf, "openai/" + input.model);
+    } else withModel();
+    // A model name the CLI does not know makes Aider open its warnings page in the browser on every run; update checks and analytics are network noise.
+    for (const quiet of ["--no-show-model-warnings", "--no-check-update", "--no-analytics"]) if (hasFlag(help, quiet)) args.push(quiet);
     return { via: "flag", confidence: "documented", env, args, files, notes: ["flag " + flag + " documented in help"] };
   }
 
