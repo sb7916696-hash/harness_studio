@@ -13,6 +13,7 @@ import {
   type ProviderEvent,
 } from "../types.js";
 import { expectOk, readSseStream } from "../sse.js";
+import { reportRateLimit, type RateLimitHook } from "../rate-limit.js";
 import { toOpenAITools } from "../normalize-tools.js";
 
 export interface OpenAIStyleParams {
@@ -22,6 +23,8 @@ export interface OpenAIStyleParams {
   /** extra request body knobs merged on top (e.g. reasoning effort) */
   body?: Record<string, unknown>;
   signal: AbortSignal;
+  /** Receives the documented x-ratelimit-* / retry-after headers of the response (rate-limit.ts). */
+  onRateLimit?: RateLimitHook;
 }
 
 function textOf(m: CanonicalMessage): string {
@@ -239,6 +242,7 @@ export async function* streamOpenAIStyle(
       return;
     }
 
+    reportRateLimit(params.onRateLimit, res.headers, res.status, "openai-style");
     try {
       await expectOk(res, "chat completion request failed");
       break;

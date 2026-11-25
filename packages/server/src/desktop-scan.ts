@@ -42,7 +42,7 @@ export type ReasonCode =
 /**
  * Whether THE-VEL has a working control interface to an app. Separate from `status` (which the shared schema fixes), so it can be
  * exact: UNCONNECTABLE means no transport (ACP, local HTTP, headless CLI, UI-Automation desktop) can drive the app, and why is in
- * `connectabilityNote`. NEEDS_CONSENT is a desktop app that may be drivable but is never touched before the user's consent.
+ * `connectabilityNote`. NEEDS_CONSENT is only the state of a desktop app the USER switched off (desktop control is allowed by default, owner decision).
  */
 export type Connectability = "CONNECTED" | "CONNECTABLE" | "NEEDS_CONSENT" | "NEEDS_ATTENTION" | "UNCONNECTABLE" | "UNKNOWN";
 
@@ -344,8 +344,8 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
 /**
  * The connectability of a scanned app, from facts the scan already holds. Nothing is run. An app is UNCONNECTABLE only when every
  * way in was ruled out: no CLI agent with a usable mode, no local server, and no window the UI-Automation transport could drive
- * (an app with no `desktop` registry data has none). A desktop-capable app is NEEDS_CONSENT, never UNCONNECTABLE, until the desktop
- * manager has inspected its window with the user's consent (router/desktop inspect).
+ * (an app with no `desktop` registry data has none). A desktop-capable app is CONNECTABLE (not yet proven), never UNCONNECTABLE, until
+ * the desktop manager has inspected its window (router/desktop inspect); desktop control is allowed by default.
  */
 export function connectabilityOf(app: Pick<DiscoveredApp, "status" | "reasonCode" | "id" | "transport" | "handshake" | "kind">, registry: RegistryApp[] = APP_REGISTRY): { connectability: Connectability; connectabilityNote: string } {
   const reg = registry.find((r) => r.id === app.id);
@@ -366,7 +366,7 @@ export function connectabilityOf(app: Pick<DiscoveredApp, "status" | "reasonCode
     case "UNRECOGNIZED_CANDIDATE": return { connectability: "UNKNOWN", connectabilityNote: "Looks like an AI app, but no registry entry says how to reach it." };
     case "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE":
       return reg?.desktop !== undefined
-        ? { connectability: "NEEDS_CONSENT", connectabilityNote: "No CLI, server or MCP control; its window may be drivable by UI Automation, which needs your consent and is not tried before." }
+        ? { connectability: "CONNECTABLE", connectabilityNote: "No CLI, server or MCP control; its window can be driven over Electron DevTools or UI Automation (desktop control is on by default); not yet proved by a test message." }
         : { connectability: "UNCONNECTABLE", connectabilityNote: "No CLI, local server or UI-Automation entry: no control interface THE-VEL can use" + (app.transport === "MCP-WORKER" ? " (it can only pull tasks as an MCP client, which is not control)." : " (assisted copy and paste only).") };
     default: return { connectability: app.status === "connected" ? "CONNECTED" : "UNKNOWN", connectabilityNote: "" };
   }

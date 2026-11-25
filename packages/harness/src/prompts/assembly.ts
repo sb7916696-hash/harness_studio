@@ -14,6 +14,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.js";
 import { outputStyleSection } from "./output-styles.js";
 import { autoMemorySection } from "../context/auto-memory.js";
 import { loadMemoryFile } from "../context/memory-files.js";
+import { loadMemoryHierarchy } from "../context/memory-hierarchy.js";
 import { skillCatalogFromBodies, type SkillBody } from "../skills/skills.js";
 
 export type PromptMode = "default" | "acceptEdits" | "plan" | "explore" | "bypass" | string;
@@ -117,12 +118,13 @@ export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
   const modeBlock = MODE_INSTRUCTIONS[mode] ?? MODE_INSTRUCTIONS["default"] ?? "";
   if (modeBlock !== "") sections.push(modeBlock);
 
-  const memory = loadMemoryFile(opts.workspaceRoot);
-  if (memory.expanded !== "") {
-    sections.push("# Project memory (AGENTS.md)\n" + memory.expanded);
-  }
-
   const home = opts.userHome ?? os.homedir();
+  const memory = loadMemoryFile(opts.workspaceRoot, home);
+  const hierarchy = loadMemoryHierarchy(opts.workspaceRoot, home);
+  if (hierarchy.expanded !== "") {
+    sections.push("# Project memory (AGENTS.md)\n" + hierarchy.expanded);
+  }
+  memory.warnings.push(...hierarchy.warnings.filter((w) => !memory.warnings.includes(w)));
   let userDoc: { outputStyle?: unknown; autoMemory?: unknown } = {};
   try {
     userDoc = JSON.parse(fs.readFileSync(path.join(home, ".harness", "settings.json"), "utf-8")) as typeof userDoc;

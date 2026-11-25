@@ -37,6 +37,8 @@ import { SessionStore, defaultDbPath } from "./sessions/sqlite-store.js";
 import { TurnCheckpointer } from "./sessions/checkpoints.js";
 import { createSpillStore } from "./context/spill.js";
 import { version } from "./meta.js";
+import { combinePrompt, costUsd, initRecord, overBudget, parseJsonOrFile, parseStreamJsonInput, readStdin, resultRecord } from "./headless.js";
+import { managedDenyRules } from "./settings/layers.js";
 
 interface CliArgs {
   task: string;
@@ -66,6 +68,19 @@ interface CliArgs {
   /** --plugin-dir: an uninstalled plugin loaded for this run only */
   pluginDir?: string;
   effort?: string;
+  /** --input-format: text (default) or stream-json user messages on stdin */
+  inputFormat: "text" | "stream-json";
+  /** --session-id: use this id for a new session */
+  sessionId?: string;
+  /** --add-dir: more folders the file tools may use without asking */
+  addDirs: string[];
+  /** --mcp-config: file or inline JSON with an mcpServers map */
+  mcpConfig: string[];
+  /** --settings: file or inline JSON merged on top of the other settings (permissions only) */
+  settingsOverride?: string;
+  verbose: boolean;
+  maxBudgetUsd?: number;
+  forkSession: boolean;
 }
 
 function usage(): string {
@@ -106,7 +121,7 @@ function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = {
     task: "", provider: "", cwd: process.cwd(), json: false, jsonDumpSteps: false,
     permissionMode: "default", allow: [], deny: [], revert: null, doctor: false, trust: null,
-    print: false, outputFormat: "text",
+    print: false, outputFormat: "text", inputFormat: "text", addDirs: [], mcpConfig: [], verbose: false, forkSession: false,
   };
   const list = (value: string | undefined): string[] => (value ?? "").split(",").map((v) => v.trim()).filter((v) => v !== "");
   if (argv.length === 0) args.task = "__repl__";
@@ -117,8 +132,62 @@ function parseArgs(argv: string[]): CliArgs {
       case "-p":
       case "--print":
         args.print = true;
-        args.task = argv[i + 1] ?? "";
+        // The prompt may come after other flags, or from stdin.
+        if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) {
+          args.task = argv[i + 1]!;
+          i += 2;
+        } else i += 1;
+        break;
+      case "--input-format": {
+        const f = argv[i + 1];
+        if (f !== "text" && f !== "stream-json") throw new Error("--input-format must be text|stream-json");
+        args.inputFormat = f;
         i += 2;
+        break;
+      }
+      case "--session-id":
+        args.sessionId = argv[i + 1] ?? "";
+        i += 2;
+        break;
+      case "--fork-session":
+        args.forkSession = true;
+        i += 1;
+        break;
+      case "--add-dir":
+        while (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) {
+          args.addDirs.push(argv[i + 1]!);
+          i += 1;
+        }
+        i += 1;
+        break;
+      case "--mcp-config":
+        args.mcpConfig.push(argv[i + 1] ?? "");
+        i += 2;
+        break;
+      case "--settings":
+        args.settingsOverride = argv[i + 1] ?? "";
+        i += 2;
+        break;
+      case "--verbose":
+        args.verbose = true;
+        i += 1;
+        break;
+      case "--include-partial-messages":
+        i += 1; // stream-json already carries message.delta records
+        break;
+      case "--max-budget-usd":
+        args.maxBudgetUsd = Number(argv[i + 1]);
+        if (!Number.isFinite(args.maxBudgetUsd) || args.maxBudgetUsd <= 0) throw new Error("--max-budget-usd must be a positive number");
+        i += 2;
+        break;
+      case "--dangerously-skip-permissions":
+        args.permissionMode = "bypass";
+        i += 1;
+        break;
+      case "--version":
+      case "-v":
+        process.stdout.write(version + " (THE-VEL)\n");
+        process.exit(0);
         break;
       case "--output-format": {
         const f = argv[i + 1];
@@ -243,6 +312,12 @@ function parseArgs(argv: string[]): CliArgs {
         process.exit(0);
         break;
       default:
+        // A bare word is the prompt: `thevel -p --output-format json "task"`, or `thevel "task"`.
+        if (arg !== undefined && !arg.startsWith("-") && args.task === "" ) {
+          args.task = arg;
+          i += 1;
+          break;
+        }
         throw new Error("Unrecognized argument: " + arg);
     }
   }
@@ -252,7 +327,8 @@ function parseArgs(argv: string[]): CliArgs {
     }
   } else if (!args.doctor && args.trust === null && args.task === "") {
     // Flags without a prompt open an interactive session; `run` and `-p` need one.
-    if (argv.includes("run") || args.print) throw new Error("Missing task text; try: thevel run \"fix the failing test\"");
+    if (argv.includes("run")) throw new Error("Missing task text; try: thevel run \"fix the failing test\"");
+    if (args.print) return args; // the prompt comes from stdin
     args.task = "__repl__";
   }
   return args;
@@ -439,7 +515,27 @@ export async function main(argv: string[]): Promise<void> {
         "         Review them and turn them on with: thevel trust --cwd \"" + path.resolve(args.cwd) + "\"\n",
     );
   }
+  const startedAt = Date.now();
+  if (args.print) {
+    const piped = await readStdin(args.task === "" || args.inputFormat === "stream-json" ? undefined : 250);
+    if (args.inputFormat === "stream-json") {
+      const parsed = parseStreamJsonInput(piped);
+      for (const e of parsed.errors) process.stderr.write("[harness warn] stream-json input: " + e + "\n");
+      args.task = combinePrompt(args.task, parsed.prompts.join("\n\n"));
+    } else {
+      args.task = combinePrompt(args.task, piped);
+    }
+    if (args.task === "") throw new Error("Missing prompt: pass one after -p, or pipe text in (thevel -p \"task\" < notes.txt)");
+  }
   const rules: Rule[] = [...loadPermissionRules(args.cwd, permissionRuleSources(args.cwd, home, trusted))];
+  // --settings: permission rules from a file or inline JSON, for this run only
+  if (args.settingsOverride !== undefined) {
+    const doc = parseJsonOrFile(args.settingsOverride, (f) => fs.readFileSync(f, "utf-8")) as { permissions?: { allow?: string[]; deny?: string[] } };
+    for (const a of doc.permissions?.allow ?? []) rules.push({ toolPattern: a, effect: "allow", source: "session" });
+    for (const d of doc.permissions?.deny ?? []) rules.push({ toolPattern: d, effect: "deny", source: "session" });
+  }
+  // Managed (organisation) rules come last and are always deny-only here, so nothing can loosen them.
+  for (const d of managedDenyRules()) rules.push({ toolPattern: d, effect: "deny", source: "user" });
   for (const a of args.allow) if (a !== "") rules.push({ toolPattern: a, effect: "allow", source: "session" });
   for (const d of args.deny) if (d !== "") rules.push({ toolPattern: d, effect: "deny", source: "session" });
   const auth = cliAuthContext();
@@ -456,10 +552,20 @@ export async function main(argv: string[]): Promise<void> {
   try {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     store = new SessionStore(dbPath);
+    if (args.sessionId !== undefined && args.sessionId !== "") sessionId = args.sessionId;
     const resumeId = args.resume === "latest" ? latestSessionId(store, args.cwd) : args.resume;
     if (resumeId != null) {
-      sessionId = resumeId;
-      priorHistory = loadSessionHistory(store, sessionId);
+      priorHistory = loadSessionHistory(store, resumeId);
+      if (args.forkSession) {
+        // --fork-session: a new session that starts from the old one's messages
+        store.createSession({
+          id: sessionId, workspace: path.resolve(args.cwd), title: "fork of " + resumeId,
+          mode: args.permissionMode, provider_id: args.provider, model_id: model.id,
+        });
+        for (const m of priorHistory) store.appendMessage(sessionId, m.id + "-fork-" + sessionId.slice(-6), m.role, JSON.stringify(m.blocks));
+      } else {
+        sessionId = resumeId;
+      }
     } else {
       store.createSession({
         id: sessionId,
@@ -486,6 +592,7 @@ export async function main(argv: string[]): Promise<void> {
     loadPersistedRules: trusted,
     wrapPersist: (write) => trust.editByUser(args.cwd, write),
     rules,
+    extraRoots: args.addDirs.map((d) => path.resolve(args.cwd, d)),
     headlessAutoDeny: args.permissionMode !== "bypass",
   });
   const hooksRunner = new HookRunner({
@@ -500,6 +607,7 @@ export async function main(argv: string[]): Promise<void> {
     ]),
     sessionId: sessionId || "cli-headless",
     cwd: args.cwd,
+    permissionMode: args.permissionMode,
   });
   const spill = store !== undefined
     ? createSpillStore(path.join(path.dirname(dbPath), "spill", sessionId))
@@ -534,6 +642,14 @@ export async function main(argv: string[]): Promise<void> {
       }
     } catch (e) {
       process.stderr.write("[harness warn] mcp config (" + base + ") unread: " + (e as Error).message + "\n");
+    }
+  }
+  for (const source of args.mcpConfig) {
+    try {
+      const doc = parseJsonOrFile(source, (f) => fs.readFileSync(f, "utf-8"));
+      Object.assign(mcpConfigs, parseMcpServers(doc["mcpServers"] ?? doc));
+    } catch (e) {
+      throw new Error("--mcp-config " + source.slice(0, 60) + ": " + (e as Error).message);
     }
   }
   const mcpManager = new McpManager(mcpConfigs, {
@@ -611,15 +727,26 @@ export async function main(argv: string[]): Promise<void> {
     depth: 0,
     onEvent: handleEvent,
   });
+  if (args.outputFormat === "stream-json") {
+    process.stdout.write(JSON.stringify(initRecord({ sessionId, model: model.id, cwd: path.resolve(args.cwd), permissionMode: args.permissionMode, tools: tools.map((t) => t.name) })) + "\n");
+  }
   const result: TurnResult = await loop.run(args.task);
   spinner.stop();
+  const runCost = costUsd(result.usage ?? { inputTokens: 0, outputTokens: 0 }, model);
+  const budgetExceeded = overBudget(runCost, args.maxBudgetUsd);
 
   // The result comes first: a background command can keep the run open for a while yet.
   const summary = summarize(result, events);
+  const record = resultRecord({
+    status: summary.status, finalText: summary.finalText, sessionId, turns: summary.turns,
+    durationMs: Date.now() - startedAt, usage: summary.usage, costUsd: runCost, budgetExceeded,
+    ...(result.error !== undefined ? { error: result.error } : {}),
+  });
+  if (budgetExceeded && summary.status === "success") summary.status = "error";
   if (jsonOutput) {
-    process.stdout.write(JSON.stringify({ ...summary, sessionId, events: args.jsonDumpSteps ? summary.events : summary.events.map((e) => e.type) }, null, 2) + "\n");
+    process.stdout.write(JSON.stringify({ ...summary, ...record, usage: summary.usage, sessionId, events: args.jsonDumpSteps ? summary.events : summary.events.map((e) => e.type) }, null, 2) + "\n");
   } else if (args.outputFormat === "stream-json") {
-    process.stdout.write(JSON.stringify({ type: "result", status: summary.status, finalText: summary.finalText, sessionId, usage: summary.usage }) + "\n");
+    process.stdout.write(JSON.stringify({ ...record, status: summary.status, finalText: summary.finalText, sessionId, usage: summary.usage }) + "\n");
   } else if (args.print) {
     process.stdout.write(summary.finalText + "\n");
     if (result.error !== undefined) process.stderr.write(result.error + "\n");

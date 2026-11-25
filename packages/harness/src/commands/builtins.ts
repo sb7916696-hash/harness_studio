@@ -39,6 +39,24 @@ export interface CommandRuntime {
   doctor?: () => Promise<string> | string;
   /** /revert [checkpointId] */
   revert?: (ckptId?: string) => Promise<string> | string;
+  /** /status — session, model, mode, folder, settings */
+  status?: () => string;
+  /** /context — where the context window is going */
+  context?: () => string;
+  /** /config — effective settings with the scope each came from */
+  config?: () => string;
+  /** /export [file] — write the conversation as Markdown, returns the path */
+  exportTranscript?: (file?: string) => Promise<string> | string;
+  /** /hooks — configured hooks by event */
+  hooks?: () => string;
+  /** /skills — available skills */
+  skills?: () => string;
+  /** /add-dir <path> — let the file tools use another folder */
+  addDir?: (dir: string) => Promise<string> | string;
+  /** /output-style [id] — list or switch output styles */
+  outputStyle?: (id?: string) => Promise<string> | string;
+  /** /tasks — background shells and jobs */
+  tasks?: () => string;
 }
 
 export interface BuiltinCommand {
@@ -170,6 +188,46 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
     run: (args, rt) => Promise.resolve(rt.revert?.(args.trim() || undefined) ?? unavailable("revert")),
   },
 ];
+
+const EXTRA_COMMANDS: BuiltinCommand[] = [
+  { name: "status", description: "Show session, model, mode, folder and settings in effect", run: (_a, rt) => rt.status?.() ?? unavailable("status") },
+  { name: "context", description: "Show where the context window is going", run: (_a, rt) => rt.context?.() ?? unavailable("context") },
+  { name: "config", description: "Show effective settings and which file each comes from", run: (_a, rt) => rt.config?.() ?? unavailable("config") },
+  {
+    name: "export",
+    description: "Write the conversation to a Markdown file",
+    usage: "/export [file]",
+    run: (args, rt) => Promise.resolve(rt.exportTranscript?.(args.trim() || undefined) ?? unavailable("export")),
+  },
+  { name: "hooks", description: "List configured hooks by event", run: (_a, rt) => rt.hooks?.() ?? unavailable("hooks") },
+  { name: "skills", description: "List available skills", run: (_a, rt) => rt.skills?.() ?? unavailable("skills") },
+  {
+    name: "add-dir",
+    description: "Let the file tools use another folder without asking",
+    usage: "/add-dir <path>",
+    run: (args, rt) => (args.trim() === "" ? "Usage: /add-dir <path>" : Promise.resolve(rt.addDir?.(args.trim()) ?? unavailable("add-dir"))),
+  },
+  {
+    name: "output-style",
+    description: "List or switch output styles",
+    usage: "/output-style [id]",
+    run: (args, rt) => Promise.resolve(rt.outputStyle?.(args.trim() || undefined) ?? unavailable("output-style")),
+  },
+  { name: "tasks", description: "List background shell commands and jobs", run: (_a, rt) => rt.tasks?.() ?? unavailable("tasks") },
+  { name: "usage", description: "Show token usage and estimated cost (same as /cost)", run: (_a, rt) => rt.cost?.() ?? unavailable("usage") },
+  {
+    name: "rewind",
+    description: "Restore files to an earlier checkpoint (same as /revert)",
+    usage: "/rewind [checkpointId]",
+    run: (args, rt) => Promise.resolve(rt.revert?.(args.trim() || undefined) ?? unavailable("rewind")),
+  },
+  {
+    name: "vim",
+    description: "Vim editing mode (not available in this terminal; the line editor is the terminal's own)",
+    run: () => "Vim mode is not built. The terminal's own line editing applies.",
+  },
+];
+BUILTIN_COMMANDS.push(...EXTRA_COMMANDS);
 
 export function builtinByName(name: string): BuiltinCommand | undefined {
   return BUILTIN_COMMANDS.find((b) => b.name === name);

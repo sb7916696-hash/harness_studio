@@ -5,6 +5,7 @@
  */
 import type { BuiltinCommand, CommandRuntime } from "./builtins.js";
 import { BUILTIN_COMMANDS, builtinByName } from "./builtins.js";
+import { REVIEW_PROMPT, SECURITY_REVIEW_PROMPT } from "./session-info.js";
 import { expandCustomCommand, loadCustomCommands, type CustomCommand, type CommandRootSpec, type ExpansionResult } from "./custom.js";
 
 export interface McpPromptCommand {
@@ -49,6 +50,12 @@ export interface CommandRouterOptions {
   /** MCP prompt commands (spec 8 bridges prompts/list into the catalog) */
   mcpPrompts?: McpPromptCommand[];
 }
+
+/** Prompt commands that ship with the harness; a user's own command of the same name wins. */
+const BUNDLED_PROMPTS: Array<{ name: string; description: string; prompt: string }> = [
+  { name: "review", description: "Review the current changes for bugs and risks", prompt: REVIEW_PROMPT },
+  { name: "security-review", description: "Security review of the pending changes", prompt: SECURITY_REVIEW_PROMPT },
+];
 
 export class CommandRouter {
   readonly builtins: BuiltinCommand[];
@@ -102,6 +109,9 @@ export class CommandRouter {
     for (const p of this.mcpPrompts) {
       entries.push({ name: p.id, description: p.description ?? "", source: "mcp" });
     }
+    for (const b of BUNDLED_PROMPTS) {
+      if (!this.customs.has(b.name)) entries.push({ name: b.name, description: b.description, source: "builtin" });
+    }
     const taken = new Set(entries.map((e) => e.name));
     for (const skill of this.skills) {
       if (taken.has(skill.name) || !/^[A-Za-z0-9_.:-]+$/.test(skill.name)) continue;
@@ -117,6 +127,7 @@ export class CommandRouter {
     if (name === undefined) return false;
     return builtinByName(name) !== undefined
       || this.customs.has(name)
+      || BUNDLED_PROMPTS.some((b) => b.name === name)
       || this.mcpPrompts.some((p) => p.id === name || p.id === "mcp__" + name)
       || this.skills.some((s) => s.name === name || s.id === name);
   }
@@ -149,6 +160,12 @@ export class CommandRouter {
         prompt: expanded.text ?? "",
         meta: { slashCommand: name, allowedTools: custom.allowedTools, model: custom.model },
       };
+    }
+
+    // 2b. bundled prompt command (/review, /security-review)
+    const bundled = BUNDLED_PROMPTS.find((b) => b.name === name);
+    if (bundled !== undefined) {
+      return { kind: "prompt", name, prompt: bundled.prompt + (args !== "" ? "\n\nFocus: " + args : ""), meta: { slashCommand: name } };
     }
 
     // 3. MCP prompt command (spec 8)

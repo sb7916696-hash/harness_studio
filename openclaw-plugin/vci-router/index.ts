@@ -1,4 +1,5 @@
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
+import { appendFailure } from "./src/diagnostics.js";
 import { ConfigSchema, resolveWorkerConfig } from "./src/config.js";
 import { createVciProvider } from "./src/decisions.js";
 import { VciWorkerClient } from "./src/worker-client.js";
@@ -18,6 +19,9 @@ export default definePluginEntry({
       createVciProvider(client, {
         requestTimeoutMs: config?.requestTimeoutMs ?? 20_000,
         warn: (message) => api.logger.warn(message),
+        ...(config?.diagnosticsFile
+          ? { record: (entry) => appendFailure(config.diagnosticsFile!, entry) }
+          : {}),
       }),
     );
     if (client) {

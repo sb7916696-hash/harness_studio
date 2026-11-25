@@ -132,9 +132,19 @@ export async function openCodeHandshake(): Promise<{ ok: boolean; version: strin
  * fetch reuses connections, and OpenCode's server closes them between polls: every poll then
  * failed with ECONNRESET (2026-11-08) while `curl` read the same results fine.
  */
-function json<T>(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<T> {
+export function json<T>(url: string, init: { method?: string; headers?: Record<string, string>; body?: string; ms?: number } = {}): Promise<T> {
   return new Promise((resolve, reject) => {
-    const req = http.request(url, { method: init.method ?? "GET", headers: { ...init.headers, ...(init.body !== undefined ? { "content-length": Buffer.byteLength(init.body) } : {}) }, agent: false, timeout: 30_000 }, (res) => {
+    // A whole-request limit, not only the socket's idle one: a server that trickles bytes (or accepts and never
+    // finishes, as one did against a local inline provider, D-3) never trips an idle timeout.
+    const limit = init.ms ?? 30_000;
+    const whole = setTimeout(() => req.destroy(new Error("OpenCode server: no complete reply in " + Math.round(limit / 1000) + " s")), limit);
+    const done = <V>(f: (v: V) => void) => (v: V) => {
+      clearTimeout(whole);
+      f(v);
+    };
+    resolve = done(resolve);
+    reject = done(reject);
+    const req = http.request(url, { method: init.method ?? "GET", headers: { ...init.headers, ...(init.body !== undefined ? { "content-length": Buffer.byteLength(init.body) } : {}) }, agent: false, timeout: limit }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => {
@@ -148,7 +158,7 @@ function json<T>(url: string, init: { method?: string; headers?: Record<string, 
         }
       });
     });
-    req.on("timeout", () => req.destroy(new Error("OpenCode server: no reply in 30 s")));
+    req.on("timeout", () => req.destroy(new Error("OpenCode server: no reply in " + Math.round(limit / 1000) + " s")));
     req.on("error", reject);
     if (init.body !== undefined) req.write(init.body);
     req.end();
@@ -190,14 +200,14 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
       await new Promise((r) => setTimeout(r, 1_500));
       let msgs: Array<{ info: Record<string, unknown>; parts: Array<Record<string, unknown>> }>;
       try {
-        msgs = await json(base + "/session/" + ses.id + "/message" + q);
+        msgs = await json(base + "/session/" + ses.id + "/message" + q, { ms: Math.max(2_000, Math.min(30_000, deadline - Date.now())) });
       } catch {
         continue; // a dropped poll (seen here: ECONNRESET) is not the model's failure
       }
       // OpenCode retries a failing provider call forever without marking the message failed; its
       // session status says so, with the provider's own message ("Free usage limit reached…").
       try {
-        const status = await json<Record<string, { type: string; attempt?: number; message?: string }>>(base + "/session/status" + q);
+        const status = await json<Record<string, { type: string; attempt?: number; message?: string }>>(base + "/session/status" + q, { ms: Math.max(2_000, Math.min(30_000, deadline - Date.now())) });
         const s = status[ses.id];
         const message = s?.message ?? "";
         if (s?.type === "retry" && (/limit reached|quota|insufficient|credits|subscribe/i.test(message) || (s.attempt ?? 0) >= 3)) {
@@ -222,8 +232,8 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
     return { modelId: null, providerId: null, text: "", structured: null, tokens: null, error: { name: "Timeout", message: opts.signal.aborted ? "stopped" : "no answer within " + Math.round((opts.timeoutMs ?? 300_000) / 1000) + " s" }, messageId: null };
   } finally {
     // OpenCode keeps retrying a failed call; stop it, then remove THE-VEL's session.
-    await json(base + "/session/" + ses.id + "/abort" + q, { method: "POST" }).catch(() => undefined);
-    await json(base + "/session/" + ses.id + q, { method: "DELETE" }).catch(() => undefined);
+    await json(base + "/session/" + ses.id + "/abort" + q, { method: "POST", ms: 5_000 }).catch(() => undefined);
+    await json(base + "/session/" + ses.id + q, { method: "DELETE", ms: 5_000 }).catch(() => undefined);
     sandbox.dispose();
   }
 }

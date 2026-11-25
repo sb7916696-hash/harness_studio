@@ -153,6 +153,24 @@ def test_unreachable_server_fails_at_startup_not_with_a_guess():
         LlamaServerBackend("http://127.0.0.1:9", wait_s=0.5)
 
 
+def test_unreachable_at_start_is_coded_unreachable_and_fast(monkeypatch):
+    import time
+    from vci_brain.inference.backends.llama_server import ServerUnreachable
+    monkeypatch.setenv("VCI_LLAMA_WAIT_S", "0.5")
+    t0 = time.monotonic()
+    with pytest.raises(ServerUnreachable) as ei:
+        LlamaServerBackend("http://127.0.0.1:9")
+    assert ei.value.code == "unreachable" and time.monotonic() - t0 < 5  # the env wait is honoured (the default is 3 s, no longer 20 s)
+
+
+def test_server_that_goes_away_after_start_is_unreachable_not_model_error():
+    stub = Stub(ROUTE, [])
+    backend = make_backend("llama-server", stub.url)
+    stub.close()
+    resp = worker.decide(backend, route_req())
+    assert resp["ok"] is False and resp["error"]["code"] == "unreachable"
+
+
 def test_error_task():
     stub = Stub('{"kind":"error","class":"busy"}', [(t, 0.99) for t in ['{"', "kind", '":"', "error", '","', "class", '":"', "busy", '"}']])
     try:

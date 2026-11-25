@@ -179,6 +179,31 @@ export interface ContinuityPayload extends ContinuityInput {
 
 const MAX_DIFF_CHARS = 12_000;
 
+const FILE_TOKEN = /[\w\./-]+\.[A-Za-z]\w{0,7}\b/g;
+
+/**
+ * The sentences of the request that are not yet satisfied, when that can be derived (never invented):
+ *  - a sentence that names files is satisfied when every named file is among the changed files;
+ *  - any sentence is satisfied when a completed item contains it (or it contains the completed item);
+ *  - everything else is still to do. With nothing done, that is every sentence.
+ * The caller merges this with the handoff's pending/next actions (the existing rule) and the verification failure text.
+ */
+export function deriveRemaining(request: string, completed: string[], fileChanges: Array<{ path: string }>): string[] {
+  const sentences = request.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 0);
+  const norm = (x: string): string => x.toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "").trim();
+  const done = completed.map(norm);
+  const changed = fileChanges.map((f) => f.path.toLowerCase().replace(/\\/g, "/"));
+  const out: string[] = [];
+  for (const s of sentences) {
+    const n = norm(s);
+    if (done.some((d) => d !== "" && (d.includes(n) || n.includes(d)))) continue;
+    const files = (s.match(FILE_TOKEN) ?? []).map((f) => f.toLowerCase());
+    if (files.length > 0 && files.every((f) => changed.some((c) => c === f || c.endsWith("/" + f)))) continue;
+    out.push(s);
+  }
+  return out;
+}
+
 export function buildContinuity(input: ContinuityInput): ContinuityPayload {
   const diffs = input.diffs.map((d) => ({ path: d.path, diff: d.diff.length > MAX_DIFF_CHARS ? d.diff.slice(0, MAX_DIFF_CHARS) + "\n[diff truncated]" : d.diff }));
   const body = { ...input, diffs, schema: "continuity/1" as const };

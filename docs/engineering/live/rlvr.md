@@ -92,3 +92,6 @@ The recorder needs to be called where a routed attempt's final verdict is known.
 
 Other open items: unify the 3-level ledger scale and 5-level router scale; decide the held-out task list; add a periodic hand audit of verified
 passes; tune reward weights with data; choose where `promptText` is stored if training needs it (default is hash only).
+
+## Update 2026-11-25: wired (class: mock, stand-in agents)
+Hook point 1 is implemented: `session/rlvr-hook.ts` is called from `finishRoutedTurn` (both exits) with task and attempt ids from `LiveTask.ids()`; files go to `<dataDir>/rlvr/trajectories.jsonl`; read-only `GET /api/rlvr/progress` (routes/rlvr.ts). Brain confidence is recorded as null (`advise` returns a constant 0.8, not a stated confidence). Report script: `npx vite-node scripts/rlvr_report.ts --data-dir <dataDir>` from the repo root. Hook points 2-7 are still open; details: `product-gaps.md` section 5.

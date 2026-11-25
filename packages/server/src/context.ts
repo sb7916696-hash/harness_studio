@@ -27,7 +27,8 @@ import { Scheduler } from "./schedules.js";
 import { SettingsController, customProfilesFromSettings } from "./settings.js";
 import { ModelPool } from "./model-pool.js";
 import { TaskStore } from "./session/task-state.js";
-import { QuotaLedger } from "./router/quota-policy.js";
+import { limitsFromRegistry, QuotaLedger } from "./router/quota-policy.js";
+import { APP_REGISTRY } from "./desktop-scan.js";
 import { MCP_APPS } from "./agents.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
@@ -281,6 +282,8 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   modelRouter.setBrain((input) => openclaw.advise(input));
   const quota = new QuotaLedger();
   modelRouter.setQuotaLedger(quota);
+  // (c) The known time windows from the app registry (Freebuff's hour, ...) are ledger limits from the start; nothing else is assumed.
+  for (const lim of limitsFromRegistry(APP_REGISTRY)) quota.setLimit(lim);
   syncProviderRegistration(openclaw, registry);
   const bridge = new BridgeHub();
   router.setWorkers({

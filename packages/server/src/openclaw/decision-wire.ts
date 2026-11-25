@@ -14,7 +14,8 @@
 import { DURATIONS, ERROR_CLASSES, INTENTS, LEVELS, UNCLEAR, type ErrorClass, type Facts } from "./policy.js";
 
 export class DecisionWireError extends Error {
-  constructor(readonly code: "unavailable" | "no_answers" | "bad_answer", message: string) {
+  /** `reason` = the Gateway provider reason of an unavailable outcome; `cause` = the plugin distinct cause when the outcome carried one. */
+  constructor(readonly code: "unavailable" | "no_answers" | "bad_answer", message: string, readonly reason?: string, readonly pluginCause?: "low_confidence" | "timeout" | "unreachable" | "invalid_reply" | "unsupported" | "circuit_open") {
     super(message);
     this.name = "DecisionWireError";
   }
@@ -144,7 +145,7 @@ export function findAnswers(value: unknown, depth = 0): Record<string, unknown> 
   return null;
 }
 
-function statusOf(value: unknown): { status?: string; reason?: string } {
+function statusOf(value: unknown): { status?: string; reason?: string; cause?: string } {
   if (value === null || typeof value !== "object") return {};
   const v = value as Record<string, unknown>;
   const inner = typeof v.result === "object" && v.result !== null ? (v.result as Record<string, unknown>) : undefined;
@@ -152,7 +153,8 @@ function statusOf(value: unknown): { status?: string; reason?: string } {
   const det = typeof v.details === "object" && v.details !== null ? (v.details as Record<string, unknown>) : undefined;
   const status = typeof v.status === "string" ? v.status : typeof inner?.status === "string" ? (inner.status as string) : typeof det?.status === "string" ? (det.status as string) : undefined;
   const reason = typeof v.reason === "string" ? v.reason : typeof inner?.reason === "string" ? (inner.reason as string) : typeof det?.reason === "string" ? (det.reason as string) : undefined;
-  return { ...(status !== undefined ? { status } : {}), ...(reason !== undefined ? { reason } : {}) };
+  const cause = typeof v.cause === "string" ? v.cause : typeof inner?.cause === "string" ? (inner.cause as string) : typeof det?.cause === "string" ? (det.cause as string) : undefined;
+  return { ...(status !== undefined ? { status } : {}), ...(reason !== undefined ? { reason } : {}), ...(cause !== undefined ? { cause } : {}) };
 }
 
 function pick(answers: Record<string, unknown>, id: string, allowed: readonly string[]): string {
@@ -166,8 +168,11 @@ function pick(answers: Record<string, unknown>, id: string, allowed: readonly st
 }
 
 function answersOf(result: unknown): Record<string, unknown> {
-  const { status, reason } = statusOf(result);
-  if (status === "unavailable") throw new DecisionWireError("unavailable", "the decision model is unavailable" + (reason !== undefined ? " (" + reason + ")" : ""));
+  const { status, reason, cause } = statusOf(result);
+  if (status === "unavailable") {
+    const known = cause !== undefined && (["low_confidence", "timeout", "unreachable", "invalid_reply", "unsupported", "circuit_open"] as string[]).includes(cause) ? (cause as NonNullable<DecisionWireError["pluginCause"]>) : undefined;
+    throw new DecisionWireError("unavailable", "the decision model is unavailable" + (reason !== undefined ? " (" + reason + ")" : ""), reason, known);
+  }
   const answers = findAnswers(result);
   if (answers === null) throw new DecisionWireError("no_answers", "the tool result has no answers");
   return answers;

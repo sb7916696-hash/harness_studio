@@ -74,6 +74,9 @@ export interface HookPayload {
   reason?: string;
   /** ConfigChange: "user" | "project" | "local" | "plugin" | "mcp" */
   source?: string;
+  /** documented common stdin fields */
+  permissionMode?: string;
+  transcriptPath?: string;
 }
 
 export interface HookOutput {
@@ -83,6 +86,10 @@ export interface HookOutput {
   additionalContext?: string;
   /** PermissionRequest: answers the prompt so the user isn't asked */
   permission?: "allow" | "deny";
+  /** documented `systemMessage`: a warning for the user, not the model */
+  systemMessage?: string;
+  /** PreToolUse `permissionDecision` as given (allow/ask/defer are parsed but only deny is enforced) */
+  permissionDecision?: "allow" | "deny" | "ask" | "defer";
 }
 
 export type HookRunResult =
@@ -110,6 +117,11 @@ export function parseHookStdout(raw: string): HookOutput {
   const out: HookOutput = { additionalContext: undefined, ...(parsed as HookOutput) };
   // The documented nested form: hookSpecificOutput.{permissionDecision, updatedInput, additionalContext}
   const specific = isRecord(parsed.hookSpecificOutput) ? parsed.hookSpecificOutput : {};
+  if (specific.permissionDecision === "allow" || specific.permissionDecision === "ask" || specific.permissionDecision === "defer" || specific.permissionDecision === "deny") {
+    out.permissionDecision = specific.permissionDecision;
+  }
+  if (parsed.decision === "approve") out.permissionDecision = "allow"; // legacy PreToolUse form
+  if (typeof parsed.systemMessage === "string") out.systemMessage = parsed.systemMessage;
   if (specific.permissionDecision === "deny") {
     out.decision = "block";
     if (typeof specific.permissionDecisionReason === "string") out.reason = specific.permissionDecisionReason;

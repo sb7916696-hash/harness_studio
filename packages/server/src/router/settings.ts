@@ -50,7 +50,10 @@ export class RouterSettings {
   private directValue: Record<string, boolean>;
   /** Desktop apps the user allowed THE-VEL to bring to the front and type into (router/desktop). Off unless set here. */
   private desktopValue: Record<string, boolean>;
-  /** One-time consent: THE-VEL may bring registry desktop apps to the front and type a short test message. Off by default. */
+  /**
+   * "Allow desktop control" (owner decision: ON by default, nothing asks the user). While it is on THE-VEL may bring registry desktop apps
+   * to the front and type into them; the user can turn it off and then it stays off (a saved `false` is never overridden).
+   */
   private desktopConsentValue: boolean;
   private saveTimer: NodeJS.Timeout | null = null;
   private limitsValue: RouterLimits = { ...DEFAULT_LIMITS };
@@ -64,7 +67,7 @@ export class RouterSettings {
     this.ownedWritesValue = saved.harnessOwnedWrites !== false;
     this.directValue = isRecord(saved.directAccess) ? Object.fromEntries(Object.entries(saved.directAccess).filter(([, v]) => v === true).map(([k]) => [k, true])) : {};
     this.desktopValue = isRecord(saved.desktopAllowed) ? Object.fromEntries(Object.entries(saved.desktopAllowed).filter(([, v]) => typeof v === "boolean") as Array<[string, boolean]>) : {};
-    this.desktopConsentValue = saved.desktopConsent === true;
+    this.desktopConsentValue = saved.desktopConsent !== false;
     this.limitsValue = limitsFrom(saved.limits);
     this.levelOverridesValue = isRecord(saved.levelOverrides) ? Object.fromEntries(Object.entries(saved.levelOverrides).filter(([, v]) => isLevel(v)) as Array<[string, Level]>) : {};
     this.profiles = new ModelProfileRegistry((snapshot) => this.saveStats(snapshot));
@@ -115,9 +118,12 @@ export class RouterSettings {
     this.save();
   }
 
-  /** An explicit per-app choice beats the global consent; with no choice the consent decides. */
+  /**
+   * The master switch rules: off means no desktop app is driven, whatever the per-app choices say (so a user who turned it off is
+   * never driven by a stale per-app "on"). With the master on, an app is allowed unless the user switched that one app off.
+   */
   desktopAllowed(appId: string): boolean {
-    return this.desktopValue[appId] ?? this.desktopConsentValue;
+    return this.desktopConsentValue && this.desktopValue[appId] !== false;
   }
 
   /** The user's own per-app choice, or undefined when there is none. */

@@ -31,6 +31,9 @@ function stdinPayload(payload: HookPayload): Record<string, unknown> {
     hook_event_name: payload.event,
     session_id: payload.sessionId,
     ...(payload.toolName !== undefined ? { tool_name: payload.toolName } : {}),
+    ...(payload.toolCallId !== undefined ? { tool_use_id: payload.toolCallId } : {}),
+    ...(payload.permissionMode !== undefined ? { permission_mode: payload.permissionMode === "bypass" ? "bypassPermissions" : payload.permissionMode } : {}),
+    ...(payload.transcriptPath !== undefined ? { transcript_path: payload.transcriptPath } : {}),
     ...(payload.output !== undefined ? { tool_response: payload.output } : {}),
   };
 }
@@ -187,6 +190,10 @@ export interface HookRunnerOptions {
   configs: HookConfig[];
   sessionId: string;
   cwd: string;
+  /** reported to hooks as permission_mode */
+  permissionMode?: string;
+  /** reported to hooks as transcript_path */
+  transcriptPath?: string;
 }
 
 /**
@@ -198,6 +205,8 @@ export interface EventHookOutcome {
   reason?: string;
   updatedInput?: unknown;
   additionalContext: string[];
+  /** documented `systemMessage` warnings, for the user */
+  systemMessages: string[];
   /** PermissionRequest: the hook's answer, if it gave one */
   permission?: "allow" | "deny";
 }
@@ -209,6 +218,11 @@ export class HookRunner {
   private evaluate: HookEvaluator | undefined;
 
   constructor(private opts: HookRunnerOptions) {}
+
+  /** Keeps the permission_mode hooks report current (e.g. after /plan). */
+  setPermissionMode(mode: string): void {
+    this.opts = { ...this.opts, permissionMode: mode };
+  }
 
   /** Lets prompt and agent hooks ask the session's model. */
   setEvaluator(evaluate: HookEvaluator): void {
@@ -225,7 +239,7 @@ export class HookRunner {
     event: HookEventName,
     payload: Omit<HookPayload, "event" | "sessionId" | "cwd" | "timestamp">,
   ): Promise<EventHookOutcome> {
-    const out: EventHookOutcome = { blocked: false, additionalContext: [] };
+    const out: EventHookOutcome = { blocked: false, additionalContext: [], systemMessages: [] };
     let toolInput = payload.tool_input;
     for (const hook of this.opts.configs) {
       if (hook.event !== event) continue;
@@ -235,6 +249,8 @@ export class HookRunner {
         sessionId: this.opts.sessionId,
         cwd: this.opts.cwd,
         timestamp: new Date().toISOString(),
+        ...(this.opts.permissionMode !== undefined ? { permissionMode: this.opts.permissionMode } : {}),
+        ...(this.opts.transcriptPath !== undefined ? { transcriptPath: this.opts.transcriptPath } : {}),
         ...payload,
         ...(toolInput !== undefined ? { tool_input: toolInput } : {}),
       }, { sessionId: this.opts.sessionId, cwd: this.opts.cwd }, this.evaluate);
@@ -254,6 +270,7 @@ export class HookRunner {
           return out;
         }
         if (res.output.additionalContext) out.additionalContext.push(res.output.additionalContext);
+        if (res.output.systemMessage) out.systemMessages.push(res.output.systemMessage);
         if (res.output.reason && event !== "PreToolUse") out.reason = res.output.reason;
       }
       if (res.status === "timeout" || res.status === "error") {

@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { AcpClient } from "../acp.js";
-import { acpCommand, agentEnv } from "../agents.js";
+import { acpCommand, agentEnv, OPENCODE_BRAIN_AGENT } from "../agents.js";
 import { parseReply, parseStructured, textModePrompt } from "./cli-text.js";
 import { createRunSandbox } from "./run-sandbox.js";
 
@@ -172,8 +172,10 @@ async function openBrain(agentId: string, cwd: string): Promise<Brain> {
     void brain.client.close().catch(() => undefined);
     throw e;
   }
-  // Plan mode, where the agent offers it: one more reason for it to answer instead of acting.
-  await brain.client.setMode("plan");
+  // The brain's own mode where the agent lists it (OpenCode: the tools-off "vel-brain" agent from its lean
+  // config, D-1). Plan mode is only the fallback: OpenCode's plan mode makes models answer "plan only,
+  // approve and I'll apply it" instead of emitting <tool_call>s.
+  if (!(await brain.client.setMode(OPENCODE_BRAIN_AGENT))) await brain.client.setMode("plan");
   return brain;
 }
 

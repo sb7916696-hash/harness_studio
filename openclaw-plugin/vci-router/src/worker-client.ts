@@ -251,6 +251,9 @@ export class VciWorkerClient {
       const waiter = worker.waiter;
       if (!line) {
         this.retire(worker, new VciWorkerError("protocol"));
+      } else if (!worker.ready && line.op === "error") {
+        // The worker could not load its backend (for example the llama-server is down): reported, with the worker's own code.
+        this.retire(worker, new VciWorkerError("unavailable", workerErrorCode(line)));
       } else if (!worker.ready && line.op === "ready") {
         worker.ready = true;
         waiter?.resolve(line);

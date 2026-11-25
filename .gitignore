@@ -44,3 +44,6 @@ vci_brain/artifacts/hf_models/
 
 # OpenClaw Gateway state for the harness (holds the gateway token, logs and databases): never commit
 .openclaw-harness-state/
+
+# Raw probe logs from live CLI handshake runs
+.tmp-*/

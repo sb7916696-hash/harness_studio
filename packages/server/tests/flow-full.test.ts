@@ -214,7 +214,9 @@ describe("C. the brain is down or slow: the rules route instead, and nothing han
   }, 60_000);
 
   it("brain slow (Gateway sits on the call): the deadline passes, the rules route, the turn is not held for the Gateway", async () => {
-    const gw = await startFakeGateway({ invokeDelayMs: 6_000 });
+    // The point is that the turn is NOT held for the Gateway. The whole turn also spawns a stand-in agent process and verifies, which costs 3-4 s on this
+    // machine and more under load, so the Gateway sits for 12 s and the bound is 9 s: the margin is the Gateway delay, not the machine speed.
+    const gw = await startFakeGateway({ invokeDelayMs: 12_000 });
     gateways.push(gw);
     const f = await flow({ brain: "slow", gateway: gw, brainTimeoutMs: 500, agents: AGENTS() });
     // Warm-up and the first real call both get short deadlines here (production: 30 s / 20 s cold-start allowance).
@@ -225,7 +227,7 @@ describe("C. the brain is down or slow: the rules route instead, and nothing han
     const id = await f.newSession();
     const detail = await f.turn(id, PROMPT);
     const took = Date.now() - started;
-    expect(took).toBeLessThan(5_500); // well under the Gateway's 6 s
+    expect(took).toBeLessThan(9_000); // well under the Gateway's 12 s
     expect(fs.readFileSync(path.join(f.workspace, "hello.txt"), "utf8")).toBe("hello\n");
     expect(JSON.stringify(detail.messages)).toContain("rule-based routing used");
     const st = (await f.get<{ status: { fallbacks: number; lastError: { kind: string } | null } }>("/api/openclaw")).body.status;

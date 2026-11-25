@@ -16,6 +16,7 @@ import type {
 import { ProviderRequestError } from "../types.js";
 import { loadStaticCatalog } from "../registry.js";
 import { expectOk, readSseStream } from "../sse.js";
+import { reportRateLimit } from "../rate-limit.js";
 import { toAnthropicTools } from "../normalize-tools.js";
 
 const BASE = "https://api.anthropic.com/v1";
@@ -252,6 +253,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       return;
     }
 
+    reportRateLimit(ctx.onRateLimit, res.headers, res.status, "anthropic");
     try {
       await expectOk(res, "messages request failed");
     } catch (err) {

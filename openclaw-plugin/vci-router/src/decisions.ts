@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { validateDecisionResultV2 } from "openclaw/plugin-sdk/decisions";
 import type {
   DecisionAnswerV2,
@@ -18,7 +19,17 @@ import {
   type DecidePayload,
   type WorkerAnswer,
 } from "./protocol.js";
+import {
+  LEGACY_REASON,
+  classifyWorkerError,
+  type FailureCause,
+  type FailureRecord,
+} from "./causes.js";
 import type { VciWorkerClient } from "./worker-client.js";
+
+/** After this many consecutive `unreachable` failures the provider answers `circuit_open` at once (no worker start) for the cooldown. */
+const BREAKER_THRESHOLD = 2;
+const BREAKER_COOLDOWN_MS = 10_000;
 
 export const PROVIDER_ID = "vci-router";
 /** Answer to `unclear` when the request is clear, and to `application` when none is named. */
@@ -141,9 +152,20 @@ function metadata(answer: WorkerAnswer) {
 
 export function createVciProvider(
   client: Pick<VciWorkerClient, "decide"> | undefined,
-  options: { requestTimeoutMs: number; warn: (message: string) => void },
+  options: {
+    requestTimeoutMs: number;
+    warn: (message: string) => void;
+    /** Receives one record per failure (cause, legacy reason, request key). Never the request text. */
+    record?: (record: FailureRecord) => void;
+    breaker?: { threshold?: number; cooldownMs?: number; now?: () => number };
+  },
 ): DecisionProviderV2 {
   let warnedUnconfigured = false;
+  const threshold = options.breaker?.threshold ?? BREAKER_THRESHOLD;
+  const cooldownMs = options.breaker?.cooldownMs ?? BREAKER_COOLDOWN_MS;
+  const clock = options.breaker?.now ?? Date.now;
+  let unreachableRun = 0;
+  let openUntil = 0;
   return {
     id: PROVIDER_ID,
     contractVersion: 2,
@@ -160,8 +182,32 @@ export function createVciProvider(
     },
     async evaluate(batch, context): Promise<ProviderDecisionOutcomeV2> {
       context.signal.throwIfAborted();
-      const unavailable = (reason: "transport" | "unsupported-input" | "invalid-response") =>
-        ({ status: "unavailable", reason }) as const;
+      const started = clock();
+      const key = createHash("sha256")
+        .update(batch.state.type === "text" ? batch.state.text : "")
+        .digest("hex")
+        .slice(0, 16);
+      // `reason` is the legacy host reason (unchanged); `cause` is the distinct one, additive. workerCode is a short protocol token.
+      const unavailable = (cause: FailureCause, workerCode?: string) => {
+        const reason = LEGACY_REASON[cause];
+        if (cause === "unreachable") {
+          unreachableRun += 1;
+          if (unreachableRun >= threshold) {
+            openUntil = clock() + cooldownMs;
+          }
+        } else if (cause !== "circuit_open") {
+          unreachableRun = 0;
+        }
+        options.record?.({
+          at: Date.now(),
+          key,
+          cause,
+          reason,
+          ...(workerCode ? { workerCode } : {}),
+          latencyMs: clock() - started,
+        });
+        return { status: "unavailable", reason, cause } as unknown as ProviderDecisionOutcomeV2;
+      };
       if (!client) {
         if (!warnedUnconfigured) {
           warnedUnconfigured = true;
@@ -169,18 +215,24 @@ export function createVciProvider(
             "VCI router worker is not configured: set cwd, backend and model under plugins.entries.vci-router.config.",
           );
         }
-        return unavailable("transport");
+        return unavailable("unreachable", "not_configured");
       }
       const request = plan(batch);
       if (!request || (context.reasoning !== undefined && context.reasoning !== "auto")) {
-        return unavailable("unsupported-input");
+        return unavailable("unsupported");
+      }
+      if (clock() < openUntil) {
+        return unavailable("circuit_open");
       }
       const timeoutMs = Math.min(
         options.requestTimeoutMs,
         Math.floor(context.deadlineMonotonicMs - performance.now()),
       );
-      if (timeoutMs <= 0 || !context.isAdmissible()) {
-        return unavailable("transport");
+      if (timeoutMs <= 0) {
+        return unavailable("timeout", "deadline");
+      }
+      if (!context.isAdmissible()) {
+        return unavailable("unreachable", "not_admissible");
       }
       try {
         const answer = await client.decide(request.payload, {
@@ -196,26 +248,23 @@ export function createVciProvider(
           metadata: metadata(answer),
         };
         // An invalid or incomplete reply is never repaired or guessed: the caller falls back.
-        return result && validateDecisionResultV2(batch, result)
-          ? { status: "ok", result }
-          : unavailable("invalid-response");
+        if (result && validateDecisionResultV2(batch, result)) {
+          unreachableRun = 0;
+          return { status: "ok", result };
+        }
+        return unavailable("invalid_reply", "reply_not_accepted");
       } catch (error) {
         context.signal.throwIfAborted();
         if (error instanceof VciWorkerError) {
-          if (error.code === "too-large" || error.workerCode === "bad_request") {
-            return unavailable("unsupported-input");
-          }
-          if (error.code === "protocol" || error.workerCode === "invalid_reply") {
-            return unavailable("invalid-response");
-          }
-          if (error.code === "unavailable" || error.code === "crashed") {
+          const cause = classifyWorkerError(error);
+          if (cause === "unreachable" && (error.code === "unavailable" || error.code === "crashed")) {
             options.warn(
               "VCI router worker is not available. Check python, cwd, backend and model in the plugin configuration.",
             );
           }
-          return unavailable("transport");
+          return unavailable(cause, error.workerCode ?? error.code);
         }
-        return unavailable("invalid-response");
+        return unavailable("invalid_reply", "unexpected_error");
       }
     },
   };

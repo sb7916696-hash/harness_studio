@@ -91,6 +91,7 @@ export class ZaiAdapter implements ProviderAdapter {
       model: req.model,
       body: { stream_options: undefined }, // some GLM deployments reject stream_options
       signal,
+      ...(ctx.onRateLimit !== undefined ? { onRateLimit: ctx.onRateLimit } : {}),
     });
   }
 }

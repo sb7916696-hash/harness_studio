@@ -42,12 +42,15 @@ or unpacked, and no code or prompt text was taken from it.
 | Tools | Read, Write, Edit, NotebookEdit, Glob, Grep, Bash (with background shells), BashOutput, KillShell, WebFetch, WebSearch, TodoWrite, Skill, Task, AskUser, ExitPlanMode, Memory, Browser, Computer | Live, except AskUser and ExitPlanMode (automated) |
 | Permission modes | A menu like Claude Code's: Auto (decides itself, still asks before destructive commands), Manual (asks before changes), Accept edits, Plan, and Bypass permissions behind an Enable button with a confirmation. Keys 1–4 pick one. Plus allow and deny rules | Automated and browser |
 | Plan and Build | The agent pill has two choices. Plan researches without changing anything, replies with an implementation plan and asks you to switch to Build; Build builds it | Automated |
-| Slash commands | /help, /clear, /compact, /loop, /model, /agents, /permissions, /mcp, /memory, /todos, /cost, /resume, /plan, /init, /doctor, /revert all answer in the app. /clear starts the model fresh while keeping the transcript | Automated |
+| Slash commands | /help, /clear, /compact, /loop, /model, /agents, /permissions, /mcp, /memory, /todos, /cost, /resume, /plan, /init, /doctor, /revert all answer in the app. /clear starts the model fresh while keeping the transcript. Also: /status, /context, /config, /hooks, /export, /skills, /usage, /rewind, /add-dir, /output-style, /tasks, /review, /security-review. In the `thevel` terminal session every one of these is wired (`/doctor` points to `thevel doctor`); in the app a command answers only if the app supplies its data. `/vim` says it is not built | Automated; terminal session run for real against a stand-in model |
+| Memory | `AGENTS.md` or `CLAUDE.md` from your home folder, each parent folder and the project, plus private `AGENTS.local.md`/`CLAUDE.local.md`, most specific last. `@path` imports work on their own line or inline (existing files only, not in code), including `~/`. In the terminal, `# note` saves a note to project memory (`#! ` private, `#~ ` user). Memory of subfolders is not loaded on demand | Automated; terminal run for real |
+| Settings layers | `loadLayeredSettings`: user, project, local, `--settings` and a managed file (`THEVEL_MANAGED_SETTINGS`, or ProgramData on Windows), higher wins, arrays merge, untrusted folders lose their gated keys. It backs `/config` and `/status`. Only the managed file's deny rules and `--settings` permission rules are enforced from it; other keys are still read by their own loaders | Automated |
 | Context meter | The size of the last request as the provider counted it; before that, an estimate including the system prompt and tools. Compaction is saved, so a reload keeps the summary and the messages it kept | Automated |
 | Workspace trust | A folder's own hooks, MCP servers, providers, mode and rules stay off until approved, and approval resets if they change | Live |
 | Terminal panel | Several real PTY shells in the workspace (Ctrl+\`), with credentials removed from their environment | Live |
 | Browser panel | A shared headless Chromium that you and the agent both use. Select an element, or draw on the page with the pencil, rectangle and text tools and send the marked-up screenshot to the prompt. The agent's Browser tool can read the page as a list of elements with refs, find, fill, hover, wait and read the console | Live: tool actions against real Chromium |
 | CLI | `thevel` (interactive), `-p`, `--output-format`, `--continue`, `--resume`, `--worktree`, `--effort`, `--system-prompt`, `--append-system-prompt`, `--allowedTools`, `--disallowedTools`, `bg`, `trust`, `mcp`, `plugin` | Live |
+| Headless extras | The prompt can follow other flags or come from piped stdin; `--input-format stream-json`; `--session-id`, `--fork-session`; `--add-dir`; `--mcp-config`; `--settings`; `--max-budget-usd`; `--dangerously-skip-permissions`; `--version`. `--output-format json` has the documented fields (`type`, `subtype`, `is_error`, `result`, `session_id`, `num_turns`, `duration_ms`, `total_cost_usd`, `usage`) next to the older ones; `stream-json` starts with a `system/init` record and ends with the `result` record. `total_cost_usd` is `null` unless the model's price is known. `--verbose` and `--include-partial-messages` are accepted and change nothing | Live against a stand-in model; fork and `--add-dir` through a tool call not run |
 | Scheduled tasks | Settings → Schedules: `every 30m`, `daily 09:00` or a cron line, each run a new session, only while the app is open | Browser, with a test-only stand-in model |
 | `/loop` | Repeats a prompt on an interval while the session stays open | Automated: the command only, not a real repeat |
 | Background tasks | `thevel bg "<task>"`, with `list`, `logs` and `stop`. In the app, sessions keep running when you switch away | Live |
@@ -97,6 +100,17 @@ These are separate products or need a hosted backend, and are out of scope for n
 
 - **Cloud sessions and Remote Control:** these need a hosted service.
 - **IDE extensions and a Chrome extension** for your real browser.
+
+## Parity gaps still open
+
+The full matrix, with sources and dates, is in `docs/engineering/live/harness-parity.md`. Still
+missing or partial: 10 of the 33 documented hook events; hook `permissionDecision` allow/ask/defer
+(parsed, only deny is enforced); `dontAsk` mode and the `additionalDirectories` setting; managed
+settings beyond deny rules; Claude-shaped `stream-json` message records and multi-turn streaming
+input; `--agents`, `--fallback-model`, `--permission-prompt-tool`; subagent `permissionMode`,
+`skills` and isolation fields; skill `allowed-tools` and `context: fork`; MCP resources as
+@-mentions; on-demand subfolder memory; `/vim`, `/cd`, `/login`; image paste in the terminal;
+OS notifications; an IDE protocol.
 
 ## Plugin eval limits
 

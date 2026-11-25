@@ -19,6 +19,7 @@ import type {
   WorkspaceRecentResponse,
   BrowserSelectionResponse,
   BrowserStatusResponse,
+  BrowserSearchState,
   CatalogResponse,
   ClaudeImportBody,
   ClaudeImportPreviewView,
@@ -191,6 +192,9 @@ export const api = {
   schedules: () => call<SchedulesResponse>("GET", "/api/schedules"),
   tasks: (limit = 100) => call<TasksResponse>("GET", "/api/tasks" + query({ limit })),
   task: (id: string) => call<TaskDetailResponse>("GET", "/api/tasks/" + encodeURIComponent(id)),
+  /** approve | resume | cancel a task (routes/tasks.ts): the answer says what changed (`started`, `unchanged`) and the status afterwards. */
+  taskAction: (id: string, action: "approve" | "resume" | "cancel") =>
+    call<{ taskId: string; status: string; started: boolean; unchanged: boolean; turnId: string | null; remaining: string[]; message: string }>("POST", "/api/tasks/" + encodeURIComponent(id) + "/" + action, {}),
   addSchedule: (body: ScheduleCreateBody) => call<ScheduleView>("POST", "/api/schedules", body),
   setScheduleEnabled: (id: string, enabled: boolean) => call<ScheduleView>("PATCH", "/api/schedules/" + encodeURIComponent(id), { enabled }),
   deleteSchedule: (id: string) => call<OkResponse>("DELETE", "/api/schedules/" + encodeURIComponent(id)),
@@ -356,6 +360,12 @@ export const api = {
     call<BrowserStatusResponse>("POST", "/api/browser/action", body),
   browserSelect: (x: number, y: number) =>
     call<BrowserSelectionResponse>("POST", "/api/browser/select", { x, y }),
+  browserNewTab: (url?: string) => call<BrowserStatusResponse>("POST", "/api/browser/tabs", url !== undefined ? { url } : {}),
+  browserActivateTab: (id: string) => call<BrowserStatusResponse>("POST", "/api/browser/tabs/" + encodeURIComponent(id) + "/activate"),
+  browserCloseTab: (id: string) => call<BrowserStatusResponse>("DELETE", "/api/browser/tabs/" + encodeURIComponent(id)),
+  browserSearchState: () => call<BrowserSearchState>("GET", "/api/browser/search"),
+  browserSetSearch: (body: { preferred?: string | null; disabled?: string[] }) => call<BrowserSearchState>("PUT", "/api/browser/search", body),
+  browserResetSearchHealth: () => call<OkResponse>("DELETE", "/api/browser/search/health"),
   browserClearSelection: () => call<OkResponse>("DELETE", "/api/browser/selection"),
   browserPrompt: (instruction: string, includeImage?: boolean) =>
     call<BrowserPromptResponse>("POST", "/api/browser/selection/prompt", { instruction, ...(includeImage !== undefined ? { includeImage } : {}) }),

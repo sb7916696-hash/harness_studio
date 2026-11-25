@@ -4,7 +4,7 @@
  * `<tool_call>` blocks from it. The app never touches a file; THE-VEL's permission engine runs every command.
  *
  * Safety, all enforced here and in the driver (docs/engineering/DESKTOP_AGENTS.md):
- *  - nothing is driven until the user allowed that app, and then only by Connect or by a routed prompt that picked it;
+ *  - desktop control is ALLOWED BY DEFAULT (owner decision: nobody is asked); the user can switch it off (Routing > Autopilot) or switch one app off, and then nothing is driven; it is only driven by Connect, a routed prompt that picked it, or the autopilot's connect step;
  *  - never at start-up, never from the CLI connection ladder (this module has no timers and starts nothing by itself);
  *  - the app that hosts THE-VEL (its own process ancestors), Claude Desktop, terminals and browsers are refused;
  *  - one run at a time over the whole screen (there is one foreground window), a stop control, hard timeouts;
@@ -38,7 +38,12 @@ export interface DesktopAppInfo {
   installed: boolean | null;
   running: boolean;
   desktop: RegistryDesktop;
+  /** The program's full path when the scan found it (needed to start a debuggable instance). */
+  path?: string | null;
 }
+
+/** How a desktop app is reached: the ease ranking's two desktop ways (router/connection-ease.ts). */
+export type DesktopWayName = "electron-cdp" | "uia";
 
 export type DesktopState = "unsupported" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
 
@@ -64,6 +69,8 @@ export interface DesktopAppView {
   connectability: "CONNECTED" | "CONNECTABLE" | "NEEDS_CONSENT" | "NEEDS_ATTENTION" | "UNCONNECTABLE" | "UNKNOWN";
   /** The last read-only inspection of the app's window, or null when none was made. */
   inspection: DesktopInspection | null;
+  /** The way the last Connect or routed prompt actually used, and why (null: not connected yet). Additive (not in the shared schema). */
+  way: null | { way: DesktopWayName; reason: string; at: number };
 }
 
 /** The connectability a desktop state and the last inspection add up to. */
@@ -71,6 +78,7 @@ export function desktopConnectability(state: DesktopState, inspection: DesktopIn
   switch (state) {
     case "ready": case "running": return "CONNECTED";
     case "not-inspectable": case "not-installed": case "unsupported": return "UNCONNECTABLE";
+    // "ungranted" only exists when the USER switched desktop control (or this app) off: it is never asked for again.
     case "ungranted": return inspection?.connectability === "UNCONNECTABLE" ? "UNCONNECTABLE" : "NEEDS_CONSENT";
     case "failed": return "NEEDS_ATTENTION";
     default: return inspection?.connectability ?? "UNKNOWN";
@@ -95,6 +103,11 @@ export interface DesktopManagerOptions {
   unsafeAllowExes?: string[];
   timing?: Partial<Timing>;
   pickWindow?: (ws: DesktopWindow[]) => DesktopWindow | null;
+  /**
+   * Starts ANOTHER instance of a program with a DevTools port (never touches a running copy). Only used by Connect, after the refusals,
+   * for an allowed app whose window cannot be read any other way. Absent: nothing is ever started.
+   */
+  launcher?: (app: DesktopAppInfo) => Promise<{ ok: boolean; status: string; reason: string }>;
 }
 
 export interface DesktopRunOptions {
@@ -121,6 +134,7 @@ export class DesktopManager {
   private chainCache: Promise<Array<{ pid: number; exe: string }>> | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly inspections = new Map<string, DesktopInspection>();
+  private readonly ways = new Map<string, NonNullable<DesktopAppView["way"]>>();
 
   constructor(private readonly o: DesktopManagerOptions) {}
 
@@ -153,9 +167,9 @@ export class DesktopManager {
     this.changed();
   }
 
-  /** The global one-time consent (router setting `desktopConsent`). */
+  /** The global "Allow desktop control" switch (router setting `desktopConsent`, ON by default). */
   get consent(): boolean {
-    return this.o.grants.consent?.() ?? false;
+    return this.o.grants.consent?.() ?? true;
   }
 
   setConsent(on: boolean): void {
@@ -173,8 +187,11 @@ export class DesktopManager {
   }
 
   /** The apps the router may offer right now (granted and connected). Starts nothing. */
-  readyApps(): Array<{ id: string; name: string }> {
-    return this.o.apps().filter((a) => this.isReady(a.id)).map((a) => ({ id: a.id, name: a.name }));
+  readyApps(): Array<{ id: string; name: string; way?: DesktopWayName }> {
+    return this.o.apps().filter((a) => this.isReady(a.id)).map((a) => {
+      const way = this.ways.get(a.id)?.way ?? this.o.profiles.get(a.id)?.way;
+      return { id: a.id, name: a.name, ...(way !== undefined ? { way } : {}) };
+    });
   }
 
   removeProfile(id: string): boolean {
@@ -207,8 +224,8 @@ export class DesktopManager {
     const text: Record<DesktopState, string> = {
       unsupported: "unsupported on this platform" + (!support.ok ? ": " + support.reason : ""),
       "not-installed": "not installed on this computer",
-      ungranted: "not allowed: THE-VEL will not touch this app until you allow it",
-      granted: "allowed, not connected yet: press Connect to test it with one harmless message",
+      ungranted: "switched off by you (Allow desktop control, or this app): THE-VEL will not touch it",
+      granted: "allowed, not connected yet: Connect (or the autopilot) tests it with one harmless message",
       calibrating: "connecting: sending one test message…",
       ready: "ready (desktop): the router can use it" + (a.running ? "" : " (start the app first)"),
       running: "working on a prompt now",
@@ -233,7 +250,18 @@ export class DesktopManager {
       models: this.modelLists.get(a.id) ?? null,
       connectability: desktopConnectability(state, this.inspections.get(a.id) ?? null),
       inspection: this.inspections.get(a.id) ?? null,
+      way: this.ways.get(a.id) ?? null,
     };
+  }
+
+  /** Notes which way a window was reached by (the hybrid driver says; any other driver is UI Automation). */
+  private noteWay(id: string, win: DesktopWindow): DesktopWayName {
+    const d = this.o.driver as { wayOf?: (w: DesktopWindow) => DesktopWayName };
+    const way = d.wayOf?.(win) ?? "uia";
+    const reason = way === "electron-cdp" ? "the app has a DevTools port: the DOM is read and typed into directly (easier and steadier than UI Automation)" : "no DevTools port is open for this app, so its window is driven through Windows UI Automation (the fallback way)";
+    const cur = this.ways.get(id);
+    if (cur === undefined || cur.way !== way) { this.ways.set(id, { way, reason, at: Date.now() }); this.changed(); }
+    return way;
   }
 
   // ---------- the one lock ----------
@@ -317,6 +345,7 @@ export class DesktopManager {
     await this.assertDrivable(id, exe, windows);
     const win = (this.o.pickWindow ?? chooseWindow)(windows);
     if (win === null) throw new DesktopRunError("NOT_RUNNING", "not running: no visible window of " + exe + " (start the app and sign in)");
+    this.noteWay(id, win);
     return { win, exe };
   }
 
@@ -411,13 +440,34 @@ export class DesktopManager {
 
   /** The explicit Connect action: one harmless probe, a profile only if it round-trips. */
   async connect(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {}): Promise<CalibrationResult> {
+    const first = await this.connectOnce(id, opts);
+    const app = this.app(id);
+    // Easiest way first: nothing worked through the window as it is (not running, or UI Automation sees nothing). One more try, with a
+    // debuggable instance of the program started next to the user's own (never killing it). Only after the same refusals as any run.
+    if (!first.ok && (first.status === "not-running" || first.status === "not-inspectable") && this.o.launcher !== undefined && app !== undefined && this.allowed(id) && !opts.signal?.aborted) {
+      const exe = this.o.profiles.get(id)?.exe ?? app.exe ?? app.desktop.exe ?? null;
+      try {
+        if (exe !== null) await this.assertDrivable(id, exe, []);
+        const l = await this.o.launcher(app);
+        if (l.ok) {
+          const second = await this.connectOnce(id, opts);
+          if (second.ok) return second;
+          return { ...second, reason: second.reason + " (a debuggable instance was started: " + l.reason + ")" };
+        }
+        if (l.status === "NOT_DEBUGGABLE") return { ...first, reason: first.reason + " " + l.reason };
+      } catch { /* a refusal or a failed start leaves the first result standing */ }
+    }
+    return first;
+  }
+
+  private async connectOnce(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {}): Promise<CalibrationResult> {
     const app = this.app(id);
     if (app === undefined) throw new Error("Not a desktop app THE-VEL knows: " + id);
     const support = this.o.driver.supported();
     const fail = (status: CalibrationResult["status"], reason: string): CalibrationResult => ({ ok: false, status, reason, stages: [], at: Date.now() });
     let result: CalibrationResult;
     if (!support.ok) return fail("unsupported", support.reason);
-    else if (!this.allowed(id)) return fail("failed", "not allowed: turn the app on first (it brings the window to the front and types into it)");
+    else if (!this.allowed(id)) return fail("failed", "switched off by you (Allow desktop control, or this app's own switch): nothing was done");
     else {
       this.calibrating.add(id);
       this.changed();
@@ -439,7 +489,7 @@ export class DesktopManager {
     }
     if (result.ok && result.profile !== undefined) {
       const keep = this.o.profiles.get(id);
-      this.o.profiles.set({ ...result.profile, ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}) });
+      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}) });
     }
     this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages });
     this.changed();
@@ -452,7 +502,7 @@ export class DesktopManager {
   async *stream(id: string, req: HarnessModelRequest, signal: AbortSignal, opts: DesktopRunOptions = {}): AsyncGenerator<ProviderEvent> {
     // Fail closed: an app that was not allowed or not connected is never driven.
     if (!this.allowed(id)) {
-      yield { type: "error", error: { kind: "invalid_request", detail: id + " is not allowed to be driven (turn it on in Routing > Apps); nothing was sent" } };
+      yield { type: "error", error: { kind: "invalid_request", detail: id + " is switched off (Routing > Autopilot: Allow desktop control, or this app's own switch); nothing was sent" } };
       return;
     }
     const profile = this.o.profiles.get(id);

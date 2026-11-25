@@ -42,7 +42,7 @@ export interface CliAgentDef {
   /** Its catalog entry: where it comes from, for the record. */
   catalog?: { repo: string; install: string | null };
   /** `file`: a different program that serves it over ACP (an installed adapter, from the ACP registry). */
-  acp?: { args: string[]; helpArgs: string[]; requires: string[]; file?: string };
+  acp?: { args: string[]; helpArgs: string[]; requires: string[]; file?: string; /** Older spellings of the same flag, tried in order when the help doesn't list `requires` (a version's help is the judge, never a fixed flag). */ alt?: Array<{ args: string[]; requires: string[] }> };
   /** Speaks only ACP (an adapter such as claude-code-acp): no one-shot mode. */
   acpOnly?: boolean;
   /** Where its installer puts it when that isn't on PATH, relative to the home folder. */
@@ -103,7 +103,8 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["gemini"],
     helpArgs: ["--help"],
     requires: ["--prompt"],
-    acp: { args: ["--experimental-acp"], helpArgs: ["--help"], requires: ["--experimental-acp"] },
+    // `--acp` is the current flag; `--experimental-acp` is "deprecated, use --acp instead" in 0.67 and older versions have only it.
+    acp: { args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"], alt: [{ args: ["--experimental-acp"], requires: ["--experimental-acp"] }] },
     args: (prompt, access, help) => [
       "-p", prompt,
       ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access !== "read" && has(help, "--yolo") ? ["--yolo"] : []),
@@ -115,7 +116,8 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["qwen"],
     helpArgs: ["--help"],
     requires: ["--prompt"],
-    acp: { args: ["--experimental-acp"], helpArgs: ["--help"], requires: ["--experimental-acp"] },
+    // Qwen Code 0.x lists only `--acp` (a run with `--experimental-acp` never answered `initialize`); older versions had `--experimental-acp`.
+    acp: { args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"], alt: [{ args: ["--experimental-acp"], requires: ["--experimental-acp"] }] },
     args: (prompt, access, help) => [
       "-p", prompt,
       ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access !== "read" && has(help, "--yolo") ? ["--yolo"] : []),
@@ -543,6 +545,33 @@ async function addRegistryAgents(): Promise<void> {
   }
 }
 
+/** True when the flag is a word in the help (so `--acp` is not found inside `--experimental-acp`). */
+export function listsFlag(help: string, flag: string): boolean {
+  const at = help.indexOf(flag);
+  for (let i = at; i >= 0; i = help.indexOf(flag, i + 1)) {
+    const before = i === 0 ? " " : help[i - 1]!;
+    const after = help[i + flag.length] ?? " ";
+    if (!/[\w-]/.test(before) && !/[\w-]/.test(after)) return true;
+  }
+  return false;
+}
+
+/**
+ * Picks the ACP command line this version's help documents: the preferred flag, else the first older
+ * spelling it lists. Sets `acp.args` to it; false when none is listed.
+ */
+export function chooseAcpArgs(acp: NonNullable<CliAgentDef["acp"]>, help: string): boolean {
+  if (acp.requires.length === 0) return true;
+  if (acp.requires.every((f) => listsFlag(help, f))) return true;
+  for (const alt of acp.alt ?? []) {
+    if (alt.requires.every((f) => listsFlag(help, f))) {
+      acp.args = alt.args;
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function findCliAgents(): Promise<FoundCliAgent[]> {
   await discoverUnknownAgents();
   // Every agent at once: one slow --help no longer holds up the others.
@@ -559,7 +588,7 @@ export async function findCliAgents(): Promise<FoundCliAgent[]> {
     helpCache.set(def.id, help);
     // An ACP command from the registry needs no help check (its requires are empty).
     const acpHelp = def.acp === undefined || def.acp.requires.length === 0 ? "" : def.acp.helpArgs.join(" ") === def.helpArgs.join(" ") ? help : await helpOf(file, def.acp.helpArgs);
-    const acp = def.acp !== undefined && def.acp.requires.every((flag) => acpHelp.includes(flag));
+    const acp = def.acp !== undefined && chooseAcpArgs(def.acp, acpHelp);
     const missing = def.acpOnly === true ? [] : def.requires.filter((flag) => !help.includes(flag));
     const ready = def.acpOnly === true ? acp : missing.length === 0;
     return { id: def.id, name: def.name, path: file, acp, ready: ready || acp, ...(offPath !== null ? { offPath: true } : {}), ...(!ready && !acp ? { problem: "This version's help doesn't list " + missing.join(", ") } : {}) };
@@ -572,7 +601,16 @@ export async function acpCommand(agentId: string): Promise<{ file: string; args:
   const def = CLI_AGENTS.find((d) => d.id === agentId);
   if (def?.acp === undefined) throw new Error(agentId + " has no ACP mode");
   const file = def.acp.file ?? (await agentFile(def));
-  if (file !== null) return { file, args: def.acp.args, shell: isShim(file) };
+  if (file !== null) {
+    // The help read at the scan decides between the flag spellings (Qwen: `--acp`, not `--experimental-acp`).
+    const seen = helpCache.get(def.id);
+    if (seen !== undefined && def.acp.helpArgs.join(" ") === def.helpArgs.join(" ")) chooseAcpArgs(def.acp, seen);
+    // An npm `.cmd` shim is run as the program it starts (`node <script> ...`): no cmd.exe in between, so no
+    // quoting, no shell start-up and no `spawn EINVAL` (Node refuses to start a .cmd without a shell).
+    const unwrapped = unwrapShim(file);
+    if (unwrapped !== null) return { file: unwrapped.command, args: [...unwrapped.prefix, ...def.acp.args], shell: false };
+    return { file, args: def.acp.args, shell: isShim(file) };
+  }
   throw new Error(def.name + " isn't installed or isn't on PATH.");
 }
 
@@ -620,8 +658,32 @@ export function leanConfig(agentId: string, cwd: string): Record<string, string>
     path.join(cwd, ".opencode", "opencode.jsonc"),
   ];
   const names = [...new Set(files.flatMap(opencodeMcpNames))];
-  if (names.length === 0) return null;
-  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: Object.fromEntries(names.map((n) => [n, { enabled: false }])) }) };
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...(names.length > 0 ? { mcp: Object.fromEntries(names.map((n) => [n, { enabled: false }])) } : {}),
+      agent: { [OPENCODE_BRAIN_AGENT]: opencodeBrainAgent() },
+    }),
+  };
+}
+
+/**
+ * The OpenCode agent THE-VEL's ACP brain mode selects instead of "plan" (defect D-1, 2026-11-24). OpenCode's
+ * plan mode injects "plan mode is active, do not edit, ask the user to approve", so models answered "plan only,
+ * approve and I'll apply it" instead of emitting <tool_call>s. This agent has no plan reminder and a prompt that says
+ * the model has no tools (the ACP client refuses any change it attempts).
+ */
+export const OPENCODE_BRAIN_AGENT = "vel-brain";
+export function opencodeBrainAgent(): Record<string, unknown> {
+  // `ask`, not `deny`, for the tools that change things: with a deny list OpenCode 1.19.5 never answered (90 s, no
+  // events), and with no list at all the agent edited files itself without asking (real-apps run, 2026-11-25:
+  // "Ran node --test: both tests pass", no harness write). `ask` makes it request permission, and the ACP client
+  // refuses every non-read request (acp-brain.ts SAFE_KINDS), so THE-VEL's own tools do the work.
+  return {
+    mode: "primary",
+    description: "THE-VEL brain: answers with text and <tool_call> blocks only; THE-VEL runs every tool",
+    prompt: "You are the reasoning part of a coding harness. You have no tools of your own: never call a tool and never ask the user for approval. Follow the task message exactly and reply with the <tool_call> blocks or the final answer it asks for.",
+    permission: { edit: "ask", bash: "ask", webfetch: "ask", task: "ask" },
+  };
 }
 
 const LIMIT_TEXT = /usage limit|rate limit|quota|out of credits|credit balance|exceeded your|too many requests|\b429\b|limit reached/i;

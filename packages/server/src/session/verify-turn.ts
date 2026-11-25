@@ -7,6 +7,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Decision } from "../router/router.js";
+import { diffAgainstBefore } from "../router/snapshot.js";
+import { recordLiveTrajectory, type RlvrContext } from "./rlvr-hook.js";
 import { buildTaskReport, type ChangedFile } from "../router/task-report.js";
 import { classifyIntent, hashPrompt, type TurnOutcomes, type TurnVerdict, settleTurnOutcomes } from "../outcomes/index.js";
 import type { OutcomeInput } from "../outcomes/types.js";
@@ -35,8 +37,20 @@ const sha = (file: string): string | null => {
  * or grew since `before`, compared with how it is now (a file written back with the same bytes is not a change).
  */
 export function changedFilesSince(before: Map<string, string>, rows: CheckpointRow[], workspaceRoot: string): ChangedFile[] {
+  return walkChanges(before, rows, workspaceRoot).map((c) => ({ path: c.path, change: c.change }));
+}
+
+/**
+ * Unified-style diffs of what the turn changed, for the continuity payload: the bytes each file had before its first write are the
+ * checkpoint's blob (`blobDir/<ckpt>/blobs/<sha[:2]>/<sha>`, harness TurnCheckpointer.dir), compared with the file now.
+ */
+export function checkpointDiffs(before: Map<string, string>, rows: CheckpointRow[], workspaceRoot: string, blobDir: string): Array<{ path: string; diff: string }> {
+  return walkChanges(before, rows, workspaceRoot).map((c) => diffAgainstBefore(c.path, c.abs, c.absent ? { absent: true } : { sha: c.sha!, read: () => { try { return fs.readFileSync(path.join(blobDir, c.ckptId, "blobs", c.sha!.slice(0, 2), c.sha!)); } catch { return null; } } }));
+}
+
+function walkChanges(before: Map<string, string>, rows: CheckpointRow[], workspaceRoot: string): Array<{ path: string; abs: string; change: ChangedFile["change"]; ckptId: string; absent: boolean; sha?: string }> {
   const seen = new Set<string>();
-  const out: ChangedFile[] = [];
+  const out: Array<{ path: string; abs: string; change: ChangedFile["change"]; ckptId: string; absent: boolean; sha?: string }> = [];
   const root = path.resolve(workspaceRoot);
   for (const row of rows) {
     if (before.get(row.ckpt_id) === row.manifest_json) continue;
@@ -55,7 +69,7 @@ export function changedFilesSince(before: Map<string, string>, rows: CheckpointR
       else if (current !== f.sha256) change = "modified";
       if (change === null) continue;
       const rel = path.relative(root, path.resolve(f.path)).split(path.sep).join("/");
-      out.push({ path: rel.startsWith("..") ? f.path : rel, change });
+      out.push({ path: rel.startsWith("..") ? f.path : rel, abs: f.path, change, ckptId: row.ckpt_id, absent: f.absent === true, ...(f.sha256 !== undefined ? { sha: f.sha256 } : {}) });
     }
   }
   return out;
@@ -81,6 +95,8 @@ export interface RoutedTurnFinish {
   /** Starts and ends the visible "working" state around verification, and shows the report. */
   publish: { begin: () => void; report: (text: string) => void };
   log?: (level: "warn", message: string) => void;
+  /** RLVR trajectory recording (session/rlvr-hook.ts). Absent: nothing is recorded. */
+  rlvr?: RlvrContext;
 }
 
 /** Runs the whole sequence for one routed turn. Never throws: the user's turn already succeeded. */
@@ -98,6 +114,7 @@ export async function finishRoutedTurn(d: RoutedTurnFinish): Promise<{ report: s
   };
   if (files.length === 0) {
     settleTurnOutcomes(d.scope, d.ledger, { kind: "none" });
+    if (d.rlvr !== undefined) recordLiveTrajectory(d.rlvr, { decisions: d.decisions(), verification: null, files: [], repairRounds: 0 });
     return { report: null, verification: null };
   }
   let verdict: TurnVerdict = { kind: "none" };
@@ -143,6 +160,7 @@ export async function finishRoutedTurn(d: RoutedTurnFinish): Promise<{ report: s
     verdict = { kind: "unverified" };
   } finally {
     settleTurnOutcomes(d.scope, d.ledger, verdict, fallback());
+    if (d.rlvr !== undefined) recordLiveTrajectory(d.rlvr, { decisions: d.decisions(), verification, files, repairRounds });
   }
   if (report !== null) d.publish.report(report);
   return { report, verification };

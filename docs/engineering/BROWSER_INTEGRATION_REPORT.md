@@ -21,6 +21,13 @@
 - Server `tsc --noEmit` currently fails in `src/router/models.ts` (another agent's in-progress edit; no errors in browser/omnibox/panels files).
 - Server `dist` was not rebuilt (not permitted); e2e uses the existing dist server plus current web source.
 - The full server suite was not run.
-- No real-internet check of DuckDuckGo or github.com (tests use fake page objects/local pages).
-- The browser is a single page: there are no multiple tabs (new tab/close tab) and no explicit `loading` state in the status response; back/forward/refresh/title exist. Not added (would be new architecture).
+- (Superseded: DuckDuckGo and other engines were probed live; see docs/engineering/live/browser-search-and-fetch.md.)
+- (Superseded, see Update 2026-11-25 below: tabs and `loading` now exist.)
 - The picture is masked in-page; cross-origin frames are reported as not inspectable. Redaction is pattern-based and cannot catch arbitrary secrets with no recognizable shape or name.
+
+## Update 2026-11-25: search engine chain, model web tools, tabs, loading
+DuckDuckGo answers headless Chromium here with an HTTP 418 page. Decision: an ordered, health-aware engine chain in the omnibox, plus `WebSearch` / `WebFetch` / `WebCrawl` tools for the model over plain HTTP. Full results, design, SSRF/robots rules and test classes: `docs/engineering/live/browser-search-and-fetch.md`.
+- Omnibox: `browser/search-engines.ts` + `BrowserController.searchOpen`; engine used and skipped engines are in `navigation` (notice shown in the panel); preference stored under `browserSearch` in the user settings (`GET|PUT /api/browser/search`, dropdown in the browser panel).
+- Status response: `loading` (navigation in flight or `readyState` not complete) and `tabs`; routes `POST /api/browser/tabs`, `POST /api/browser/tabs/:id/activate`, `DELETE /api/browser/tabs/:id`. Tabs share one browsing profile (a context); pages a site opens join as tabs.
+- Stale e2e `router.mjs` rewritten for Settings -> Routing tabs (old copy: `D:\recovery\stale\router.mjs.pre-routing-tabs`).
+- Still open: UI-level live run of the new panel controls against a rebuilt server dist (server dist was not rebuilt; the web build passes); tabs are not covered by a Chromium-level live test (unit with fake pages only).

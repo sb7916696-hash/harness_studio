@@ -112,6 +112,8 @@ export interface TaskRecord {
   finalVerification: { status: VerificationStatus; command: string | null; detail: string; at: number } | null;
   /** Why the task is not running (suspended, awaiting approval, interrupted...). */
   note: string | null;
+  /** The user approved a lower-quality continuation of THIS task (TaskStore.approve): recorded, never assumed. */
+  approvedDowngrade?: { at: number; note: string | null };
 }
 
 export interface Lease {
@@ -415,12 +417,42 @@ export class TaskStore {
     this.save();
   }
 
+  /** Adds a piece of remaining work (for example the harness's verification failure text). Merged: the same text is never added twice. */
+  addRemaining(taskId: string, item: string): void {
+    const t = this.must(taskId);
+    const text = item.trim();
+    if (text === "" || t.remaining.includes(text)) return;
+    t.remaining.push(text);
+    t.updatedAt = this.now();
+    this.save();
+  }
+
   /** Waiting for the user (a significant quality trade-off). */
   awaitApproval(taskId: string, note: string): void {
     const t = this.must(taskId);
+    // A new wait needs a new approval: an earlier one covered an earlier drop.
+    delete t.approvedDowngrade;
     this.transition(t, "AWAITING_APPROVAL", note);
     this.addEventInner(t, "approval-wait:" + t.attempts.length + ":" + note.slice(0, 40), "awaiting-approval", null, { note });
     this.save();
+  }
+
+  /**
+   * The user's approval of the pending lower-quality continuation. Only valid while AWAITING_APPROVAL; idempotent once given.
+   * It records the approval (field + event) and changes nothing else: the caller resumes the task, which starts a new attempt.
+   */
+  approve(taskId: string): { alreadyApproved: boolean } {
+    const t = this.must(taskId);
+    if (t.approvedDowngrade !== undefined && t.status !== "AWAITING_APPROVAL") return { alreadyApproved: true };
+    if (t.status !== "AWAITING_APPROVAL") throw new TaskStateError("bad-transition", "task " + taskId + " is " + t.status + ", nothing is waiting for approval");
+    const already = t.approvedDowngrade !== undefined;
+    if (!already) {
+      t.approvedDowngrade = { at: this.now(), note: t.note };
+      this.addEventInner(t, "approved:" + t.attempts.length, "approved", null, { note: t.note });
+      t.updatedAt = this.now();
+      this.save();
+    }
+    return { alreadyApproved: already };
   }
 
   suspend(taskId: string, note: string): void {
@@ -458,14 +490,14 @@ export class TaskStore {
    * Idempotent recovery of a suspended/interrupted task: returns what the next executor must do (only `remaining`)
    * and whether recovery is allowed now. It never starts anything: the caller begins an attempt (which takes the lease).
    */
-  recoverable(taskId: string): { ok: boolean; reason: string; remaining: string[]; completed: string[] } {
+  recoverable(taskId: string): { ok: boolean; reason: string; remaining: string[]; completed: string[]; code: "ok" | "live" | "status" | "lease" } {
     const t = this.must(taskId);
     const live = t.attempts.some((a) => (a.state === "RUNNING" || a.state === "STARTING") && this.live.has(a.executionId));
-    if (live) return { ok: false, reason: "an attempt is still live: nothing to recover", remaining: t.remaining, completed: t.completed };
-    if (!(["SUSPENDED", "INTERRUPTED", "AWAITING_APPROVAL", "CHECKPOINTED", "NEEDS_REVIEW", "FAILED"] as TaskStatus[]).includes(t.status)) return { ok: false, reason: "task is " + t.status, remaining: t.remaining, completed: t.completed };
+    if (live) return { ok: false, code: "live", reason: "an attempt is still live: nothing to recover", remaining: t.remaining, completed: t.completed };
+    if (!(["SUSPENDED", "INTERRUPTED", "AWAITING_APPROVAL", "CHECKPOINTED", "NEEDS_REVIEW", "FAILED"] as TaskStatus[]).includes(t.status)) return { ok: false, code: "status", reason: "task is " + t.status, remaining: t.remaining, completed: t.completed };
     const lease = this.leaseOf(t.workspace);
-    if (lease !== undefined && this.live.has(lease.executionId)) return { ok: false, reason: "another execution holds the workspace", remaining: t.remaining, completed: t.completed };
-    return { ok: true, reason: "no live execution: it can continue with the remaining work only", remaining: t.remaining, completed: t.completed };
+    if (lease !== undefined && this.live.has(lease.executionId)) return { ok: false, code: "lease", reason: "another execution holds the workspace", remaining: t.remaining, completed: t.completed };
+    return { ok: true, code: "ok", reason: "no live execution: it can continue with the remaining work only", remaining: t.remaining, completed: t.completed };
   }
 
   /** Test and shutdown helper: forget live registrations (as a process exit does). */

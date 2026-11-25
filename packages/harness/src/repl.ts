@@ -19,6 +19,15 @@ import { HookRunner, loadHookConfigs } from "./hooks/runner.js";
 import { McpManager, parseMcpServers } from "./mcp/index.js";
 import { runStatusLine, statusLineCommand } from "./status-line.js";
 import { PermissionEngine } from "./permissions/engine.js";
+import type { Rule } from "./permissions/rules.js";
+import { managedDenyRules, loadLayeredSettings, describeSettings } from "./settings/layers.js";
+import { addQuickMemory } from "./context/memory-hierarchy.js";
+import { loadMemoryHierarchy } from "./context/memory-hierarchy.js";
+import { exportTranscript, formatContext, formatHooks, formatStatus, formatUsage } from "./commands/session-info.js";
+import { listOutputStyles } from "./prompts/output-styles.js";
+import { TurnCheckpointer } from "./sessions/checkpoints.js";
+import { listBackgroundShells } from "./tools/background-shells.js";
+import { version } from "./meta.js";
 import { loadPermissionRules } from "./permissions/load.js";
 import type { PermissionMode } from "./permissions/modes.js";
 import { WorkspaceTrustStore, permissionRuleSources } from "./permissions/workspace-trust.js";
@@ -169,20 +178,25 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
 
   const questions = new QuestionEngine(onEvent);
   const planEngine = new PlanApprovalEngine(onEvent);
-  const engine = new PermissionEngine({
+  const baseRules: Rule[] = [
+    ...loadPermissionRules(cwd, permissionRuleSources(cwd, home, trusted)),
+    ...opts.allow.map((toolPattern) => ({ toolPattern, effect: "allow" as const, source: "session" as const })),
+    ...opts.deny.map((toolPattern) => ({ toolPattern, effect: "deny" as const, source: "session" as const })),
+    ...managedDenyRules().map((toolPattern) => ({ toolPattern, effect: "deny" as const, source: "user" as const })),
+  ];
+  const extraRoots: string[] = [];
+  const makeEngine = (): PermissionEngine => new PermissionEngine({
     workspaceRoot: cwd,
     mode,
     sessionId: "repl",
     settingsLocalPath: path.join(cwd, ".harness", "settings.local.json"),
     loadPersistedRules: trusted,
     wrapPersist: (write) => trust.editByUser(cwd, write),
-    rules: [
-      ...loadPermissionRules(cwd, permissionRuleSources(cwd, home, trusted)),
-      ...opts.allow.map((toolPattern) => ({ toolPattern, effect: "allow" as const, source: "session" as const })),
-      ...opts.deny.map((toolPattern) => ({ toolPattern, effect: "deny" as const, source: "session" as const })),
-    ],
+    rules: baseRules,
+    extraRoots,
     headlessAutoDeny: false,
   });
+  let engine = makeEngine();
 
   const dbPath = defaultDbPath();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -205,8 +219,7 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
     });
   }
 
-  const hooks = new HookRunner({
-    configs: [
+  const hookConfigs = [
       ...loadHookConfigs([
         { base: home, file: path.join(".harness", "settings.json"), source: "user" },
         ...(trusted
@@ -217,10 +230,8 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
           : []),
       ]),
       ...plugins.hooks,
-    ],
-    sessionId,
-    cwd,
-  });
+    ];
+  const hooks = new HookRunner({ configs: hookConfigs, sessionId, cwd, permissionMode: mode });
 
   const mcpConfigs: Record<string, import("./mcp/index.js").McpServerConfig> = { ...plugins.mcpServers };
   const userDoc = readDoc(path.join(home, ".harness", "settings.json"));
@@ -314,6 +325,15 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
     if (line === "") continue;
     if (line === "/exit" || line === "/quit" || line === "exit") break;
 
+    // `# note` saves a note to project memory instead of sending it (`#! note` = private local file, `#~ note` = user memory)
+    const quick = /^#([!~]?)\s+(\S.*)$/.exec(line);
+    if (quick !== null) {
+      const scope = quick[1] === "!" ? "local" : quick[1] === "~" ? "user" : "project";
+      const saved = addQuickMemory({ workspaceRoot: cwd, text: quick[2] ?? "", scope, userHome: home });
+      stdout.write("Saved to " + saved.file + (saved.created ? " (created)" : "") + ". It loads into new sessions.\n");
+      continue;
+    }
+
     if (line.startsWith("/")) {
       const outcome = await router.execute(line, cwd, {
         loop: (request) => {
@@ -358,6 +378,7 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
         plan: () => {
           mode = mode === "plan" ? opts.mode : "plan";
           engine.setMode(mode);
+          hooks.setPermissionMode(mode);
           loop = buildLoop();
           return "Mode: " + mode;
         },
@@ -369,7 +390,81 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
         },
         cost: () => {
           const u = store.sumUsage(sessionId);
-          return "Tokens this session: " + u.input_tokens + " in, " + u.output_tokens + " out.";
+          return formatUsage({
+            inputTokens: u.input_tokens, outputTokens: u.output_tokens, model: model.id,
+            ...(model.inputCostPerMTok !== undefined ? { inputCostPerMTok: model.inputCostPerMTok } : {}),
+            ...(model.outputCostPerMTok !== undefined ? { outputCostPerMTok: model.outputCostPerMTok } : {}),
+          });
+        },
+        permissions: () => {
+          const lines = ["Mode: " + mode, "Rules (deny beats ask beats allow):"];
+          for (const r of [...baseRules, ...engine.sessionRulePatterns().map((p) => ({ toolPattern: p, effect: "allow", source: "session" }))]) {
+            lines.push("  " + String(r.effect).padEnd(6) + r.toolPattern + "  [" + r.source + "]");
+          }
+          if (extraRoots.length > 0) lines.push("Extra folders: " + extraRoots.join(", "));
+          return lines.join("\n");
+        },
+        todos: () => {
+          const items = store.listTodos(sessionId);
+          return items.length === 0 ? "No todos." : items.map((t) => "[" + (t.status === "completed" ? "x" : t.status === "in_progress" ? "~" : " ") + "] " + t.content).join("\n");
+        },
+        revert: (ckptId) => {
+          const checkpointer = new TurnCheckpointer({ store, sessionId, workspaceRoot: cwd });
+          const list = checkpointer.listTurnCheckpoints();
+          if (ckptId === undefined) {
+            return list.length === 0 ? "No checkpoints yet." : "Checkpoints (newest last), pick one with /rewind <id>:\n" + list.map((c) => "  " + c.ckptId + "  " + new Date(c.createdAt).toISOString() + "  " + String(c.files.length) + " files").join("\n");
+          }
+          const r = checkpointer.revertTo(ckptId);
+          return "Restored " + String(r.restored.length) + " files, removed " + String(r.deleted.length) + ", skipped " + String(r.skipped.length) + ".";
+        },
+        doctor: () => "Run `thevel doctor` in a terminal for the full environment check.",
+        status: () => {
+          const layered = loadLayeredSettings({ cwd, home, trusted });
+          return formatStatus({
+            sessionId, version, provider: providerName, model: model.id, mode, cwd: path.resolve(cwd), trusted,
+            settingsFiles: layered.sources, mcpServers: Object.keys(mcpConfigs).length, hooks: hookConfigs.length, skills: skills.bodies.size,
+          });
+        },
+        context: () => formatContext({
+          systemPrompt: assembleSystemPrompt({ workspaceRoot: cwd, mode, skillBodies: skills.bodies }).systemPrompt,
+          toolSchemasChars: JSON.stringify(createBuiltinTools({ skillBodies: skills.bodies, subagents: { defs: agents.defs, bodies: agents.bodies } }).map((t) => t.name + t.description)).length,
+          history,
+          contextWindow: model.contextWindow,
+          memoryFiles: loadMemoryHierarchy(cwd, home).files.map((f) => f.path),
+        }),
+        config: () => describeSettings(loadLayeredSettings({ cwd, home, trusted })),
+        hooks: () => formatHooks(hookConfigs),
+        skills: () => [...skills.bodies.values()].map((b) => "- " + b.id + (b.description !== "" ? ": " + b.description : "")).join("\n") || "No skills installed.",
+        exportTranscript: (file) => {
+          const target = path.resolve(cwd, file ?? "thevel-" + sessionId + ".md");
+          fs.writeFileSync(target, exportTranscript(history, "THE-VEL session " + sessionId), "utf-8");
+          return "Exported to " + target;
+        },
+        addDir: (dir) => {
+          const abs = path.resolve(cwd, dir);
+          if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return "Not a folder: " + abs;
+          if (!extraRoots.includes(abs)) extraRoots.push(abs);
+          const rules = engine.sessionRulePatterns().map((toolPattern) => ({ toolPattern, effect: "allow" as const, source: "session" as const }));
+          engine = makeEngine();
+          engine.addRules(rules);
+          loop = buildLoop();
+          return "Added " + abs + ". The file tools can use it without asking.";
+        },
+        outputStyle: (id) => {
+          const styles = listOutputStyles(home);
+          if (id === undefined) return styles.map((s) => "- " + s.id + ": " + s.description).join("\n");
+          if (!styles.some((s) => s.id === id)) return "Unknown style \"" + id + "\".";
+          const file = path.join(home, ".harness", "settings.json");
+          const doc = readDoc(file);
+          doc.outputStyle = id;
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, JSON.stringify(doc, null, 2), "utf-8");
+          loop = buildLoop();
+          return "Output style set to " + id + ".";
+        },
+        tasks: () => {
+          const shells = listBackgroundShells();
+          return shells.length === 0 ? "No background commands." : shells.map((b) => "- " + b.id + " " + JSON.stringify(b)).join("\n");
         },
         resume: () => "Sessions: " + store.listSessions(path.resolve(cwd)).slice(0, 10).map((s) => s.id).join(", "),
         init: () => {

@@ -431,7 +431,11 @@ export const BrowserStatusResponseSchema = z.object({
   width: z.number(),
   height: z.number(),
   error: z.string().optional(),
-  /** What the last address-bar entry did: opened a page, or searched DuckDuckGo (and why). Absent for toolbar actions. */
+  /** A navigation is still in progress (the page has not finished loading). */
+  loading: z.boolean().default(false),
+  /** Open tabs, in order; `active` marks the one the panel and the agent are driving. */
+  tabs: z.array(z.object({ id: z.string(), url: z.string().nullable(), title: z.string().nullable(), active: z.boolean() })).default([]),
+  /** What the last address-bar entry did: opened a page, or searched (with which engine, and why others were skipped). Absent for toolbar actions. */
   navigation: z
     .object({
       kind: z.enum(["url", "domain", "search"]),
@@ -439,10 +443,31 @@ export const BrowserStatusResponseSchema = z.object({
       /** The typed domain did not resolve, so the search for it was opened instead. */
       fellBack: z.boolean(),
       notice: z.string().optional(),
+      /** The search engine that answered (search and fallback only). */
+      engine: z.string().optional(),
+      /** Engines tried or skipped before it, with the reason (bot check, cooldown, unreachable). */
+      skipped: z.array(z.object({ engine: z.string(), reason: z.string() })).optional(),
+      /** Every engine showed a bot check: the page on screen is a challenge page, not results. Nothing was bypassed. */
+      challenge: z.boolean().optional(),
     })
     .optional(),
 });
 export const BrowserNavigateBodySchema = z.object({ url: z.string().min(1) });
+export const BrowserTabBodySchema = z.object({ url: z.string().optional() });
+/** The omnibox search engine chain: the preferred engine first, the rest in `order`, minus `disabled`. */
+export const BrowserSearchConfigSchema = z.object({
+  preferred: z.string().nullable(),
+  disabled: z.array(z.string()),
+});
+export const BrowserSearchStateSchema = z.object({
+  config: BrowserSearchConfigSchema,
+  /** Every engine the chain knows, in default order. */
+  engines: z.array(z.object({ id: z.string(), label: z.string(), url: z.string() })),
+  /** The order the chain will try right now. */
+  order: z.array(z.string()),
+  /** Engines under a cooldown after a bot check or failure. */
+  health: z.record(z.string(), z.object({ state: z.string(), reason: z.string(), until: z.number() })),
+});
 export const BrowserActionBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("click"), x: z.number(), y: z.number() }),
   z.object({ action: z.literal("type"), text: z.string() }),
@@ -541,6 +566,8 @@ export type MarketplacesResponse = z.infer<typeof MarketplacesResponseSchema>;
 export type WorkspaceTrustResponse = z.infer<typeof WorkspaceTrustResponseSchema>;
 export type TerminalCreateResponse = z.infer<typeof TerminalCreateResponseSchema>;
 export type BrowserStatusResponse = z.infer<typeof BrowserStatusResponseSchema>;
+export type BrowserSearchConfig = z.infer<typeof BrowserSearchConfigSchema>;
+export type BrowserSearchState = z.infer<typeof BrowserSearchStateSchema>;
 export type BrowserActionBody = z.infer<typeof BrowserActionBodySchema>;
 export type BrowserSelectBody = z.infer<typeof BrowserSelectBodySchema>;
 export type BrowserSelection = z.infer<typeof BrowserSelectionSchema>;

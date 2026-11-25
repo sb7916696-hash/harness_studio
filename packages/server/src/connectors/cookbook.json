@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "note": "Patterns per MECHANISM, never per app. Sources are documentation pages consulted in the research (docs/engineering/live/universal-connector.md).",
+  "subcommandSections": ["commands", "subcommands", "available commands", "positional arguments", "usage"],
+  "subcommands": {
+    "acp": { "names": ["acp"], "sources": ["https://agentclientprotocol.com/protocol/overview"] },
+    "mcp": { "names": ["mcp-server", "mcp", "mcp-serve"], "serveWords": ["serve", "start", "stdio"], "sources": ["https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"] },
+    "serve": { "names": ["serve", "server", "web", "api"], "portFlags": ["--port", "-p"], "sources": ["https://opencode.ai/docs/server/"] },
+    "headless": { "names": ["exec", "run", "ask", "prompt", "query"], "sources": ["https://developers.openai.com/codex/noninteractive"] }
+  },
+  "flags": {
+    "acp": { "names": ["--experimental-acp", "--acp", "--stdio-acp"] },
+    "mcp": { "names": ["--mcp", "--mcp-server"] },
+    "prompt": {
+      "names": ["-p", "--print", "--prompt", "--message", "-m", "--query", "--ask", "--instruction", "--task", "--cmd"],
+      "sources": ["https://code.claude.com/docs/en/headless", "https://geminicli.com/docs/cli/headless/", "https://aider.chat/docs/scripting.html"]
+    }
+  },
+  "structured": [
+    { "id": "output-format-stream-json", "flag": "--output-format", "values": ["stream-json", "ndjson", "jsonl"], "parser": "ndjson", "extraArgs": [], "sources": ["https://code.claude.com/docs/en/headless"] },
+    { "id": "output-format-json", "flag": "--output-format", "values": ["json"], "parser": "json", "extraArgs": [], "sources": ["https://geminicli.com/docs/cli/headless/"] },
+    { "id": "json-flag", "flag": "--json", "values": [], "parser": "ndjson", "extraArgs": [], "sources": ["https://developers.openai.com/codex/noninteractive"] },
+    { "id": "format-json", "flag": "--format", "values": ["json"], "parser": "ndjson", "extraArgs": [] },
+    { "id": "jsonl-flag", "flag": "--jsonl", "values": [], "parser": "ndjson", "extraArgs": [] }
+  ],
+  "approval": [
+    { "flag": "--yes", "risk": "low", "note": "answers yes to confirmations (aider scripting)" },
+    { "flag": "-y", "risk": "low", "note": "short form of --yes" },
+    { "flag": "--yes-always", "risk": "low", "note": "auto-confirm" },
+    { "flag": "--auto-approve", "risk": "low", "note": "auto-approve tool use" },
+    { "flag": "--approve-all", "risk": "low", "note": "auto-approve tool use" },
+    { "flag": "--no-confirm", "risk": "low", "note": "skip confirmations" },
+    { "flag": "--full-auto", "risk": "medium", "note": "sandboxed automatic execution" },
+    { "flag": "--dangerously-skip-permissions", "risk": "high", "note": "skips every permission prompt: only inside a throwaway sandbox and with the user's consent" },
+    { "flag": "--approval-mode", "value": "yolo", "risk": "high", "note": "yolo approves everything" },
+    { "flag": "--ask-for-approval", "value": "never", "risk": "low", "note": "never asks (the agent just cannot do what needs approval)" }
+  ],
+  "readOnlyFlags": [
+    { "flag": "--sandbox", "value": "read-only" },
+    { "flag": "--permission-mode", "value": "plan" },
+    { "flag": "--mode", "value": "plan" }
+  ],
+  "cwdFlags": ["--cwd", "--cd", "-C", "--workdir", "--work-dir", "--directory", "--project-dir"],
+  "sessionFlags": ["--resume", "--continue", "--session", "--session-id", "-r", "-c"],
+  "ephemeralFlags": ["--no-session-persistence", "--ephemeral", "--no-history", "--no-session"],
+  "loginSubcommands": ["login", "auth", "signin", "logout"],
+  "patterns": {
+    "login": "(not (logged|signed) in|log ?in required|please (log ?in|sign ?in)|run [`'\"]?\\S+ (auth )?login|sign[- ]in required|authentication required|unauthori[sz]ed|invalid api key|missing api key|api key (is )?(required|missing|not set)|no credentials|401\\b)",
+    "payment": "(payment required|402\\b|insufficient (credits?|quota|balance|funds)|out of (credits?|quota)|quota (exceeded|exhausted)|usage limit (reached|exceeded)|upgrade (your )?(plan|subscription)|billing|you have run out)",
+    "approval": "(approval (is )?required|requires? approval|needs? (your )?(approval|permission|confirmation)|re-?run with --?[\\w-]*(yes|approve|auto)|confirm\\W{0,3}\\(y/n\\)|permission denied by policy|use --[\\w-]*(approve|yes|auto)[\\w-]*)",
+    "ttyRequired": "(requires? an? (interactive )?(tty|terminal)|not a tty|stdin is not a terminal|must be run (in|from) an? (interactive )?terminal|raw mode is not supported|no tty)",
+    "rateLimit": "(rate limit|429\\b|too many requests)"
+  },
+  "repl": {
+    "promptRegexes": ["(^|\\n)\\s*[>\\u276f\\u203a\\u00bb$#%]\\s?$", "(^|\\n)\\s*[\\w.@:\\\\/~-]{1,40}[>$#]\\s?$", "(^|\\n)\\s*(you|user|prompt|input)\\s?[:>]\\s?$"],
+    "bracketedPasteOn": "\\u001b\\[\\?2004h",
+    "altScreen": "\\u001b\\[\\?1049h",
+    "exitSequences": ["\u0004", "\u0003"],
+    "idleMs": 700
+  },
+  "endpoint": {
+    "baseUrlFlags": ["--openai-api-base", "--api-base", "--base-url", "--api-url", "--endpoint", "--openai-base-url", "--provider-url", "--host-url"],
+    "baseUrlEnvRegex": "\\b[A-Z][A-Z0-9_]*(?:BASE_URL|API_BASE|API_URL|ENDPOINT|BASE)\\b",
+    "apiKeyEnvRegex": "\\b[A-Z][A-Z0-9_]*API_KEY\\b",
+    "modelFlags": ["--model", "-m"],
+    "configFlags": ["--config", "--config-file", "-c", "--settings"],
+    "configEnvRegex": "\\b[A-Z][A-Z0-9_]*(?:CONFIG|CONFIG_FILE|CONFIG_DIR|CONFIG_HOME)\\b",
+    "configPathRegex": "(?:~|\\$HOME|%USERPROFILE%)?[/\\\\]?[\\w.-]+(?:[/\\\\][\\w.-]+)*[/\\\\]?[\\w.-]*config[\\w.-]*\\.(json|toml|ya?ml)",
+    "baseUrlKeyRegex": "\\b(api[_-]?base(?:[_-]?url)?|base[_-]?url|api[_-]?url|endpoint)\\b",
+    "conventionalEnv": ["OPENAI_BASE_URL", "OPENAI_API_BASE", "ANTHROPIC_BASE_URL", "OLLAMA_HOST"],
+    "sources": ["https://aider.chat/docs/llms/openai-compat.html", "https://developers.openai.com/codex/config-sample", "https://code.claude.com/docs/en/headless"]
+  },
+  "http": {
+    "urlRegex": "https?:\\/\\/(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):(\\d{2,5})",
+    "identify": [
+      { "id": "openai-compat", "path": "/v1/models", "bodyRegex": "\"data\"\\s*:\\s*\\[" },
+      { "id": "ollama", "path": "/api/tags", "bodyRegex": "\"models\"\\s*:\\s*\\[" },
+      { "id": "health", "path": "/health", "bodyRegex": "" },
+      { "id": "global-health", "path": "/global/health", "bodyRegex": "healthy" }
+    ]
+  },
+  "desktopSignatures": [
+    { "framework": "electron", "anyFiles": ["resources/app.asar", "resources/app", "chrome_100_percent.pak", "electron.exe"], "weights": { "resources/app.asar": 3, "chrome_100_percent.pak": 2, "resources/app": 3, "electron.exe": 3 }, "note": "Electron/Chromium: CDP via --remote-debugging-port" },
+    { "framework": "cef", "anyFiles": ["libcef.dll", "cef.pak", "cef_100_percent.pak"], "note": "Chromium Embedded Framework: CDP only when the host sets remote_debugging_port" },
+    { "framework": "webview2", "anyFiles": ["WebView2Loader.dll", "EBWebView", "Microsoft.Web.WebView2.Core.dll"], "note": "WebView2: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=N at launch" },
+    { "framework": "qt", "anyFiles": ["Qt5Core.dll", "Qt6Core.dll", "Qt5Widgets.dll", "Qt6Widgets.dll"], "note": "Qt: UIA works when accessibility is enabled (QT_ACCESSIBILITY=1)" },
+    { "framework": "wpf", "anyFiles": ["PresentationFramework.dll", "PresentationCore.dll", "wpfgfx_cor3.dll"], "note": "WPF: UIA native" },
+    { "framework": "winforms", "anyFiles": ["System.Windows.Forms.dll"], "note": "WinForms: UIA/MSAA native" },
+    { "framework": "uwp-appx", "anyFiles": ["AppxManifest.xml"], "note": "Packaged app: UIA through the frame window" },
+    { "framework": "java", "anyFiles": ["jvm.dll", "javaw.exe", "java.exe", "lib/modules"], "note": "Java: Java Access Bridge (UIA bridge only if JAB is enabled)" },
+    { "framework": "flutter", "anyFiles": ["flutter_windows.dll"], "note": "Flutter: UIA only with semantics enabled" },
+    { "framework": "game-engine", "anyFiles": ["UnityPlayer.dll", "UnrealEngine", "SDL2.dll", "glfw3.dll", "d3d12.dll"], "note": "Custom-rendered: no accessibility tree" }
+  ],
+  "windowClasses": [
+    { "regex": "^Chrome_WidgetWin_\\d", "framework": "chromium" },
+    { "regex": "^Qt\\d*(QWindow|QWidget)", "framework": "qt" },
+    { "regex": "^SunAwt", "framework": "java" },
+    { "regex": "^WindowsForms10", "framework": "winforms" },
+    { "regex": "^HwndWrapper\\[", "framework": "wpf" },
+    { "regex": "^ApplicationFrameWindow$|^Windows\\.UI\\.Core\\.CoreWindow$", "framework": "uwp-appx" },
+    { "regex": "^(UnityWndClass|SDL_app|GLFW\\d+|UnrealWindow)", "framework": "game-engine" },
+    { "regex": "^Notepad$|^Edit$", "framework": "win32" }
+  ],
+  "cdpPorts": [9222, 9223, 9224, 9225, 9229]
+}

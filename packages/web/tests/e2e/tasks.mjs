@@ -179,6 +179,29 @@ async function main() {
     await id("task-note").waitFor();
     check(/destructive command needs your approval/.test(await text(id("task-note"))), "awaiting approval note");
 
+    // actions: Approve / Resume / Cancel (real routes of the real server). Buttons follow the status.
+    check((await id("task-approval-request").count()) === 1 && (await id("task-approve").count()) === 1 && (await id("task-cancel").count()) === 1 && (await id("task-resume").count()) === 0, "AWAITING_APPROVAL shows the approval request, Approve and Cancel (no Resume around the approval)");
+    // the real server refuses approving a task that has no session to continue in, and the UI shows that reason (no fake success)
+    await id("task-approve").click();
+    await id("task-action-result").waitFor();
+    check((await id("task-action-result").getAttribute("data-ok")) === "false" && /no session/.test(await text(id("task-action-result"))), "approve refusal shown: " + (await text(id("task-action-result"))));
+    await id("task-detail-close").click();
+    await (await byRequest(3)).click();
+    await id("task-actions").waitFor();
+    check((await id("task-resume").count()) === 1 && (await id("task-approve").count()) === 0 && (await id("task-approval-request").count()) === 0, "SUSPENDED shows Resume and Cancel, no Approve");
+    await id("task-resume").click();
+    await id("task-action-result").waitFor();
+    check((await id("task-action-result").getAttribute("data-ok")) === "false", "resume without a session is refused with a reason");
+    // cancel works on the real route and the status changes
+    await id("task-cancel").click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="task-action-result"]')?.getAttribute("data-ok") === "true");
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="task-row"]')].some((r) => /Request number 3 /.test(r.textContent) && r.getAttribute("data-status") === "CANCELLED"));
+    check((await id("task-cancel").count()) === 0 && (await id("task-resume").count()) === 0, "a cancelled task offers no actions");
+    await id("task-detail-close").click();
+    await (await byRequest(8)).click();
+    await id("task-detail").waitFor();
+    check((await id("task-actions").count()) === 0, "a completed task offers no actions");
+
     // empty state is honest
     // 390 px
     await page.setViewportSize({ width: 390, height: 800 });

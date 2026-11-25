@@ -14,7 +14,9 @@ import type { AppCapabilities, AppControl, AppModel } from "./control.js";
 import { CliControl, type CliModelInfo } from "./cli-control.js";
 import { wayMayAct } from "./connect.js";
 import type { Way } from "./cli-text.js";
-import { desktopControlFor } from "./desktop/index.js";
+import { desktopControlFor, desktopWaysFor } from "./desktop/index.js";
+import { chooseWay, wayFromTransport, type ProductConnection, type WayState } from "./connection-ease.js";
+import { APP_REGISTRY } from "../desktop-scan.js";
 
 /** What the hub needs from the rest of the server (all injectable so tests run nothing). */
 export interface ControlDeps {
@@ -30,6 +32,8 @@ export interface ControlDeps {
   profile?: (agentId: string) => Promise<string[] | null>;
   /** A desktop app's control; absent: the real desktop module is asked. */
   desktop?: (appId: string) => Promise<AppControl | null>;
+  /** The desktop apps of one product (registry entries linked to the CLI id), with what is known of each; absent: none. */
+  desktopWays?: (cliId: string) => Array<{ id: string; present: boolean; connected: boolean | null; way: "electron-cdp" | "uia"; note?: string }>;
 }
 
 /** What the hub last read of one app. */
@@ -85,6 +89,31 @@ export class ControlHub {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * THE EASE RANKING (connection-ease.ts) for a product that has a CLI agent and desktop apps: every way with what is known of it, and
+   * the easiest working one with the reason. Nothing is run; the states come from the connections and the desktop manager.
+   */
+  productConnection(cliId: string): ProductConnection {
+    const def = CLI_AGENTS.find((d) => d.id === cliId);
+    const w = this.deps.way(cliId);
+    const ways: WayState[] = [];
+    if (def !== undefined) {
+      const cw = w === null ? null : wayFromTransport(w.transport ?? (w.structured ? "CLI-HEADLESS" : null));
+      ways.push({ way: cw ?? "cli-headless", present: w !== null, connected: w !== null ? true : null, via: cliId, ...(w === null ? { note: "not connected yet" } : {}) });
+    }
+    for (const d of this.deps.desktopWays?.(cliId) ?? []) ways.push({ way: d.way, present: d.present, connected: d.connected, via: d.id, ...(d.note !== undefined ? { note: d.note } : {}) });
+    const members = [cliId, ...APP_REGISTRY.filter((a) => a.cli === cliId && a.desktop !== undefined).map((a) => a.id)];
+    return { productId: cliId, name: def?.name ?? cliId, members, ways, choice: chooseWay(ways) };
+  }
+
+  /** The control of the product's easiest working way (a CLI id or a desktop id); null when no way works. */
+  async easiestControl(cliId: string): Promise<{ control: AppControl; via: string; reason: string } | null> {
+    const pc = this.productConnection(cliId);
+    if (pc.choice.chosen === null || pc.choice.via === null) return null;
+    const control = await this.controlFor(pc.choice.via);
+    return control === null ? null : { control, via: pc.choice.via, reason: pc.choice.reason };
   }
 
   /** The last snapshot of an app, instantly; null when none was read yet. */
@@ -166,6 +195,7 @@ export function createControlHub(w: {
     poolModels: (id) => w.router.poolModels(id),
     way: (id) => w.connections.wayFor(id),
     mayActDirectly: (id) => w.settings.mayActDirectly(id),
+    desktopWays: desktopWaysFor,
     ...(w.help !== undefined ? { help: w.help } : {}),
     ...(w.profile !== undefined ? { profile: w.profile } : {}),
   });

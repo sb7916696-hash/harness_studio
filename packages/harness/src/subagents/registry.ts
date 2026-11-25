@@ -57,12 +57,15 @@ function parseAgentFile(file: string): { def: AgentDef; body: string } | null {
   const tools = data.tools !== undefined
     ? data.tools.split(",").map((t) => t.trim()).filter((t) => t.length > 0)
     : undefined;
+  const list = (v: string | undefined): string[] | undefined => v === undefined ? undefined : v.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
+  const disallowedTools = list(data.disallowedTools ?? data["disallowed-tools"]);
   const maxTurns = data.maxTurns !== undefined && /^\d+$/.test(data.maxTurns) ? Math.max(1, Number(data.maxTurns)) : 25;
   return {
     def: {
       name,
       description: data.description ?? "",
       tools,
+      ...(disallowedTools !== undefined ? { disallowedTools } : {}),
       model: data.model || undefined,
       maxTurns,
     },

@@ -9,6 +9,7 @@ import type { ModelCandidate } from "../router/models.js";
 import type { Rating } from "../router/rate.js";
 import { isStartingError, openClawDecide, toWireCandidates, type BrainResult } from "./brain.js";
 import { OpenClawClient, OpenClawError } from "./client.js";
+import { causeOfError, readPluginCause, type FailureCause } from "./causes.js";
 import { TOOL_NAME, buildRouteArgs } from "./decision-wire.js";
 import { OPENCLAW_KEY_ID, checkBaseUrl, normalizeSettings, settingsFromUserDoc, type OpenClawSettings } from "./config.js";
 import type { WireLimits } from "./policy.js";
@@ -30,6 +31,8 @@ export interface OpenClawServiceDeps {
   winMinutes?: (app: string) => number | undefined;
   /** The application that did the previous task. */
   previousApp?: () => string | null;
+  /** The plugin failure-diagnostics JSONL (vci-router config `diagnosticsFile`, or env VCI_ROUTER_DIAGNOSTICS): a failed decision then reports the plugin's own cause. */
+  pluginDiagnosticsFile?: string;
   /** Tests only. */
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -63,7 +66,10 @@ export interface OpenClawStatus {
   pluginReachable: boolean | null;
   models: string[];
   lastDecision: { at: number; latencyMs: number; intent: string; level: string; decision: string; reason: string } | null;
-  lastError: { at: number; kind: string; message: string } | null;
+  /** `cause` (additive): the distinct failure cause when it is one of low_confidence, timeout, unreachable, invalid_reply, unsupported, circuit_open. */
+  lastError: { at: number; kind: string; message: string; cause?: FailureCause } | null;
+  /** Failed brain decisions by distinct cause since the server started. */
+  failureCauses: Partial<Record<FailureCause, number>>;
   /**
    * The background warm-up of the routing worker's model: null = none sent yet.
    * "starting": the Gateway answered that the agent has not finished its startup inspection; the warm-up keeps polling
@@ -91,6 +97,7 @@ export class OpenClawService {
   private models: string[] = [];
   private lastDecision: OpenClawStatus["lastDecision"] = null;
   private lastError: OpenClawStatus["lastError"] = null;
+  private failureCauses: Partial<Record<FailureCause, number>> = {};
   private decisions = 0;
   private fallbacks = 0;
   /** The last brain result, for tests and the status view. */
@@ -209,10 +216,12 @@ export class OpenClawService {
     return s.enabled && s.useProvider;
   }
 
-  noteError(err: unknown): void {
+  noteError(err: unknown, cause: FailureCause | null = null): void {
     const kind = err instanceof OpenClawError ? err.kind : "error";
-    this.lastError = { at: this.now(), kind, message: String((err as Error)?.message ?? err).slice(0, 300) };
-    this.deps.log?.("warn", "OpenClaw: " + this.lastError.kind + ": " + this.lastError.message);
+    const c = cause ?? causeOfError(err);
+    this.lastError = { at: this.now(), kind, message: String((err as Error)?.message ?? err).slice(0, 300), ...(c !== null ? { cause: c } : {}) };
+    if (c !== null) this.failureCauses[c] = (this.failureCauses[c] ?? 0) + 1;
+    this.deps.log?.("warn", "OpenClaw: " + this.lastError.kind + (c !== null ? " [" + c + "]" : "") + ": " + this.lastError.message);
   }
 
   /** Health, model list and a decision probe, on the user's request. Never throws. */
@@ -260,7 +269,7 @@ export class OpenClawService {
     return {
       enabled: s.enabled, useBrain: s.useBrain, useProvider: s.useProvider, baseUrl: s.baseUrl, tokenConfigured,
       warmUp: this.warm, health: this.health, pluginReachable: this.pluginReachable, models: this.models, lastDecision: this.lastDecision,
-      lastError: this.lastError, decisions: this.decisions, fallbacks: this.fallbacks,
+      lastError: this.lastError, failureCauses: { ...this.failureCauses }, decisions: this.decisions, fallbacks: this.fallbacks,
     };
   }
 
@@ -311,8 +320,10 @@ export class OpenClawService {
         else if (this.warming === null) this.warm = { state: "starting", at: this.now(), since: started, attempts: 1, error: detail };
         return { note: STARTING_NOTE };
       }
-      this.noteError(err);
-      const kind = err instanceof OpenClawError ? err.kind : "error";
+      // The plugin's own record (when it wrote one for this request) is more exact than the host reason.
+      const cause = causeOfError(err, readPluginCause(this.deps.pluginDiagnosticsFile ?? process.env.VCI_ROUTER_DIAGNOSTICS, input.prompt, started - 1_000));
+      this.noteError(err, cause);
+      const kind = cause ?? (err instanceof OpenClawError ? err.kind : "error");
       return { note: "OpenClaw brain unavailable (" + kind + ", " + (this.now() - started) + " ms): rule-based routing used" };
     }
   }

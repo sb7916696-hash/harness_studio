@@ -137,7 +137,9 @@ describe("nothing drives an app by itself", () => {
   it("start-up and Connections.connectAll never touch the desktop driver", async () => {
     const app = makeTestApp();
     testApps.push(app);
-    const real = app.ctx.desktop.driver as unknown as { starts: number; running: boolean };
+    // The default driver is now the hybrid (DevTools first, UI Automation second); the PowerShell driver is its `uia` member.
+    const top = app.ctx.desktop.driver as unknown as { uia?: unknown; starts: number; running: boolean };
+    const real = (top.uia ?? top) as { starts: number; running: boolean };
     await app.ctx.connections.connectAll([]);
     await app.app.inject({ method: "GET", url: "/api/router/desktop" });
     expect(real.starts).toBe(0);
@@ -160,10 +162,10 @@ describe("nothing drives an app by itself", () => {
     const { manager } = managerFor(fake);
     const stream = await drain(manager.stream("fakechat", req("do it"), new AbortController().signal));
     expect(stream[0]).toMatchObject({ type: "error" });
-    expect(String((stream[0] as { error: { detail: string } }).error.detail)).toMatch(/not allowed/);
+    expect(String((stream[0] as { error: { detail: string } }).error.detail)).toMatch(/switched off/); // owner-approved spec change: the default is allowed, "off" is the user's own switch
     const result = await manager.connect("fakechat");
     expect(result).toMatchObject({ ok: false });
-    expect(result.reason).toMatch(/not allowed/);
+    expect(result.reason).toMatch(/switched off/); // owner-approved spec change
     expect(await desktopService.connect("fakechat")).toMatchObject({ ok: false });
     expect(fake.calls).toEqual([]);
     expect(manager.readyApps()).toEqual([]);
@@ -175,16 +177,15 @@ describe("consent and grants", () => {
     const dir = freshDir();
     const settings = new SettingsController({ workspaceRoot: dir, userHome: dir, isProjectTrusted: () => false, log: () => undefined });
     const rs = new RouterSettings(settings);
-    expect(rs.desktopConsent).toBe(false);
-    expect(rs.desktopAllowed("chatgpt")).toBe(false);
-    rs.setDesktopAllowed("chatgpt", true);
+    // owner-approved spec change: desktop control is ON by default; the user can switch it (or one app) off and it stays off.
+    expect(rs.desktopConsent).toBe(true);
     expect(rs.desktopAllowed("chatgpt")).toBe(true);
-    expect(rs.desktopAllowed("copilot")).toBe(false);
-    rs.setDesktopConsent(true);
-    expect(rs.desktopAllowed("copilot")).toBe(true);
     rs.setDesktopAllowed("copilot", false);
     expect(rs.desktopAllowed("copilot")).toBe(false);
     expect(rs.desktopAllowed("chatgpt")).toBe(true);
+    rs.setDesktopConsent(false);
+    expect(rs.desktopAllowed("chatgpt")).toBe(false);
+    rs.setDesktopConsent(true);
     // Saved in the user's settings file and read back.
     const again = new RouterSettings(settings);
     expect(again.desktopConsent).toBe(true);

@@ -8,6 +8,8 @@ export interface AgentDef {
   description: string;
   /** tool names allowed; undefined = inherit the parent's full toolset */
   tools?: string[];
+  /** tool names removed from what the agent would otherwise have (documented `disallowedTools`) */
+  disallowedTools?: string[];
   /** model override; when unresolvable the child inherits the parent's model */
   model?: string;
   maxTurns: number;

@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { analyzeTask } from "../router/task-analysis.js";
 import type { Decision } from "../router/router.js";
 import type { RouteAttemptFailure, RouteLive } from "../router/models.js";
+import { buildContinuity, renderContinuity } from "../router/fallback.js";
 import type { TaskRecord, TaskStore } from "./task-state.js";
 import { TaskStateError } from "./task-state.js";
 import type { VerifyResult } from "../router/verify.js";
@@ -25,6 +26,12 @@ export class LiveTask implements RouteLive {
   private turnId = "";
   /** Candidates whose failure the router reported itself (attemptFailed): noteDecisions does not record them a second time. */
   private readonly hooked = new Set<string>();
+  private approved = false;
+  private resumeCont: { text: string; hash: string } | null = null;
+  private diffFn: (() => Array<{ path: string; diff: string }>) | null = null;
+  private readonly verifyFailures: string[] = [];
+  /** Called when the turn stops for the user's approval (the session stream shows it). */
+  onApproval: ((info: { taskId: string; note: string }) => void) | null = null;
 
   private constructor(
     private readonly store: TaskStore,
@@ -61,6 +68,48 @@ export class LiveTask implements RouteLive {
     }
   }
 
+  /**
+   * Continues an existing task (POST /api/tasks/:id/resume or /approve): a new attempt on the SAME task, taking the workspace lease
+   * (refused, never queued, when another execution holds it), starting from a continuation built from the saved record: only the
+   * remaining work, with the files and tests already done. `approved` carries the user's approval of a lower-quality continuation.
+   */
+  static resume(store: TaskStore, input: { taskId: string; sessionId: string; turnId: string; approved: boolean }): LiveTaskStart {
+    const rec = store.get(input.taskId);
+    if (rec === undefined) return { ok: false, reason: "no such task" };
+    const r = store.recoverable(input.taskId);
+    if (!r.ok) return { ok: false, reason: r.reason };
+    try {
+      const last = rec.attempts.at(-1);
+      const analysis = analyzeTask(rec.request);
+      const remaining = rec.remaining.length > 0 ? rec.remaining : [analysis.objective];
+      const payload = buildContinuity({
+        taskId: rec.taskId, originalRequest: rec.request, approvedPrompt: { text: "", hash: last?.promptHash ?? "", version: last?.promptVersion ?? "" }, objective: rec.objective,
+        completed: [...rec.completed], remaining: [...remaining], fileChanges: [...rec.fileChanges], diffs: [], tests: rec.tests.map((t) => ({ command: t.command, result: t.result })),
+        sessionState: { sessionId: last?.sessionId ?? null, sessionStatus: "unknown" },
+        failed: { appId: last?.app ?? "unknown", providerId: last?.provider ?? "unknown", modelId: last?.model ?? null, scope: "application", reason: (rec.note ?? last?.failure?.reason ?? "the task was " + rec.status.toLowerCase()).slice(0, 200) },
+        workspace: { path: rec.workspace, leaseFence: null },
+      });
+      const { attempt } = store.beginAttempt(rec.taskId, { idempotencyKey: input.sessionId + ":" + input.turnId + ":resume", app: "router", provider: "router", model: null, sessionId: input.sessionId, connectionMethod: "router", promptVersion: "live-turn/1", promptHash: payload.hash });
+      store.addEvent(rec.taskId, "resumed:" + attempt.attemptId, "resumed", attempt.attemptId, { from: rec.status, approved: input.approved, remaining: remaining.length, continuityHash: payload.hash });
+      const lease = store.leaseOf(rec.workspace);
+      const task = new LiveTask(store, rec.taskId, attempt.attemptId, rec.workspace, attempt.executionId, lease?.fence ?? 0);
+      task.sessionId = input.sessionId;
+      task.turnId = input.turnId;
+      task.approved = input.approved;
+      task.resumeCont = { text: renderContinuity(payload), hash: payload.hash };
+      task.timer = setInterval(() => {
+        try {
+          store.heartbeat(task.workspace, task.executionId, task.fenceTok);
+        } catch { /* a lost lease ends at finish() */ }
+      }, HEARTBEAT_MS);
+      task.timer.unref();
+      return { ok: true, task };
+    } catch (e) {
+      if (e instanceof TaskStateError) return { ok: false, reason: e.message };
+      return { ok: false, reason: (e as Error).message };
+    }
+  }
+
   private static untracked(): LiveTask {
     const noop = { addEvent: () => true, annotateAttempt: () => undefined, checkpoint: () => undefined, beginAttempt: () => { throw new Error("untracked"); }, awaitApproval: () => undefined, leaseOf: () => undefined, recordFallback: () => undefined, endAttempt: () => undefined, verify: () => "COMPLETED", heartbeat: () => undefined, cancel: () => undefined, get: () => undefined } as unknown as TaskStore;
     const t = new LiveTask(noop, "untracked", "untracked", "", "", 0);
@@ -79,6 +128,46 @@ export class LiveTask implements RouteLive {
     } catch {
       return null;
     }
+  }
+
+  setDiffs(fn: () => Array<{ path: string; diff: string }>): void {
+    this.diffFn = fn;
+  }
+
+  diffs(): Array<{ path: string; diff: string }> | null {
+    try {
+      return this.diffFn === null ? null : this.diffFn();
+    } catch {
+      return null;
+    }
+  }
+
+  /** The task and the attempt that is current now (fallbacks start new attempts): what RLVR trajectories are keyed by. */
+  ids(): { taskId: string; attemptId: string } | null {
+    return this.taskId === "untracked" ? null : { taskId: this.taskId, attemptId: this.attemptId };
+  }
+
+  approvedDowngrade(): boolean {
+    return this.approved;
+  }
+
+  resumeContinuity(): { text: string; hash: string } | null {
+    return this.resumeCont;
+  }
+
+  /** The harness's verification failed in this turn (a repair round is starting): its text is remaining work for any executor that takes over. */
+  noteVerificationFailure(text: string): void {
+    const t = ("Fix the failing verification: " + text.replace(/\s+/g, " ").trim()).slice(0, 600);
+    if (!this.verifyFailures.includes(t)) this.verifyFailures.push(t);
+    if (!this.ended) {
+      try {
+        this.store.addRemaining(this.taskId, t);
+      } catch { /* bookkeeping only */ }
+    }
+  }
+
+  extraRemaining(): string[] {
+    return [...this.verifyFailures];
   }
 
   fence(): number | null {
@@ -122,6 +211,9 @@ export class LiveTask implements RouteLive {
     if (this.ended) return;
     try {
       this.store.awaitApproval(this.taskId, note.slice(0, 400));
+      try {
+        this.onApproval?.({ taskId: this.taskId, note: note.slice(0, 400) });
+      } catch { /* the stream notice never stops the task record */ }
     } catch { /* bookkeeping only */ }
   }
 
@@ -162,7 +254,11 @@ export class LiveTask implements RouteLive {
       const v = outcome.verification;
       if (!outcome.changedFiles || v === null) this.store.verify(this.taskId, { status: "not-applicable", command: null, detail: "no files changed, nothing to verify" });
       else if (v.status === "pass") this.store.verify(this.taskId, { status: "pass", command: v.command, detail: "verification passed" });
-      else if (v.status === "fail") this.store.verify(this.taskId, { status: "fail", command: v.command, detail: v.tail.slice(-200) || "verification failed" });
+      else if (v.status === "fail") {
+        this.store.verify(this.taskId, { status: "fail", command: v.command, detail: v.tail.slice(-200) || "verification failed" });
+        // What is left to do is what the check said is wrong: a resumed or taking-over executor starts from it.
+        this.store.addRemaining(this.taskId, ("Fix the failing verification (" + (v.command ?? "check") + "): " + (v.tail.slice(-400) || "verification failed")).slice(0, 600));
+      }
       else this.store.verify(this.taskId, { status: "unverified", command: v.command, detail: v.reason ?? "not verified" });
     } catch { /* bookkeeping only */ }
   }

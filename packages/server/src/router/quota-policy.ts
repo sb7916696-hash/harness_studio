@@ -241,7 +241,24 @@ interface UsageEvent {
  * Keeps usage THE-VEL itself observed per scope+subject and turns it, with the limits that were STATED, into
  * snapshots. Without a stated limit there is no remaining figure: the snapshot says "none", not "plenty".
  */
+/** What a provider's response headers said about one scope (kept until its own reset time). */
+interface ReportedLimit {
+  requests?: { limit?: number; remaining?: number; resetAt?: number };
+  tokens?: { limit?: number; remaining?: number; resetAt?: number };
+  at: number;
+}
+
+/** The shape providers' `onRateLimit` hook delivers (packages/providers/src/rate-limit.ts), restated so this file stays dependency-free. */
+export interface RateLimitObservation {
+  status: number;
+  requests?: { limit?: number; remaining?: number; resetAt?: number };
+  tokens?: { limit?: number; remaining?: number; resetAt?: number };
+  retryAfterAt?: number;
+  observedAt: number;
+}
+
 export class QuotaLedger {
+  private readonly reported = new Map<string, ReportedLimit>();
   private readonly usage = new Map<string, UsageEvent[]>();
   private readonly limits = new Map<string, KnownLimit>();
   private readonly active = new Map<string, Set<string>>();
@@ -253,6 +270,26 @@ export class QuotaLedger {
 
   setLimit(limit: KnownLimit): void {
     this.limits.set(QuotaLedger.key(limit.scope, limit.subject), limit);
+  }
+
+  clearLimit(scope: QuotaScope, subject: string): void {
+    this.limits.delete(QuotaLedger.key(scope, subject));
+  }
+
+  /**
+   * A provider response's documented rate-limit headers (evidence "provider-header"). The reported remaining figures replace the
+   * computed ones until their own reset time passes. A 429 with `retry-after`, or a reported 0 with a reset time, marks the scope used up
+   * until then. Nothing the provider did not send is filled in.
+   */
+  observeRateLimit(scope: QuotaScope, subject: string, o: RateLimitObservation): void {
+    const k = QuotaLedger.key(scope, subject);
+    const r: ReportedLimit = { at: o.observedAt, ...(o.requests !== undefined ? { requests: o.requests } : {}), ...(o.tokens !== undefined ? { tokens: o.tokens } : {}) };
+    if (r.requests !== undefined || r.tokens !== undefined) this.reported.set(k, r);
+    if (o.status === 429 && o.retryAfterAt !== undefined && o.retryAfterAt > o.observedAt) this.markExhausted(scope, subject, o.observedAt, o.retryAfterAt);
+    else {
+      const zero = [o.requests, o.tokens].filter((x) => x !== undefined && x.remaining === 0 && x.resetAt !== undefined && x.resetAt > o.observedAt) as Array<{ resetAt: number }>;
+      if (zero.length > 0) this.markExhausted(scope, subject, o.observedAt, Math.max(...zero.map((z) => z.resetAt)));
+    }
   }
 
   /** The app or provider said this scope is used up (until `resetAt` when it told). */
@@ -291,8 +328,21 @@ export class QuotaLedger {
       } else this.used.delete(k);
     }
     const events = this.usage.get(k) ?? [];
+    const rep = this.reported.get(k);
+    const repLive = rep !== undefined && [rep.requests?.resetAt, rep.tokens?.resetAt].every((t) => t === undefined || t > now);
+    if (rep !== undefined && !repLive) this.reported.delete(k);
+    const applyReported = (): void => {
+      if (!repLive || rep === undefined) return;
+      if (rep.requests?.remaining !== undefined) snap.remainingRequests = rep.requests.remaining;
+      if (rep.tokens?.remaining !== undefined) snap.remainingTokens = rep.tokens.remaining;
+      const resets = [rep.requests?.resetAt, rep.tokens?.resetAt].filter((t): t is number => t !== undefined);
+      if (resets.length > 0 && snap.resetAt === null) snap.resetAt = Math.max(...resets);
+      if (!snap.exhausted) snap.evidence = "provider-header";
+      snap.observedAt = rep.at;
+    };
     if (lim === undefined) {
       if (events.length > 0 && !snap.exhausted) snap.evidence = "observed";
+      applyReported();
       return snap;
     }
     if (!snap.exhausted) snap.evidence = lim.evidence;
@@ -314,8 +364,15 @@ export class QuotaLedger {
     const sum = (f: (e: UsageEvent) => number): number => inWindow.reduce((a, e) => a + f(e), 0);
     if (lim.maxRequests !== undefined) snap.remainingRequests = Math.max(0, lim.maxRequests - sum((e) => e.requests));
     if (lim.maxTokens !== undefined) snap.remainingTokens = Math.max(0, lim.maxTokens - sum((e) => e.tokens));
+    applyReported();
     if (snap.remainingRequests === 0 || snap.remainingTokens === 0) snap.exhausted = true;
     return snap;
+  }
+
+  /** Every scope+subject the ledger knows anything about (for the Live view). */
+  known(): Array<{ scope: QuotaScope; subject: string }> {
+    const keys = new Set([...this.limits.keys(), ...this.usage.keys(), ...this.reported.keys(), ...this.used.keys()]);
+    return [...keys].map((k) => ({ scope: k.slice(0, k.indexOf(":")) as QuotaScope, subject: k.slice(k.indexOf(":") + 1) }));
   }
 
   /** Requests in the last minute, for the rate limit (evidence of what was sent). */
@@ -323,3 +380,43 @@ export class QuotaLedger {
     return (this.usage.get(QuotaLedger.key(scope, subject)) ?? []).filter((e) => now - e.at < MINUTE).reduce((a, e) => a + e.requests, 0);
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Where stated limits come from (nothing here invents a figure)
+// ---------------------------------------------------------------------------------------------
+
+/** The subject of the user's own token limits in the ledger (scope "account"): one allowance for all routed work. */
+export const USER_LIMITS_SUBJECT = "router-user-limits";
+
+/**
+ * (b) The token limit the user set in Routing settings (maxTokensPerDay), as a ledger limit over a 24 h window.
+ * Evidence "assumed": it is the user's own ceiling, not a provider figure. maxTokensPerTask is not a window and stays with
+ * ModelRouter.spendLimitReached. Returns null when the user set no daily limit (then the ledger knows nothing: unknown stays unknown).
+ */
+export function limitFromUserSettings(limits: { maxTokensPerDay: number | null }): KnownLimit | null {
+  if (limits.maxTokensPerDay === null || !(limits.maxTokensPerDay > 0)) return null;
+  return { scope: "account", subject: USER_LIMITS_SUBJECT, maxTokens: limits.maxTokensPerDay, windowMinutes: 24 * 60, evidence: "assumed" };
+}
+
+/**
+ * (c) The known time windows from the app registry (`quotaWindow`, e.g. Freebuff's hour), keyed by the app's CLI id (the id the router uses).
+ * Evidence "app-reported" when the registry entry was verified against the app, else "assumed".
+ */
+export function limitsFromRegistry(apps: ReadonlyArray<{ id: string; cli?: string; verified?: string; quotaWindow?: { minutes: number } }>): KnownLimit[] {
+  const out: KnownLimit[] = [];
+  for (const a of apps) {
+    if (a.cli === undefined || a.quotaWindow === undefined) continue;
+    out.push({ scope: "application", subject: a.cli, windowMinutes: a.quotaWindow.minutes, evidence: a.verified !== undefined && a.verified !== "" ? "app-reported" : "assumed" });
+  }
+  return out;
+}
+
+/**
+ * The ledger snapshots a candidate is checked against: its application, its provider and its model, in that order.
+ * Shared by the live path (ModelRouter.fitOf, where the provider subject IS the app id) and TaskRunner (headless/analysis route, where
+ * it is the provider id), so both read the ledger the same way.
+ */
+export function scopeSnapshots(ledger: QuotaLedger, who: { appId: string; providerId: string; modelKey: string }, now: number): QuotaSnapshot[] {
+  return [ledger.snapshot("application", who.appId, now), ledger.snapshot("provider", who.providerId, now), ledger.snapshot("model", who.modelKey, now)];
+}
+

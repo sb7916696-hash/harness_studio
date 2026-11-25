@@ -30,3 +30,6 @@ Test hooks: `routing-tab-tasks`, `routing-tasks`, `task-row` (`data-status`), `t
 - `settings.mjs` PASS (34), `performance.mjs` PASS (38) after the SettingsDrawer change.
 - `autopilot.mjs`: it was failing before my work because the Router and Autopilot tabs were not mounted. With them mounted it now passes every text check and fails only at the consent toggle ("Clicking the checkbox did not change its state"): that test mocks GET /api/autopilot with a fixed `desktopConsent: false`, so the controlled checkbox reverts after the refresh. This is a pre-existing test/component interaction, outside the Tasks scope, not changed.
 - Screenshots (outside the repo): `C:\Users\sb791\AppData\Local\Temp\vel-e2e-tasks-shots\tasks-desktop.png`, `tasks-390.png`.
+
+## Update 2026-11-25: actions
+The task detail has Approve (AWAITING_APPROVAL), Resume (SUSPENDED, INTERRUPTED, CHECKPOINTED) and Cancel buttons with test ids `task-approve`, `task-resume`, `task-cancel`, `task-approval-request`, `task-action-result` (`data-ok`), backed by `POST /api/tasks/:id/{approve,resume,cancel}`. `node packages/web/tests/e2e/tasks.mjs`: PASS, 39 assertions. Details: `product-gaps.md` section 1.

@@ -91,7 +91,8 @@ export function parseSkillSource(id: string, file: string, source: SkillHeader["
     baseDir: path.dirname(file),
     markdown: truncated,
     files: files.slice(0, MAX_RESOURCE_SAMPLES),
-    autoinvoke: (first(data, AUTOINVOKE_KEYS) ?? "true").toLowerCase() !== "false",
+    // `disable-model-invocation: true` is the documented way to keep a skill manual-only
+    autoinvoke: (first(data, AUTOINVOKE_KEYS) ?? "true").toLowerCase() !== "false" && (first(data, ["disable-model-invocation"]) ?? "false").toLowerCase() !== "true",
   };
 }
 

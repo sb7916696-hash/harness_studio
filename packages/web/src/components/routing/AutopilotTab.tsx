@@ -1,6 +1,6 @@
 /**
  * Routing → Autopilot: what UNIVERSAL-HARNESS does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
- * connect CLI apps, and desktop apps only with your one-time consent). Nothing here needs a click except the consent switch.
+ * connect CLI apps, and desktop apps unless you switch desktop control off). Nothing here needs a click; the one switch is "Allow desktop control".
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AutopilotReportView, AutopilotStepView, AutopilotView } from "../../lib/routing-types";
@@ -137,8 +137,8 @@ export function AutopilotTab() {
             data-testid="autopilot-consent-toggle"
           />
           <span>
-            Let UNIVERSAL-HARNESS use my desktop apps
-            <span className="block text-[10px] leading-4 text-muted">UNIVERSAL-HARNESS may bring my consented desktop apps to the front and type a short test message into them.</span>
+            Allow desktop control
+            <span className="block text-[10px] leading-4 text-muted">On by default, nothing asks you. UNIVERSAL-HARNESS may drive my desktop apps (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs UNIVERSAL-HARNESS. Turn it off and it stays off.</span>
           </span>
         </label>
       </section>

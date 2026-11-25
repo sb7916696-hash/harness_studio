@@ -140,7 +140,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   const desktopView = () => ({
     platform: ctx.desktop.driver.supported(),
     consent: ctx.desktop.consent,
-    consentText: "Lets THE-VEL bring your desktop chatbots to the front and type one short test message into each, so it can connect them by itself. Each app can still be switched off.",
+    consentText: "On by default and nothing asks you: THE-VEL may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
     apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis }; }) } })),
   });
   const desktopApp = (request: { params: unknown }) => {

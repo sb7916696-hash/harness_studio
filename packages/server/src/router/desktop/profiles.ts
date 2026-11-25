@@ -34,6 +34,8 @@ export interface DesktopProfile {
   calibratedAt: number;
   verifiedAt: number;
   probeMs: number;
+  /** The way the profile was learned over (electron-cdp or uia); absent in profiles stored before the DevTools transport. */
+  way?: "electron-cdp" | "uia";
 }
 
 interface FileShape {

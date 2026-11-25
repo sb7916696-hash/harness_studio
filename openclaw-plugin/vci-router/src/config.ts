@@ -14,6 +14,7 @@ export const ConfigSchema = Type.Object(
       Type.Integer({ minimum: 1000, maximum: 600000, default: 120000 }),
     ),
     requestTimeoutMs: Type.Optional(Type.Integer({ minimum: 100, maximum: 30000, default: 20000 })),
+    diagnosticsFile: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })),
   },
   { additionalProperties: false },
 );
@@ -25,6 +26,8 @@ export type WorkerConfig = {
   readonly cwd: string;
   readonly startupTimeoutMs: number;
   readonly requestTimeoutMs: number;
+  /** Optional JSONL file that receives one failure record (cause, reason, request key; never text) per failed decision. */
+  readonly diagnosticsFile?: string;
 };
 
 function text(value: unknown, name: string): string | undefined {
@@ -59,6 +62,7 @@ export function resolveWorkerConfig(
   const threads = integer(config?.threads, "threads", 1, 32);
   const startupTimeoutMs = integer(config?.startupTimeoutMs, "startupTimeoutMs", 1000, 600000);
   const requestTimeoutMs = integer(config?.requestTimeoutMs, "requestTimeoutMs", 100, 30000);
+  const diagnosticsFile = text(config?.diagnosticsFile, "diagnosticsFile");
   if (!cwd || !backend || !model) {
     return undefined;
   }
@@ -72,5 +76,6 @@ export function resolveWorkerConfig(
     cwd: path.resolve(resolvePath(cwd)),
     startupTimeoutMs: startupTimeoutMs ?? 120_000,
     requestTimeoutMs: requestTimeoutMs ?? 20_000,
+    ...(diagnosticsFile ? { diagnosticsFile: path.resolve(resolvePath(diagnosticsFile)) } : {}),
   };
 }

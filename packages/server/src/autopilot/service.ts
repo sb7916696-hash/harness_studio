@@ -28,7 +28,8 @@ export interface AutopilotStatus {
 export function waitingFrom(facts: ReportFacts, consent: boolean): WaitingItem[] {
   const out: WaitingItem[] = [];
   for (const a of facts.signInNeeded) out.push({ kind: "sign-in", text: a.name + " needs you to sign in (open it once and log in); THE-VEL cannot do that for you.", appId: a.id });
-  if (!consent && facts.desktopApps > 0) out.push({ kind: "desktop-consent", text: facts.desktopApps + " desktop app" + (facts.desktopApps === 1 ? " is" : "s are") + " on this computer but desktop consent is off, so THE-VEL leaves " + (facts.desktopApps === 1 ? "it" : "them") + " alone." });
+  // Owner-approved spec change: desktop control is allowed by default and nothing asks for it. A user who turned it off is not nagged: no waiting item.
+  void consent;
   for (const s of facts.failingSources) out.push({ kind: "source-failing", text: "Benchmark source " + s.id + " has failed " + s.failures + " times in a row" + (s.error !== "" ? " (" + s.error.slice(0, 120) + ")" : "") + "; its earlier data is kept." });
   return out;
 }

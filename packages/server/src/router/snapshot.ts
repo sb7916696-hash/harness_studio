@@ -164,3 +164,71 @@ export function describeChanges(who: string, snap: Snapshot, diff: FolderDiff): 
     ...list("Changed", diff.modified),
   ].join("\n");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Text diffs for the continuity payload (what the next executor is shown of the work so far)
+// ---------------------------------------------------------------------------------------------
+
+const MAX_DIFF_FILE_BYTES = 200 * 1024;
+const MAX_DIFF_LINES = 400;
+
+/**
+ * A small unified-style diff of two texts: the common head and tail are cut away and the changed middle is shown as -/+ lines
+ * (no LCS: exact for one contiguous edit, a coarser but still correct "replace this block" for several). Null `before` = new file.
+ */
+export function textDiff(before: string | null, after: string | null): string {
+  const a = before === null ? [] : before.split("\n");
+  const b = after === null ? [] : after.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const removed = a.slice(head, a.length - tail);
+  const added = b.slice(head, b.length - tail);
+  const out = ["@@ -" + (head + 1) + "," + removed.length + " +" + (head + 1) + "," + added.length + " @@", ...removed.map((l) => "-" + l), ...added.map((l) => "+" + l)];
+  return out.length > MAX_DIFF_LINES ? [...out.slice(0, MAX_DIFF_LINES), "[diff truncated: " + (out.length - MAX_DIFF_LINES) + " more lines]"].join("\n") : out.join("\n");
+}
+
+const readText = (file: string): string | null | "binary" => {
+  try {
+    const st = fs.statSync(file);
+    if (st.size > MAX_DIFF_FILE_BYTES) return "binary";
+    const buf = fs.readFileSync(file);
+    return buf.includes(0) ? "binary" : buf.toString("utf8");
+  } catch {
+    return null;
+  }
+};
+
+/** One diff per file that differs from the snapshot copy (added, removed, modified), read from the copy and the folder as they are now. */
+export function snapshotDiffs(snap: Snapshot): Array<{ path: string; diff: string }> {
+  const d = diffSnapshot(snap);
+  const out: Array<{ path: string; diff: string }> = [];
+  const note = (rel: string, kind: string): string => kind + " " + rel + " (binary or larger than " + MAX_DIFF_FILE_BYTES / 1024 + " KB: content not shown)";
+  for (const rel of d.added) {
+    const now = readText(path.join(snap.root, rel));
+    out.push({ path: rel, diff: now === "binary" ? note(rel, "added") : "added file\n" + textDiff(null, now) });
+  }
+  for (const rel of d.removed) out.push({ path: rel, diff: "deleted file" });
+  for (const rel of d.modified) {
+    const was = readText(path.join(snap.dir, "files", rel));
+    const now = readText(path.join(snap.root, rel));
+    out.push({ path: rel, diff: was === "binary" || now === "binary" ? note(rel, "modified") : textDiff(was, now) });
+  }
+  return out;
+}
+
+/**
+ * Diffs of the files a routed turn changed, from the harness's own checkpoints (session/verify-turn.ts checkpointDiffs supplies the
+ * rows): `blob(sha)` returns the bytes the file had BEFORE the write, `absent` means it did not exist.
+ */
+export function diffAgainstBefore(rel: string, abs: string, before: { absent: true } | { sha: string; read: () => Buffer | null }): { path: string; diff: string } {
+  const now = readText(abs);
+  if ("absent" in before) return { path: rel, diff: now === "binary" ? "added " + rel + " (binary or large: content not shown)" : "added file\n" + textDiff(null, now) };
+  const buf = before.read();
+  const was = buf === null ? null : buf.includes(0) || buf.length > MAX_DIFF_FILE_BYTES ? "binary" : buf.toString("utf8");
+  if (was === null) return { path: rel, diff: "changed " + rel + " (the copy from before the change is not available)" };
+  if (was === "binary" || now === "binary") return { path: rel, diff: "modified " + rel + " (binary or large: content not shown)" };
+  if (now === null) return { path: rel, diff: "deleted file" };
+  return { path: rel, diff: textDiff(was, now) };
+}

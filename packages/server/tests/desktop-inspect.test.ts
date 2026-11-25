@@ -113,10 +113,10 @@ describe("connectability", () => {
     expect(desktopConnectability("ungranted", null)).toBe("NEEDS_CONSENT");
     expect(desktopConnectability("failed", null)).toBe("NEEDS_ATTENTION");
   });
-  it("a scanned GUI app with no registry entry for any interface is UNCONNECTABLE; one with a desktop entry needs consent", () => {
+  it("a scanned GUI app with no registry entry for any interface is UNCONNECTABLE; one with a desktop entry is CONNECTABLE (owner-approved spec change: no consent needed)", () => {
     const gui = { status: "not connectable" as const, reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE" as const, kind: "gui" as const, transport: "ASSISTED" as const };
     expect(connectabilityOf({ ...gui, id: "no-such-app" }).connectability).toBe("UNCONNECTABLE");
-    expect(connectabilityOf({ ...gui, id: "chatgpt" }).connectability).toBe("NEEDS_CONSENT");
+    expect(connectabilityOf({ ...gui, id: "chatgpt" }).connectability).toBe("CONNECTABLE"); // owner-approved spec change (was NEEDS_CONSENT)
     expect(connectabilityOf({ ...gui, id: "x", status: "needs attention", reasonCode: "HEADLESS_COMMAND_FAILED" }).connectability).toBe("UNCONNECTABLE");
     expect(connectabilityOf({ ...gui, id: "x", status: "needs attention", reasonCode: "HEADLESS_COMMAND_FAILED", handshake: { ok: false, at: 1, ms: 1, pid: null, model: null, excerpt: "" } }).connectability).toBe("NEEDS_ATTENTION");
     expect(connectabilityOf({ ...gui, id: "x", status: "ready", reasonCode: "READY_NOT_TESTED", transport: "CLI-ACP" }).connectability).toBe("CONNECTABLE");

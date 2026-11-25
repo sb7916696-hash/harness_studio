@@ -8,6 +8,9 @@ import type { AppControl } from "../control.js";
 import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
+import { CdpDriver } from "./cdp-driver.js";
+import { endpointAnswers, launchDebuggable } from "./cdp-launch.js";
+import { HybridDesktopDriver } from "./hybrid-driver.js";
 
 export { DesktopManager, desktopConnectability, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
 import type { CalibrationResult } from "./calibrate.js";
@@ -16,6 +19,9 @@ export { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNod
 export { inspectSnapshot, type DesktopInspection } from "./inspect.js";
 export { ProfileStore, type DesktopProfile } from "./profiles.js";
 export { UiaDriver } from "./uia-driver.js";
+export { CdpDriver, CdpSession, parseChord } from "./cdp-driver.js";
+export { HybridDesktopDriver, type DesktopWay } from "./hybrid-driver.js";
+export { discoverDebugEndpoints, launchDebuggable, type LaunchResult } from "./cdp-launch.js";
 
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
@@ -25,7 +31,7 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppIn
       const hit = found.find((f) => f.id === a.id);
       const exe = a.desktop!.exe ?? (hit?.path != null && /\.exe$/i.test(hit.path) ? path.basename(hit.path) : null);
       const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
-      return { id: a.id, name: a.name, exe, installed, running: hit?.running === true, desktop: a.desktop! };
+      return { id: a.id, name: a.name, exe, installed, running: hit?.running === true, desktop: a.desktop!, path: hit?.path != null && /\.exe$/i.test(hit.path) ? hit.path : null };
     });
   };
 }
@@ -55,10 +61,21 @@ export interface DesktopWiring {
   timing?: DesktopManagerOptions["timing"];
 }
 
-/** Builds the manager. Creating it starts nothing: the PowerShell driver starts on its first call. */
+/**
+ * Builds the manager. Creating it starts nothing: the PowerShell driver starts on its first call and the DevTools driver connects only
+ * to a program that already carries a debugging port. The default driver is the ease ranking for windows: DevTools first, UI Automation second.
+ */
 export function createDesktopManager(w: DesktopWiring): DesktopManager {
+  const cdp = new CdpDriver();
+  const driver = w.driver ?? new HybridDesktopDriver(new UiaDriver(), cdp);
   return new DesktopManager({
-    driver: w.driver ?? new UiaDriver(),
+    driver,
+    ...(w.driver === undefined ? { launcher: async (app) => {
+      if (app.path == null) return { ok: false, status: "NO_PATH", reason: "the program's path is unknown; scan the system first" };
+      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running });
+      if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
+      return r;
+    } } : {}),
     profiles: new ProfileStore(w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json")),
     grants: w.grants,
     apps: desktopAppsFrom(w.scan ?? (() => scanSource())),
@@ -71,6 +88,16 @@ export function desktopControlFor(appId: string): AppControl | null {
   const m = current;
   if (m === null || m.app(appId) === undefined) return null;
   return makeControl(m, appId);
+}
+
+/** The desktop members of a product (registry entries whose `cli` link is `cliId`) as ways for the ease ranking; nothing is driven. */
+export function desktopWaysFor(cliId: string): Array<{ id: string; present: boolean; connected: boolean | null; way: "electron-cdp" | "uia"; note?: string }> {
+  const m = current;
+  if (m === null) return [];
+  return m.view().filter((v) => m.app(v.id)?.desktop !== undefined && APP_REGISTRY.find((a) => a.id === v.id)?.cli === cliId).map((v) => {
+    const failed = v.state === "failed" || v.state === "not-inspectable";
+    return { id: v.id, present: v.installed !== false && v.allowed, connected: v.state === "ready" || v.state === "running" ? true : failed ? false : null, way: v.way?.way ?? "uia", ...(failed ? { note: v.statusText } : {}) };
+  });
 }
 
 // Filled in by desktop-control.ts (imported lazily to keep this module free of cycles).
@@ -86,7 +113,8 @@ export const desktopService = {
   async connect(appId: string, opts: { signal?: AbortSignal } = {}): Promise<CalibrationResult> {
     const m = current;
     if (m === null) throw new Error("desktop apps are not available");
-    if (!m.allowed(appId)) return { ok: false, status: "failed", reason: "not allowed: the app is off, or the desktop consent is off and the app was not turned on by itself", stages: [], at: Date.now() };
+    if (m.app(appId) === undefined) return { ok: false, status: "failed", reason: "not a desktop app THE-VEL knows: " + appId, stages: [], at: Date.now() };
+    if (!m.allowed(appId)) return { ok: false, status: "failed", reason: "switched off by you: desktop control is off, or this app was switched off", stages: [], at: Date.now() };
     return m.connect(appId, opts);
   },
 };

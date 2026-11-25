@@ -2,9 +2,10 @@
  * Autopilot discovery completion: UNCONNECTABLE apps, the consent-gated read-only desktop inspection before any connect, and the
  * report step's preparation (catalog, quota, routing candidates, internal benchmark PLAN that never calls an app). Fake deps only.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadState, reconcile, type AutopilotDeps, type DesktopAppRow } from "../src/autopilot/index.js";
 import { buildExposure } from "../src/inventory/exposure.js";
+import { InventoryService } from "../src/inventory/index.js";
 import type { InventoryReport } from "../src/inventory/types.js";
 import { makeTestApp } from "./helpers.js";
 
@@ -109,6 +110,10 @@ describe("the report step prepares routing and monitoring without calling anythi
 
 describe("GET /api/autopilot/catalog and the consent-gated inspect route", () => {
   it("returns applications, providers and models separately on the real server", async () => {
+    // The route's only slow part is InventoryService.get(): a REAL scan of this machine's runtimes, models and apps (about 30 s here, more on a
+    // loaded machine; that was the cause of the 48 s / 60 s limit runs). This test is about the route's response shape, so the machine scan is
+    // faked with an empty report; the scan itself is covered by the inventory tests and the live scripts.
+    const scan = vi.spyOn(InventoryService.prototype, "get").mockResolvedValue(emptyReport);
     const t = makeTestApp();
     try {
       const res = await t.app.inject({ method: "GET", url: "/api/autopilot/catalog" });
@@ -118,7 +123,9 @@ describe("GET /api/autopilot/catalog and the consent-gated inspect route", () =>
       expect(Array.isArray(body.providers)).toBe(true);
       expect(Array.isArray(body.models)).toBe(true);
       expect(body.summary).toMatchObject({ models: body.models.length });
+      expect(scan).toHaveBeenCalled();
     } finally {
+      scan.mockRestore();
       await t.app.close();
     }
   });

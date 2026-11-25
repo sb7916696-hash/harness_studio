@@ -69,7 +69,7 @@ interface PendingAsk {
 export function projectionOf(toolName: string, input: unknown): RuleMatchInput {
   const i = (input ?? {}) as Record<string, unknown>;
   if (toolName === "Bash") return { toolName, command: typeof i.command === "string" ? i.command : undefined };
-  if (toolName.startsWith("WebFetch") || toolName.startsWith("WebSearch")) {
+  if (toolName.startsWith("WebFetch") || toolName.startsWith("WebSearch") || toolName.startsWith("WebCrawl")) {
     let host: string | undefined;
     try {
       host = typeof i.url === "string" ? new URL(i.url).hostname : undefined;

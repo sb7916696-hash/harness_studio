@@ -86,6 +86,7 @@ export class OpenAIAdapter implements ProviderAdapter {
       headers: { ...headers(key), ...(ctx.extraHeaders ?? {}) },
       model: req.model,
       signal,
+      ...(ctx.onRateLimit !== undefined ? { onRateLimit: ctx.onRateLimit } : {}),
     });
   }
 }

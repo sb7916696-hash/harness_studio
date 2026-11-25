@@ -34,6 +34,7 @@ from vci_brain.scenario import vocab as V
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 DEFAULT_MIN_CONFIDENCE = 0.50
+DEFAULT_WAIT_S = 3.0
 MAX_TOKENS = {"route": 90, "error": 40, "brief": 200}
 
 
@@ -120,17 +121,27 @@ def _check_endpoint(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
+class ServerUnreachable(BackendError, RuntimeError):
+    """The llama-server did not answer in time at start-up (code `unreachable`; still a RuntimeError for callers that catch that)."""
+
+    def __init__(self, message: str) -> None:
+        BackendError.__init__(self, "unreachable", message)
+
+
 class LlamaServerBackend(Backend):
     name = "llama-server"
     license = "see the served model"
 
-    def __init__(self, model: str | None, threads: int = 4, min_confidence: float | None = None, timeout_s: float | None = None, wait_s: float = 20.0) -> None:
+    def __init__(self, model: str | None, threads: int = 4, min_confidence: float | None = None, timeout_s: float | None = None, wait_s: float | None = None) -> None:
         super().__init__()
         if not model:
             raise ValueError("--model is required for llama-server (the base URL, for example http://127.0.0.1:8089)")
         self.base = _check_endpoint(model)
         self.min_confidence = float(os.environ.get("VCI_LLAMA_MIN_CONFIDENCE", DEFAULT_MIN_CONFIDENCE)) if min_confidence is None else min_confidence
         self.timeout_s = float(os.environ.get("VCI_LLAMA_TIMEOUT_S", 25)) if timeout_s is None else timeout_s
+        # How long the worker waits for the server at start-up. Short on purpose: a server that is down must be reported as `unreachable` in seconds, not after
+        # the 21-30 s that each of the first requests used to wait (the plugin starts a fresh worker per request while the server is down).
+        wait_s = float(os.environ.get("VCI_LLAMA_WAIT_S", DEFAULT_WAIT_S)) if wait_s is None else wait_s
         self.last_confidence: float | None = None
         self.guarded = 0  # replies whose `named` the deterministic name check removed
         props = self._wait_ready(wait_s)
@@ -158,7 +169,7 @@ class LlamaServerBackend(Backend):
             except (urllib.error.URLError, OSError, ValueError) as e:
                 last = repr(e)
             if time.monotonic() - t0 > wait_s:
-                raise RuntimeError(f"llama-server at {self.base} did not answer /health within {wait_s:.0f}s ({last})")
+                raise ServerUnreachable(f"llama-server at {self.base} did not answer /health within {wait_s:g}s ({last})")
             time.sleep(1.0)
 
     def _post(self, body: dict) -> dict:
@@ -173,7 +184,7 @@ class LlamaServerBackend(Backend):
         except (urllib.error.URLError, OSError, ValueError) as e:
             if "timed out" in repr(e):
                 raise BackendError("timeout", f"llama-server did not answer within {self.timeout_s:g}s") from None
-            raise BackendError("model_error", f"llama-server unreachable: {type(e).__name__}") from None
+            raise BackendError("unreachable", f"llama-server unreachable: {type(e).__name__}") from None
 
     # -- prompt -------------------------------------------------------------------------------------------------------------
 

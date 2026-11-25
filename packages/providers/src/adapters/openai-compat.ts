@@ -196,6 +196,7 @@ export class OpenAICompatAdapter implements ProviderAdapter {
       },
       model: req.model,
       signal,
+      ...(ctx.onRateLimit !== undefined ? { onRateLimit: ctx.onRateLimit } : {}),
       ...(this.options.profile.extraBody !== undefined ? { body: this.options.profile.extraBody } : {}),
     });
   }

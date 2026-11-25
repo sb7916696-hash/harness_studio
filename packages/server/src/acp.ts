@@ -95,6 +95,12 @@ function logLine(prefix: string, text: string, max: number): void {
   fs.appendFileSync(target, prefix + globalRedactor.redact(text).slice(0, max) + "\n");
 }
 
+/**
+ * An npm-installed agent starts cold in 40-70 s on this machine (Copilot CLI 67 s, Gemini CLI 39 s, measured
+ * 2026-11-24, `initialize` + `session/new` together); the old 60 s limit on `initialize` alone cut those off.
+ */
+const INITIALIZE_MS = 150_000;
+
 export class AcpClient {
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -106,6 +112,9 @@ export class AcpClient {
   currentModelId: string | null = null;
   /** Set when the agent lists its models as a config option, which is then how they are switched. */
   private modelOption: string | null = null;
+  /** The mode choices the agent lists (a "mode" config option, or the older `modes` field), and how they are switched. */
+  modes: string[] = [];
+  private modeOption: string | null = null;
 
   constructor(
     private readonly command: { file: string; args: string[]; shell: boolean },
@@ -162,13 +171,22 @@ export class AcpClient {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: this.access !== "read" }, terminal: false },
       clientInfo: { name: "the-vel", version: "0.1.0" },
-    });
+    }, INITIALIZE_MS);
     const session = await this.request<{
       sessionId: string;
       models?: { availableModels?: Array<{ modelId: string; name?: string }>; currentModelId?: string };
+      modes?: { availableModes?: Array<{ id: string }> };
       configOptions?: Array<{ id: string; category?: string; currentValue?: string; options?: Array<{ value: string; name?: string }> }>;
     }>("session/new", { cwd: this.cwd, mcpServers: [] }, 3 * 60_000);
     this.sessionId = session.sessionId;
+    // OpenCode lists its agents as a "mode" config option (build, plan, and the user's own); others use `modes`.
+    const modeOpt = session.configOptions?.find((o) => o.category === "mode" || o.id === "mode");
+    if (modeOpt !== undefined) {
+      this.modeOption = modeOpt.id;
+      this.modes = (modeOpt.options ?? []).map((o) => o.value);
+    } else {
+      this.modes = (session.modes?.availableModes ?? []).map((m) => m.id);
+    }
     // Agents report their models in one of two ways: the older "models" field, or a "model" config option.
     const option = session.configOptions?.find((o) => o.category === "model" || o.id === "model");
     if (option !== undefined) {
@@ -214,11 +232,18 @@ export class AcpClient {
     return out;
   }
 
-  /** Switches the agent's mode (e.g. "plan"), when it offers that. */
+  /**
+   * Switches the agent's mode (e.g. "plan", or a harness-defined agent), when it lists that mode. The
+   * "mode" config option is used where the agent has one, else `session/set_mode`. False when the agent
+   * doesn't offer the mode or refuses it.
+   */
   async setMode(modeId: string): Promise<boolean> {
     if (this.sessionId === null) return false;
+    // A listed mode set is the judge: an unlisted one is not sent (agents that list none are tried, as before).
+    if (this.modes.length > 0 && !this.modes.includes(modeId)) return false;
     try {
-      await this.request("session/set_mode", { sessionId: this.sessionId, modeId });
+      if (this.modeOption !== null) await this.request("session/set_config_option", { sessionId: this.sessionId, configId: this.modeOption, value: modeId });
+      else await this.request("session/set_mode", { sessionId: this.sessionId, modeId });
       return true;
     } catch {
       return false;

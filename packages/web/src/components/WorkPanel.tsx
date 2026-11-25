@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { BrowserSelection } from "@harness-studio/shared";
+import type { BrowserSearchState, BrowserSelection } from "@harness-studio/shared";
 import { api } from "../lib/api";
 import { errorText, useApp, type WorkPanelTab } from "../store/app";
 import { Icon, type IconName } from "./icons";
@@ -362,6 +362,9 @@ function TerminalView({ visible }: { visible: boolean }) {
 function BrowserView({ visible }: { visible: boolean }) {
   const [address, setAddress] = useState("");
   const [isOpen, setIsOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [tabs, setTabs] = useState<Array<{ id: string; url: string | null; title: string | null; active: boolean }>>([]);
+  const [search, setSearch] = useState<BrowserSearchState | null>(null);
   const [title, setTitle] = useState("");
   const [frame, setFrame] = useState(0);
   const [size, setSize] = useState({ width: 1280, height: 800 });
@@ -386,6 +389,8 @@ function BrowserView({ visible }: { visible: boolean }) {
 
   const applyStatus = useCallback((status: Awaited<ReturnType<typeof api.browserStatus>>): void => {
     setIsOpen(status.open);
+    setLoading(status.loading);
+    setTabs(status.tabs);
     setTitle(status.title ?? "");
     setSize({ width: status.width, height: status.height });
     if (status.url !== null && !editing.current) setAddress(status.url);
@@ -408,6 +413,19 @@ function BrowserView({ visible }: { visible: boolean }) {
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
   }, [visible, applyStatus]);
+
+  // The engine list and preference load once the panel is first shown.
+  useEffect(() => {
+    if (!visible || search !== null) return;
+    api.browserSearchState().then(setSearch).catch(() => undefined);
+  }, [visible, search]);
+
+  const chooseEngine = (id: string): void => {
+    api
+      .browserSetSearch({ preferred: id === "" ? null : id })
+      .then(setSearch)
+      .catch((failure: unknown) => setError(errorText(failure)));
+  };
 
   const run = (work: Promise<Awaited<ReturnType<typeof api.browserStatus>>>): void => {
     setError(null);
@@ -550,8 +568,44 @@ function BrowserView({ visible }: { visible: boolean }) {
           data-testid="browser-address"
           aria-label="Address"
         />
+        {loading && <span className="shrink-0 animate-pulse font-mono text-[10px] text-accent" data-testid="browser-loading" role="status">Loading…</span>}
         {title !== "" && <span className="hidden max-w-[240px] truncate font-mono text-[10px] text-faint md:inline">{title}</span>}
+        {search !== null && (
+          <select
+            value={search.config.preferred ?? ""}
+            onChange={(event) => chooseEngine(event.target.value)}
+            className="h-6 max-w-[110px] shrink-0 rounded-sm border border-line bg-surface-2 px-1 font-mono text-[10px] text-muted outline-none focus:border-accent"
+            data-testid="browser-engine"
+            aria-label="Preferred search engine"
+            title="Search engine for words typed in the address bar. Engines that show a bot check are skipped for a while."
+          >
+            <option value="">Auto</option>
+            {search.engines.map((engine) => (
+              <option key={engine.id} value={engine.id}>
+                {engine.label}
+                {search.health[engine.id] !== undefined ? " (paused)" : ""}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {isOpen && tabs.length > 0 && (
+        <div className="flex h-6 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1" data-testid="browser-tabs" role="tablist">
+          {tabs.map((tab) => (
+            <div key={tab.id} className={"flex max-w-[160px] shrink-0 items-center rounded-sm border px-1 font-mono text-[10px] " + (tab.active ? "border-accent/60 bg-surface-2 text-fg" : "border-transparent text-muted hover:text-fg")}>
+              <button type="button" role="tab" aria-selected={tab.active} className="min-w-0 truncate" onClick={() => run(api.browserActivateTab(tab.id))} data-testid="browser-tab" title={tab.url ?? ""}>
+                {tab.title !== null && tab.title !== "" ? tab.title : (tab.url ?? "New tab")}
+              </button>
+              <button type="button" aria-label="Close tab" className="ml-1 text-faint hover:text-fg" onClick={() => run(api.browserCloseTab(tab.id))} data-testid="browser-tab-close">
+                ×
+              </button>
+            </div>
+          ))}
+          <button type="button" aria-label="New tab" className="shrink-0 px-1.5 font-mono text-[12px] text-muted hover:text-fg" onClick={() => run(api.browserNewTab())} data-testid="browser-tab-new">
+            +
+          </button>
+        </div>
+      )}
       {error !== null && (
         <div className="shrink-0 border-b border-line px-2 py-1 font-mono text-[10px] text-danger" data-testid="browser-error">
           {error}

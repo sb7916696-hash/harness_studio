@@ -17,6 +17,7 @@ import { bashOutputTool, killShellTool } from "./background-shells.js";
 import { notebookEditTool } from "./notebook.js";
 import { webFetchTool } from "./webfetch.js";
 import { webSearchTool } from "./websearch.js";
+import { webCrawlTool } from "./webcrawl.js";
 import { todoTool } from "./todo.js";
 import { skillTool } from "./skill.js";
 import { taskTool } from "./task.js";
@@ -49,7 +50,7 @@ export interface BuiltinToolsExtras {
 export function createBuiltinTools(extras: BuiltinToolsExtras = {}): BuiltinTool[] {
   const tools: BuiltinTool[] = [
     readTool, writeTool, editTool, notebookEditTool, globTool, grepTool, bashTool, bashOutputTool, killShellTool,
-    webFetchTool, webSearchTool, todoTool,
+    webFetchTool, webSearchTool, webCrawlTool, todoTool,
   ];
   if (extras.skillBodies !== undefined) tools.push(skillTool(() => extras.skillBodies!.values()));
   if (extras.subagents !== undefined) {

@@ -20,8 +20,8 @@ import { buildHandoff, hasWorkSoFar, renderHandoff, type TaskHandoff } from "@ha
 import { tierOf, type Tier } from "../model-pool.js";
 import { fitFor, levelIndex, levelResolver, type Level, type LevelResult } from "./levels.js";
 import { buildTaskPrompt, keepsRequestVerbatim, type BuiltPrompt } from "./prompt-builder.js";
-import { buildContinuity, planFallback, renderContinuity, type FailedParty, type FallbackCandidate, type FallbackPlan, type FallbackTask } from "./fallback.js";
-import { checkFit, estimateUsage, restKeyFor, scopeOfFailure, type FitResult, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type UsageEstimate } from "./quota-policy.js";
+import { buildContinuity, deriveRemaining, planFallback, renderContinuity, type FailedParty, type FallbackCandidate, type FallbackPlan, type FallbackTask } from "./fallback.js";
+import { checkFit, estimateUsage, limitFromUserSettings, restKeyFor, scopeOfFailure, scopeSnapshots, USER_LIMITS_SUBJECT, type FitResult, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type UsageEstimate } from "./quota-policy.js";
 import { tieBreakByReliability } from "../outcomes/tiebreak.js";
 import { cliTextStream, type CliLaunch, type Way } from "./cli-text.js";
 import { supplyContext, taskNeedsOf } from "./bridge.js";
@@ -32,11 +32,11 @@ import { purposeTitle } from "./purpose.js";
 import { prepareApp, type ControlCandidate } from "./route-prep.js";
 import { wayMayAct } from "./connect.js";
 import { openCodeServerStream } from "./opencode-server.js";
-import { acpBrainStream } from "./acp-brain.js";
+import { acpBrainStream, liveSessions } from "./acp-brain.js";
 import { mcpAgentStream } from "./mcp-agent.js";
 import { ptyAgentStream } from "./pty-agent.js";
 import { agentEnv } from "../agents.js";
-import { describeChanges, diffSnapshot, takeSnapshot, type Snapshot } from "./snapshot.js";
+import { describeChanges, diffSnapshot, snapshotDiffs, takeSnapshot, type Snapshot } from "./snapshot.js";
 import type { Connections } from "./connect.js";
 import { namedFiles, taskBrief } from "./brief.js";
 import { isConversation, ratePrompt, type Difficulty, type Rating } from "./rate.js";
@@ -136,6 +136,14 @@ export interface RouteLive {
   fileChanges(): Array<{ path: string; status: "created" | "modified" | "deleted"; contentHash?: string }> | null;
   /** The workspace lease fence of the live attempt. */
   fence(): number | null;
+  /** Diffs of the files changed so far in this turn (from the harness's checkpoints), when the session can make them. */
+  diffs?(): Array<{ path: string; diff: string }> | null;
+  /** The user approved a lower-quality continuation of this task (TaskStore.approve): the fallback policy may take it. */
+  approvedDowngrade?(): boolean;
+  /** A resumed task starts from this continuation (only the remaining work), built from the saved task record. */
+  resumeContinuity?(): { text: string; hash: string } | null;
+  /** Remaining work the harness itself knows (e.g. the verification failure text). */
+  extraRemaining?(): string[];
 }
 
 export interface RouteState {
@@ -319,12 +327,22 @@ export class ModelRouter {
     this.quota = ledger;
   }
 
+  /** (b) Feeds the user's configured daily token limit into the ledger (quota-policy.ts limitFromUserSettings); clears it when the user removed it. */
+  syncUserLimits(): void {
+    if (this.quota === null) return;
+    const lim = limitFromUserSettings(this.limits());
+    if (lim === null) this.quota.clearLimit("account", USER_LIMITS_SUBJECT);
+    else this.quota.setLimit(lim);
+  }
+
   /** Whether a task of this estimate fits what is known about the candidate's application, provider and model (never invents a figure). */
   private fitOf(c: ModelCandidate, est: UsageEstimate): { fit: FitResult; snaps: QuotaSnapshot[] } | null {
     if (this.quota === null) return null;
     const id = identityOf(c);
     const now = Date.now();
-    const snaps = [this.quota.snapshot("application", id.appId, now), this.quota.snapshot("provider", id.appId, now), this.quota.snapshot("model", c.key, now)];
+    const snaps = scopeSnapshots(this.quota, { appId: id.appId, providerId: id.appId, modelKey: c.key }, now);
+    // The user's own daily token limit (Routing settings), when one is set: one allowance for all routed work.
+    if (this.quota.known().some((k) => k.scope === "account" && k.subject === USER_LIMITS_SUBJECT)) snaps.push(this.quota.snapshot("account", USER_LIMITS_SUBJECT, now));
     return { fit: checkFit(snaps, est, now, { safetyMarginMs: this.router.windowSettings.safetyMarginMs, canCheckpoint: this.router.windowSettings.canCheckpoint }), snaps };
   }
 
@@ -544,10 +562,15 @@ export class ModelRouter {
       delete state.prepared;
       delete state.built;
       delete state.continuity;
+      // A resumed task (POST /api/tasks/:id/resume) begins from its saved continuation: only the remaining work, never a redo.
+      const resumed = state.live?.()?.resumeContinuity?.() ?? null;
+      if (resumed !== null) state.continuity = resumed;
       state.triedKeys = new Set();
       state.taskTokens = 0;
       const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
       state.queue = await rankFor(rating.level);
+      // The user's own token limit (Routing settings) is a ledger limit too, read afresh each prompt (evidence "assumed": it is the user's ceiling, not a provider figure).
+      this.syncUserLimits();
       // The routing brain (OpenClaw) may advise: a different level, or the application the user named. It never blocks and never decides alone.
       let brainNote = "";
       if (!chat && this.brain !== null) {
@@ -718,6 +741,7 @@ export class ModelRouter {
         if (this.quota !== null && state.conversation !== true) {
           this.quota.record("model", c.key, Date.now(), { requests: 1, tokens: stepTokens });
           this.quota.record("application", who.appId, Date.now(), { requests: 1, tokens: stepTokens });
+          this.quota.record("account", USER_LIMITS_SUBJECT, Date.now(), { requests: 1, tokens: stepTokens });
         }
         this.router.clearStrikes(c.key);
         this.router.noteAnswer(c.key, c.kind, Date.now() - started, state.current === null);
@@ -787,7 +811,7 @@ export class ModelRouter {
       }
       if (takeTo !== null && levelIndex(takeTo.level) < levelIndex(c.level)) yield { type: "thinking-delta", text: "Downgrade: " + c.label + " (level " + c.level + ") -> " + takeTo.key + " (level " + takeTo.level + "), recorded on the task" + (plan?.kind === "needs-approval" ? " (a short-lived limit, so the user's approval is not asked)" : "") + ".\n" };
       const nextC = needsApproval ? undefined : state.queue.find((q) => this.router.restOf(q.key) === undefined);
-      const continuity = this.continuityFor(state, c, who, handoff, scope, failure.failed === true ? failure.reason : failure.state + ": " + failure.reason, cwd);
+      const continuity = this.continuityFor(state, c, who, handoff, scope, failure.failed === true ? failure.reason : failure.state + ": " + failure.reason, cwd, guard);
       if (continuity !== null) state.continuity = { text: renderContinuity(continuity.payload), hash: continuity.payload.hash };
       const tier = nextC === undefined ? "none-left" : plan?.kind === "switch" && plan.to.key === nextC.key ? plan.tier : identityOf(nextC).appId === who.appId ? "same-app-other-model" : "other-app";
       state.live?.()?.attemptFailed({ key: c.key, appId: who.appId, modelId: who.modelId, scope, state: failedState, reason: failure.reason, exhausted, to: nextC?.key ?? null, tier, continuity: continuity === null ? null : { hash: continuity.payload.hash, completed: continuity.payload.completed, remaining: continuity.payload.remaining, fileChanges: continuity.payload.fileChanges, tests: continuity.payload.tests.map((t) => ({ command: t.command, result: t.result })) } });
@@ -816,7 +840,7 @@ export class ModelRouter {
     });
     const failed: FailedParty = { appId: who.appId, providerId: who.appId, modelId: who.modelId, level: c.level, scope, reason: reason.slice(0, 200) };
     const task: FallbackTask = { minLevel: state.analysis.minLevel, plannedLevel: state.analysis.complexity, critical: state.analysis.critical };
-    return planFallback(failed, cands, task, { excluded: [...(state.triedKeys ?? [])] });
+    return planFallback(failed, cands, task, { excluded: [...(state.triedKeys ?? [])], approvedDowngrade: state.live?.()?.approvedDowngrade?.() === true });
   }
 
   /**
@@ -824,7 +848,7 @@ export class ModelRouter {
    * the file changes (from the live task's checkpoint marks when it has them, else from what the tool ledger shows), and why the app stopped.
    * Null when nothing had been done yet: the next candidate then simply gets the whole task.
    */
-  private continuityFor(state: RouteState, c: ModelCandidate, who: { appId: string; modelId: string | null }, handoff: TaskHandoff | null, scope: QuotaScope, reason: string, cwd: string): { payload: ReturnType<typeof buildContinuity> } | null {
+  private continuityFor(state: RouteState, c: ModelCandidate, who: { appId: string; modelId: string | null }, handoff: TaskHandoff | null, scope: QuotaScope, reason: string, cwd: string, guard: GuardRef = {}): { payload: ReturnType<typeof buildContinuity> } | null {
     if (state.analysis === undefined || handoff === null) return null;
     const live = state.live?.();
     const marks = live?.fileChanges() ?? null;
@@ -836,15 +860,40 @@ export class ModelRouter {
       approvedPrompt: { text: state.built?.text ?? "", hash: state.built?.hash ?? "", version: state.built?.version ?? "" },
       objective: state.analysis.objective,
       completed: dedupe([...handoff.completedSideEffects, ...handoff.plan.completed]),
-      remaining: dedupe([...handoff.plan.pending, ...handoff.nextActions]),
+      remaining: dedupe([...handoff.plan.pending, ...handoff.nextActions, ...(live?.extraRemaining?.() ?? []), ...deriveRemaining(state.analysis.request, [...handoff.completedSideEffects, ...handoff.plan.completed], fileChanges)]),
       fileChanges,
-      diffs: [],
+      diffs: this.diffsFor(live, guard),
       tests: handoff.tests.map((t) => ({ command: t.command, result: t.result })),
-      sessionState: { sessionId: state.key, sessionStatus: "unknown" },
+      sessionState: { sessionId: state.key, sessionStatus: this.sessionStatusOf(c, who.appId, cwd) },
       failed: { appId: who.appId, providerId: who.appId, modelId: who.modelId, scope, reason: reason.slice(0, 200) },
       workspace: { path: cwd, leaseFence: live?.fence() ?? null },
     });
     return { payload };
+  }
+
+  /** Diffs for the continuity payload: the harness's own checkpoint diffs (live task) first, then the CLI guard's folder snapshot for the paths not covered. Empty when neither exists. */
+  private diffsFor(live: RouteLive | undefined, guard: GuardRef): Array<{ path: string; diff: string }> {
+    const out: Array<{ path: string; diff: string }> = [];
+    try {
+      out.push(...(live?.diffs?.() ?? []));
+    } catch { /* a diff that cannot be made is left out */ }
+    try {
+      if (guard.snap !== undefined) for (const d of snapshotDiffs(guard.snap)) if (!out.some((o) => o.path === d.path)) out.push(d);
+    } catch { /* idem */ }
+    return out.slice(0, 40);
+  }
+
+  /**
+   * Whether the failed attempt's session is still there, asked of the connection where it can say (an ACP agent keeps a live session per
+   * chat: acp-brain liveSessions). Every other way (one-shot CLI, API call, desktop window) has no session to ask: "unknown", not a guess.
+   */
+  private sessionStatusOf(c: ModelCandidate, appId: string, cwd: string): "live" | "expired" | "closed" | "unknown" {
+    if (identityOf(c).transport !== "CLI-ACP") return "unknown";
+    try {
+      return liveSessions().some((s) => s.agentId === appId && s.cwd === cwd) ? "live" : "closed";
+    } catch {
+      return "unknown";
+    }
   }
 
   private noteHandoff(state: RouteState, req: HarnessModelRequest, cwd: string, from: { appId: string; modelId: string | null }, reason: string): TaskHandoff | null {
@@ -896,9 +945,12 @@ export class ModelRouter {
 
   private open(c: ModelCandidate, req: HarnessModelRequest, cwd: string, signal: AbortSignal, resolve: Resolve, guard: GuardRef = {}, sessionKey = "default", launch?: CliLaunch): AsyncIterable<ProviderEvent> {
     if (c.kind === "direct") {
+      const quota = this.quota;
       return (async function* () {
         const { adapter, model, auth } = await resolve(c.model.providerId, c.model.modelId);
-        yield* adapter.stream({ ...req, model: model.id }, auth, signal);
+        // The provider's documented rate-limit headers go into the ledger (evidence "provider-header"), at the model's own key.
+        const withHook = quota === null ? auth : { ...auth, onRateLimit: (info: Parameters<QuotaLedger["observeRateLimit"]>[2]) => quota.observeRateLimit("model", c.key, info) };
+        yield* adapter.stream({ ...req, model: model.id }, withHook, signal);
       })();
     }
     if (c.kind === "desktop-text") {
@@ -939,6 +991,8 @@ function withTaskBrief(req: HarnessModelRequest, brief: string): HarnessModelReq
 /** Where a guarded run leaves its report when it can't hand it over itself (it failed or was stopped). */
 interface GuardRef {
   report?: string;
+  /** The folder copy taken before the agent ran (its diffs feed the continuity payload). */
+  snap?: Snapshot;
 }
 
 /**
@@ -953,6 +1007,7 @@ async function* guarded(inner: () => AsyncIterable<ProviderEvent>, cwd: string, 
     yield { type: "error", error: { kind: "invalid_request", detail: "THE-VEL could not copy the folder before letting " + who + " edit it (" + (e as Error).message + "), so it was not run." } };
     return;
   }
+  ref.snap = snap;
   const report = (): string => {
     try {
       return describeChanges(who, snap, diffSnapshot(snap));

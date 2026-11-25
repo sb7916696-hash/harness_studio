@@ -1,0 +1,66 @@
+{
+  "_doc": "Registry of the GGUF models the local brain (llama-server on 127.0.0.1:8089) can serve. Used by start-llama-server.ps1 (-Model <name>) and scripts/live/model_eval.py. `default` is what start-botpsy-llama-server.ps1 (the launcher scripts/stack.mjs calls) starts when BRAIN_MODEL is not set. `sampler` = server-side defaults from the model card (the decision backend overrides temperature to 0 per request). `ctx` is a deliberate CPU budget (OpenClaw's brain-agent prompt is about 8k tokens). Evidence for the default: docs/engineering/live/brain-model-selection.md.",
+  "default": "botpsy-0.8b",
+  "models": {
+    "botpsy-0.8b": {
+      "gguf": "D:\\models\\botpsy-0.8b\\botpsy-0.8b-q8_0.gguf",
+      "alias": "botpsy-0.8b",
+      "display": "BotPsy 0.8B (Q8_0)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.3", "--top-p", "0.95", "--top-k", "20", "--presence-penalty", "1.5"],
+      "license": "Apache-2.0",
+      "source": "qvac/BotPsy-0.8B-GGUFs@17bb36aa29c58fcde8e321aaaad3f2f7372aa655",
+      "sha256": "3ad45ab73cc5a45a200cda373f9cf7262741cc005b6e32b3a6221cb0c28e06be"
+    },
+    "qwen3.5-4b": {
+      "gguf": "D:\\models\\qwen3.5-4b\\Qwen3.5-4B-Q4_K_M.gguf",
+      "alias": "qwen3.5-4b",
+      "display": "Qwen3.5 4B (Q4_K_M)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--presence-penalty", "1.5"],
+      "license": "Apache-2.0",
+      "source": "unsloth/Qwen3.5-4B-GGUF@e87f176479d0855a907a41277aca2f8ee7a09523",
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+    },
+    "qwen3.5-2b": {
+      "gguf": "D:\\models\\qwen3.5-2b\\Qwen3.5-2B-Q4_K_M.gguf",
+      "alias": "qwen3.5-2b",
+      "display": "Qwen3.5 2B (Q4_K_M)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20", "--presence-penalty", "1.5"],
+      "license": "Apache-2.0",
+      "source": "unsloth/Qwen3.5-2B-GGUF@f6d5376be1edb4d416d56da11e5397a961aca8ae",
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+    },
+    "qwen3-4b-instruct-2507": {
+      "gguf": "D:\\models\\qwen3-4b-instruct-2507\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+      "alias": "qwen3-4b-instruct-2507",
+      "display": "Qwen3 4B Instruct 2507 (Q4_K_M)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20"],
+      "license": "Apache-2.0",
+      "source": "unsloth/Qwen3-4B-Instruct-2507-GGUF@a06e946bb6b655725eafa393f4a9745d460374c9",
+      "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+    },
+    "phi-4-mini": {
+      "gguf": "D:\\models\\phi-4-mini\\Phi-4-mini-instruct-Q4_K_M.gguf",
+      "alias": "phi-4-mini",
+      "display": "Phi-4-mini-instruct 3.8B (Q4_K_M)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.3"],
+      "license": "MIT",
+      "source": "unsloth/Phi-4-mini-instruct-GGUF@78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+      "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+    },
+    "granite-4.0-micro": {
+      "gguf": "D:\\models\\granite-4.0-micro\\granite-4.0-micro-Q4_K_M.gguf",
+      "alias": "granite-4.0-micro",
+      "display": "IBM Granite 4.0 micro 3B (Q4_K_M)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.3"],
+      "license": "Apache-2.0",
+      "source": "ibm-granite/granite-4.0-micro-GGUF@55cded3dcb8ab9f0fdd5373f4e960ffb7fda1c61",
+      "sha256": "97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb"
+    }
+  }
+}

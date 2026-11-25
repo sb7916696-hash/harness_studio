@@ -13,6 +13,7 @@ import {
   BrowserSelectBodySchema,
   BrowserSelectionResponseSchema,
   BrowserStatusResponseSchema,
+  BrowserTabBodySchema,
   OkResponseSchema,
   TerminalCreateBodySchema,
   TerminalCreateResponseSchema,
@@ -20,10 +21,32 @@ import {
   TerminalResizeBodySchema,
 } from "@harness-studio/shared";
 import type { ServerContext } from "../context.js";
+import type { BrowserController } from "../browser/controller.js";
 import { buildSelectionPayload, countRedactions, selectionToPrompt } from "../browser/selection-payload.js";
 import { badRequest, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
 
 const IdParams = z.object({ id: z.string().min(1) });
+
+/** What the address bar did, in words, with the engine used and the engines skipped. */
+function navigationOf(opened: Awaited<ReturnType<BrowserController["open"]>>, typed: string) {
+  const label = opened.engineLabel ?? "DuckDuckGo";
+  const skippedText = (opened.skipped ?? []).length > 0 ? " (" + (opened.skipped ?? []).map((x) => x.engine + ": " + x.reason).join("; ") + ")" : "";
+  let notice: string | undefined;
+  if (opened.challenge === true) {
+    notice = "Every search engine tried showed a bot check, so no results could be loaded" + skippedText + ". Nothing was bypassed. Try again later or pick another engine.";
+  } else if (opened.fellBack) {
+    notice = "Could not find a website at " + typed.trim() + ", so " + label + " was searched for it instead" + skippedText + ".";
+  } else if (opened.kind === "search") {
+    notice = "Searched " + label + " for " + (opened.query ?? typed.trim()) + (skippedText !== "" ? skippedText : "") + ".";
+  }
+  return {
+    kind: opened.kind,
+    ...(opened.query !== undefined ? { query: opened.query } : {}),
+    fellBack: opened.fellBack,
+    ...(notice !== undefined ? { notice } : {}),
+    ...(opened.kind === "search" ? { engine: label, ...(opened.skipped !== undefined ? { skipped: opened.skipped } : {}), ...(opened.challenge === true ? { challenge: true } : {}) } : {}),
+  };
+}
 
 export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): void {
   // ---- terminal ----
@@ -88,15 +111,41 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
     } catch (e) {
       throw badRequest((e as Error).message.split("\n")[0] ?? "Navigation failed");
     }
-    const notice = opened.fellBack
-      ? "Could not find a website at " + url.trim() + ", so DuckDuckGo was searched for it instead."
-      : opened.kind === "search"
-        ? "Searched DuckDuckGo for " + (opened.query ?? url.trim()) + "."
-        : undefined;
+    return sendParsed(reply, BrowserStatusResponseSchema, { ...(await ctx.browser.status()), navigation: navigationOf(opened, url) });
+  });
+
+  app.post("/api/browser/tabs", async (request, reply) => {
+    const { url } = parseBody(BrowserTabBodySchema, request.body ?? {});
+    let opened;
+    try {
+      opened = await ctx.browser.newTab(url);
+    } catch (e) {
+      throw badRequest((e as Error).message.split("\n")[0] ?? "Could not open a tab");
+    }
     return sendParsed(reply, BrowserStatusResponseSchema, {
       ...(await ctx.browser.status()),
-      navigation: { kind: opened.kind, ...(opened.query !== undefined ? { query: opened.query } : {}), fellBack: opened.fellBack, ...(notice !== undefined ? { notice } : {}) },
+      ...(opened !== null ? { navigation: navigationOf(opened, url ?? "") } : {}),
     });
+  });
+
+  app.post("/api/browser/tabs/:id/activate", async (request, reply) => {
+    const { id } = parseParams(IdParams, request.params);
+    try {
+      await ctx.browser.activateTab(id);
+    } catch (e) {
+      throw notFound((e as Error).message);
+    }
+    return sendParsed(reply, BrowserStatusResponseSchema, await ctx.browser.status());
+  });
+
+  app.delete("/api/browser/tabs/:id", async (request, reply) => {
+    const { id } = parseParams(IdParams, request.params);
+    try {
+      await ctx.browser.closeTab(id);
+    } catch (e) {
+      throw notFound((e as Error).message);
+    }
+    return sendParsed(reply, BrowserStatusResponseSchema, await ctx.browser.status());
   });
 
   app.post("/api/browser/action", async (request, reply) => {

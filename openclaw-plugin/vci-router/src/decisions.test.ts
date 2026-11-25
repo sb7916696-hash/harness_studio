@@ -4,7 +4,8 @@ import path from "node:path";
 import type { DecisionBatchV2 } from "openclaw/plugin-sdk/decisions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createVciProvider } from "./decisions.js";
-import type { DecidePayload, WorkerAnswer } from "./protocol.js";
+import type { FailureRecord } from "./causes.js";
+import { VciWorkerError, type DecidePayload, type WorkerAnswer } from "./protocol.js";
 import {
   errorBatch,
   fakeWorkerConfig,
@@ -153,6 +154,7 @@ describe("question mapping", () => {
       expect(await provider.evaluate(batch, providerContext())).toEqual({
         status: "unavailable",
         reason: "unsupported-input",
+        cause: "unsupported",
       });
       expect(decide).not.toHaveBeenCalled();
     },
@@ -164,6 +166,7 @@ describe("question mapping", () => {
     ).toEqual({
       status: "unavailable",
       reason: "unsupported-input",
+      cause: "unsupported",
     });
   });
 
@@ -178,6 +181,7 @@ describe("question mapping", () => {
       expect(await provider.evaluate(routeBatch("fix", ["opencode"]), providerContext())).toEqual({
         status: "unavailable",
         reason: "invalid-response",
+        cause: "invalid_reply",
       });
     }
   });
@@ -242,23 +246,26 @@ describe("with a fake worker", () => {
   });
 
   it.each([
-    ["crash-always", "", "transport"],
-    ["garbage", "", "invalid-response"],
-    ["wrong-id", "", "invalid-response"],
-    ["invalid-reply", "", "invalid-response"],
-    ["ok-false", "invalid_reply", "invalid-response"],
-    ["ok-false", "bad_request", "unsupported-input"],
-    ["ok-false", "model_error", "transport"],
-    ["ok-false", "timeout", "transport"],
-    ["ok-false", "unsupported_task", "transport"],
-    ["no-ready", "", "transport"],
+    ["crash-always", "", "transport", "unreachable"],
+    ["garbage", "", "invalid-response", "invalid_reply"],
+    ["wrong-id", "", "invalid-response", "invalid_reply"],
+    ["invalid-reply", "", "invalid-response", "invalid_reply"],
+    ["ok-false", "invalid_reply", "invalid-response", "invalid_reply"],
+    ["ok-false", "bad_request", "unsupported-input", "unsupported"],
+    ["ok-false", "model_error", "transport", "unreachable"],
+    ["ok-false", "unreachable", "transport", "unreachable"],
+    ["ok-false", "low_confidence", "transport", "low_confidence"],
+    ["ok-false", "timeout", "transport", "timeout"],
+    ["ok-false", "unsupported_task", "transport", "unreachable"],
+    ["no-ready", "", "transport", "unreachable"],
   ] as const)(
-    "is unavailable (%s %s -> %s) and never invents an answer",
-    async (mode, argument, reason) => {
+    "is unavailable (%s %s -> %s, cause %s) and never invents an answer",
+    async (mode, argument, reason, cause) => {
       const { provider } = withWorker(mode, argument);
       expect(await provider.evaluate(routeBatch("fix it"), providerContext())).toEqual({
         status: "unavailable",
         reason,
+        cause,
       });
     },
   );
@@ -269,6 +276,7 @@ describe("with a fake worker", () => {
     expect(await provider.evaluate(routeBatch("fix it"), providerContext())).toEqual({
       status: "unavailable",
       reason: "transport",
+      cause: "timeout",
     });
     expect(Date.now() - started).toBeLessThan(3000);
   });
@@ -280,7 +288,7 @@ describe("with a fake worker", () => {
         routeBatch("fix it"),
         providerContext({ deadlineMonotonicMs: performance.now() - 1 }),
       ),
-    ).toEqual({ status: "unavailable", reason: "transport" });
+    ).toEqual({ status: "unavailable", reason: "transport", cause: "timeout" });
   });
 
   it("rejects oversized input as unsupported without a model call", async () => {
@@ -288,6 +296,7 @@ describe("with a fake worker", () => {
     expect(await provider.evaluate(routeBatch("x".repeat(70_000)), providerContext())).toEqual({
       status: "unavailable",
       reason: "unsupported-input",
+      cause: "unsupported",
     });
   });
 
@@ -295,7 +304,7 @@ describe("with a fake worker", () => {
     const { provider, logs } = withWorker("ok");
     expect(
       await provider.evaluate(routeBatch("fix it"), providerContext({ isAdmissible: () => false })),
-    ).toEqual({ status: "unavailable", reason: "transport" });
+    ).toEqual({ status: "unavailable", reason: "transport", cause: "unreachable" });
     expect(logs).toEqual([]);
   });
 
@@ -317,6 +326,7 @@ describe("with a fake worker", () => {
       expect(await provider.evaluate(routeBatch("fix it"), providerContext())).toEqual({
         status: "unavailable",
         reason: "transport",
+        cause: "unreachable",
       });
     }
     expect(warn).toHaveBeenCalledTimes(1);
@@ -340,5 +350,48 @@ describe("with a fake worker", () => {
     }
     expect(all.length).toBeGreaterThan(0);
     expect(all.join("\n")).not.toContain(SECRET);
+  });
+});
+
+describe("distinct failure causes", () => {
+  it("opens a circuit after repeated unreachable failures and answers circuit_open without starting the worker", async () => {
+    const decide = vi.fn<(payload: DecidePayload) => Promise<WorkerAnswer>>();
+    decide.mockRejectedValue(new VciWorkerError("unavailable", "unreachable"));
+    let now = 1_000;
+    const records: FailureRecord[] = [];
+    const provider = createVciProvider(
+      { decide },
+      {
+        requestTimeoutMs: 1000,
+        warn: () => {},
+        record: (r) => records.push(r),
+        breaker: { threshold: 2, cooldownMs: 10_000, now: () => now },
+      },
+    );
+    const ask = () => provider.evaluate(routeBatch("fix it"), providerContext());
+    expect(await ask()).toMatchObject({ cause: "unreachable" });
+    expect(await ask()).toMatchObject({ cause: "unreachable" });
+    expect(await ask()).toEqual({ status: "unavailable", reason: "transport", cause: "circuit_open" });
+    expect(decide).toHaveBeenCalledTimes(2);
+    now += 10_001; // cooldown over: one probe goes through
+    decide.mockResolvedValue({ reply: { kind: "route", intent: "bug_fix", level: "easy", time: "short" } });
+    expect(await ask()).toMatchObject({ status: "ok" });
+    expect(decide).toHaveBeenCalledTimes(3);
+    expect(records.map((r) => r.cause)).toEqual(["unreachable", "unreachable", "circuit_open"]);
+  });
+
+  it("records the cause, the legacy reason and a hash key, never the request text", async () => {
+    const records: FailureRecord[] = [];
+    const decide = vi.fn<(payload: DecidePayload) => Promise<WorkerAnswer>>();
+    decide.mockRejectedValue(new VciWorkerError("worker-error", "low_confidence"));
+    const provider = createVciProvider(
+      { decide },
+      { requestTimeoutMs: 1000, warn: () => {}, record: (r) => records.push(r) },
+    );
+    await provider.evaluate(routeBatch(`Fix ${SECRET}`), providerContext());
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ cause: "low_confidence", reason: "transport", workerCode: "low_confidence" });
+    expect(records[0]?.key).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(records)).not.toContain(SECRET);
   });
 });

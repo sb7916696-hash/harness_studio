@@ -81,8 +81,9 @@ import type { Vault } from "../vault/vault.js";
 import { purposeTitle } from "../router/purpose.js";
 import { harnessExec } from "../router/verify.js";
 import { ledgerFor, runInTurnOutcomes, settleTurnOutcomes } from "../outcomes/index.js";
-import { changedFilesSince, checkpointMarks, finishRoutedTurn } from "./verify-turn.js";
+import { changedFilesSince, checkpointDiffs, checkpointMarks, finishRoutedTurn } from "./verify-turn.js";
 import { LiveTask } from "./live-task.js";
+import { TrajectoryRecorder } from "../rlvr/index.js";
 import type { TaskStore } from "./task-state.js";
 
 export interface CustomProviderProfile extends OpenAICompatProfile {
@@ -636,6 +637,20 @@ export class SessionRuntime {
 
   /** The live task of the routed turn in progress: the router reports each attempt to it (session/live-task.ts). */
   private activeLive: LiveTask | null = null;
+  /** Set by resumeTask: the next routed turn continues this saved task (only its remaining work) instead of starting a new one. */
+  private pendingResume: { taskId: string; approved: boolean } | null = null;
+
+  /**
+   * POST /api/tasks/:id/resume and /approve: continues a SUSPENDED / INTERRUPTED / AWAITING_APPROVAL task in this session.
+   * Starts a routed turn on the SAME task (a new attempt, lease taken or refused, continuity = remaining work). Refused when a turn runs.
+   */
+  resumeTask(taskId: string, approved: boolean): { turnId: string } | { refused: string } {
+    const rec = this.deps.tasks?.get(taskId);
+    if (rec === undefined) return { refused: "no such task" };
+    if (this.activeTurn !== null) return { refused: "this session is busy with another turn" };
+    this.pendingResume = { taskId, approved };
+    return this.startTurn(rec.request);
+  }
 
   private async runTurn(userText: string, turnId: string, modeOverride?: PermissionMode): Promise<void> {
     const restoreMode = this.mode;
@@ -650,7 +665,11 @@ export class SessionRuntime {
       let liveError: string | undefined;
       try {
         if (routed && this.deps.tasks !== undefined) {
-          const started = LiveTask.begin(this.deps.tasks, { workspace: this.workspaceRoot, request: userText, sessionId: this.sessionId, turnId });
+          const resumeReq = this.pendingResume;
+          this.pendingResume = null;
+          const started = resumeReq !== null
+            ? LiveTask.resume(this.deps.tasks, { taskId: resumeReq.taskId, sessionId: this.sessionId, turnId, approved: resumeReq.approved })
+            : LiveTask.begin(this.deps.tasks, { workspace: this.workspaceRoot, request: userText, sessionId: this.sessionId, turnId });
           if (!started.ok) {
             // Another execution is writing this workspace: never two writers (docs/engineering/QUOTA_MANAGEMENT_REPORT.md, leases).
             this.publish("turn.error", { turnId, message: "Not started: " + started.reason });
@@ -658,6 +677,8 @@ export class SessionRuntime {
           }
           live = started.task;
           this.activeLive = live;
+          // A significant downgrade waits for the user: the approval request is shown in the session stream (and the Tasks tab) with the task id.
+          live.onApproval = (info) => this.publish("session.updated", { kind: "command.output", command: "task:approval", output: "Approval needed for task " + info.taskId + ". " + info.note + " Approve, resume or cancel it in Settings > Routing > Tasks (POST /api/tasks/" + info.taskId + "/approve)." });
         }
         if (modeOverride !== undefined) {
           this.permissions.setMode(modeOverride);
@@ -669,7 +690,15 @@ export class SessionRuntime {
         const before = checkpointMarks(checkpointRows());
         // The files this turn changed so far, from the checkpoint marks: what a continuation after a limit must not redo.
         live?.setProgress(() => changedFilesSince(before, checkpointRows(), this.workspaceRoot).map((f) => ({ path: f.path, status: f.change })));
+        // Their diffs (from the harness checkpoints) go into the continuity a taking-over app is given.
+        live?.setDiffs(() => checkpointDiffs(before, checkpointRows(), this.workspaceRoot, this.checkpointer.dir));
         const decisionsBefore = new Set(this.deps.router?.decisions ?? []);
+        const turnStartedAt = Date.now();
+        // RLVR trajectories go under the data dir only (the recorder refuses a git checkout); a failure to open it is not a failure of the turn.
+        let rlvrRecorder: TrajectoryRecorder | null = null;
+        try {
+          if (routed && (this.deps.dataRoot !== undefined || process.env.VITEST === undefined)) rlvrRecorder = new TrajectoryRecorder(this.deps.dataRoot ?? defaultDataDir());
+        } catch { /* recording off */ }
         const result = await loop.run(userText);
         liveStop = result.stopReason;
         liveError = result.error;
@@ -696,6 +725,7 @@ export class SessionRuntime {
             exec: harnessExec(this.permissions, bashTool, this.workspaceRoot),
             repair: async (prompt) => {
               scope.round++;
+              live?.noteVerificationFailure(prompt);
               this.publish("session.updated", { kind: "user.injected", id: "verify-" + crypto.randomUUID().slice(0, 8), text: prompt });
               const repaired = await loop.run(prompt);
               turnIndex = repaired.turns;
@@ -720,6 +750,7 @@ export class SessionRuntime {
               },
             },
             ...(this.deps.log !== undefined ? { log: this.deps.log } : {}),
+            ...(rlvrRecorder !== null && live !== null ? { rlvr: { recorder: rlvrRecorder, ids: () => live!.ids(), startedAt: turnStartedAt } } : {}),
           });
           liveVerification = finished.verification;
         }

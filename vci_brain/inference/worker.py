@@ -168,7 +168,7 @@ def main(argv=None) -> int:
         backend = make_backend(args.backend, args.model, threads, **({"unconstrained": True} if args.unconstrained else {}))
     except Exception as e:  # noqa: BLE001
         log("could not load the backend:", repr(e))
-        real_out.write((json.dumps({"op": "error", "error": {"code": "model_error", "message": f"{type(e).__name__}: {e}"}}, ensure_ascii=True) + "\n").encode("ascii"))
+        real_out.write((json.dumps({"op": "error", "error": {"code": e.code if isinstance(e, BackendError) else "model_error", "message": f"{type(e).__name__}: {e}"}}, ensure_ascii=True) + "\n").encode("ascii"))
         real_out.flush()
         return 2
     for note in backend.notes:

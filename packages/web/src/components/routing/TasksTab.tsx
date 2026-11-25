@@ -51,6 +51,46 @@ function attemptTone(state: string): Tone {
   return "warn";
 }
 
+const RESUMABLE: ReadonlyArray<TaskView["status"]> = ["SUSPENDED", "INTERRUPTED", "CHECKPOINTED"];
+const CANCELLABLE: ReadonlyArray<TaskView["status"]> = ["PLANNED", "RUNNING", "CHECKPOINTED", "SUSPENDED", "AWAITING_APPROVAL", "INTERRUPTED", "VERIFYING", "NEEDS_REVIEW"];
+
+/** Approve a paused downgrade / resume the remaining work / cancel. The server decides (409 with a reason when it must refuse); the answer is shown as it came. */
+function TaskActions({ id, status, onDone }: { id: string; status: TaskView["status"]; onDone: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = (action: "approve" | "resume" | "cancel") => {
+    setBusy(action);
+    setResult(null);
+    void api
+      .taskAction(id, action)
+      .then((r) => setResult({ ok: true, text: r.unchanged ? "Nothing changed: " + r.message + " (now " + r.status + ")." : r.message + " (now " + r.status + ")." }))
+      .catch((e: unknown) => setResult({ ok: false, text: String((e as Error).message ?? e) }))
+      .finally(() => {
+        setBusy(null);
+        onDone();
+      });
+  };
+  const awaiting = status === "AWAITING_APPROVAL";
+  const canResume = RESUMABLE.includes(status);
+  const canCancel = CANCELLABLE.includes(status);
+  if (!awaiting && !canResume && !canCancel && result === null) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid="task-actions">
+      {awaiting && (
+        <div className="break-words rounded-sm border border-warn/40 p-1 text-warn" data-testid="task-approval-request">
+          Approval requested: this task paused instead of silently continuing on a much weaker model. Approve a lower-quality continuation (only the remaining work is done), or cancel it.
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {awaiting && <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => run("approve")} data-testid="task-approve">Approve lower-quality continuation</button>}
+        {canResume && <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => run("resume")} data-testid="task-resume">Resume remaining work</button>}
+        {canCancel && <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => run("cancel")} data-testid="task-cancel">Cancel task</button>}
+      </div>
+      {result !== null && <div role="status" className={"break-words " + (result.ok ? "text-fg" : "text-danger")} data-testid="task-action-result" data-ok={String(result.ok)}>{result.text}</div>}
+    </div>
+  );
+}
+
 function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const [data, setData] = useState<TaskDetailResponse["task"] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +120,7 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
       <div className="break-words text-[11px] text-fg" data-testid="task-detail-request">{data.request}</div>
       {data.note !== null && <div className="break-words rounded-sm border border-warn/40 p-1 text-warn" data-testid="task-note">{data.note}</div>}
+      <TaskActions id={data.taskId} status={data.status} onDone={load} />
 
       <Section title={"Attempts (" + data.attempts.length + ")"} testId="task-attempts">
         {data.attempts.length === 0 && <None text="No attempt has started." />}

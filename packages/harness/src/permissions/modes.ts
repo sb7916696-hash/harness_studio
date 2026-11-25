@@ -30,7 +30,7 @@ export const PLAN_BASH_ALLOWLIST = [
 export function categoryOf(toolName: string, isReadOnly: boolean): ToolCategory {
   if (toolName.startsWith("mcp__")) return "mcp";
   if (toolName === "Bash") return "bash";
-  if (toolName === "WebFetch" || toolName === "WebSearch" || toolName === "Browser") return "web";
+  if (toolName === "WebFetch" || toolName === "WebSearch" || toolName === "WebCrawl" || toolName === "Browser") return "web";
   if (toolName === "Computer") return "desktop";
   const sessionTools = new Set(["TodoWrite", "Task", "Skill", "AskUser", "ExitPlanMode", "BashOutput", "KillShell"]);
   if (sessionTools.has(toolName)) return "session";

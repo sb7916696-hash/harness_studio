@@ -37,15 +37,58 @@ interface ImportState {
   warnings: string[];
 }
 
-/** Expands `@path` import lines relative to the referencing file's dir. */
+function isFence(line: string): boolean {
+  return /^\s*(```|~~~)/.test(line);
+}
+
+function resolveImport(rel: string, dir: string): string {
+  if (rel.startsWith("~/") || rel.startsWith("~\\")) return path.join(os.homedir(), rel.slice(2));
+  return path.isAbsolute(rel) ? rel : path.resolve(dir, rel);
+}
+
+/** `@path` tokens inside a prose line that point at an existing file (outside `code spans`). */
+function inlineImports(line: string, dir: string): string[] {
+  const prose = line.replace(/`[^`]*`/g, "");
+  const found: string[] = [];
+  for (const m of prose.matchAll(/(?:^|\s)@(~?[\w./\\-]*[./\\][\w./\\-]*)/g)) {
+    const rel = (m[1] ?? "").replace(/[.,;:)]+$/, "");
+    if (rel === "") continue;
+    try {
+      if (fs.statSync(resolveImport(rel, dir)).isFile()) found.push(rel);
+    } catch { /* not a file: leave it as text */ }
+  }
+  return found;
+}
+
+/** Expands `@path` import lines (and inline `@path` mentions of existing files) relative to the referencing file's dir. */
 function expandImports(dir: string, text: string, state: ImportState, depth: number): string {
   if (depth > MAX_DEPTH) return "<!-- [import depth limit (5) reached] -->";
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
+  let inFence = false;
   for (const line of lines) {
-    const m = /^@([\w./\\-]+)\s*$/.exec(line.trim());
+    if (isFence(line)) {
+      inFence = !inFence;
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+    const m = /^@(~?[\w./\\-]+)\s*$/.exec(line.trim());
     if (!m || m[1] === undefined) {
       out.push(line);
+      for (const rel of inlineImports(line, dir)) {
+        const abs = resolveImport(rel, dir);
+        const key = path.resolve(abs).toLowerCase();
+        if (state.imports >= MAX_IMPORTS || state.visited.has(key)) continue;
+        const body = bufToText(abs);
+        if (body === null) continue;
+        state.imports += 1;
+        state.visited.add(key);
+        out.push(expandImports(path.dirname(abs), body, state, depth + 1));
+      }
       continue;
     }
     if (state.imports >= MAX_IMPORTS) {
@@ -53,7 +96,7 @@ function expandImports(dir: string, text: string, state: ImportState, depth: num
       continue;
     }
     const rel = m[1];
-    const abs = path.isAbsolute(rel) ? rel : path.resolve(dir, rel);
+    const abs = resolveImport(rel, dir);
     const key = path.resolve(abs).toLowerCase();
     if (state.visited.has(key)) {
       out.push("<!-- [import cycle detected: " + rel + "] -->");
@@ -70,6 +113,14 @@ function expandImports(dir: string, text: string, state: ImportState, depth: num
     out.push(expandImports(path.dirname(abs), text2, state, depth + 1));
   }
   return out.join("\n");
+}
+
+/** Reads one memory file and expands its imports; null when unreadable. */
+export function expandMemoryText(file: string, warnings: string[]): string | null {
+  const raw = bufToText(file);
+  if (raw === null) return null;
+  const state: ImportState = { imports: 0, visited: new Set([path.resolve(file).toLowerCase()]), warnings };
+  return expandImports(path.dirname(file), raw, state, 0).trim();
 }
 
 export function loadMemoryFile(workspaceRoot: string, userHome = os.homedir()): MemoryFile {

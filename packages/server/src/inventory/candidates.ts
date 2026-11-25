@@ -21,9 +21,15 @@ import { waysFor } from "../router/transports.js";
 import type { FoundCliAgent } from "../agents.js";
 import { levelResolver, levelToWire, strongestLevel, type Level } from "../router/levels.js";
 import { windowStatus, type WindowState } from "../router/window-scheduler.js";
+import { chooseWay, type WayChoice, type WayId, type WayState } from "../router/connection-ease.js";
+import { APP_REGISTRY } from "../desktop-scan.js";
 import type { AppProfile, InventoryReport } from "./types.js";
 
 export interface RouterCandidate {
+  /** When one product has several ways in (CLI and desktop), the way the router chose and why (router/connection-ease.ts). Additive. */
+  way?: WayId;
+  wayReason?: string;
+  waysConsidered?: WayChoice["considered"];
   app: string;
   appName: string;
   state: string;
@@ -61,8 +67,12 @@ export interface CandidateDeps {
   /** Agents connected as MCP workers right now. */
   workers?: () => Set<string>;
   /** Desktop apps the user allowed and connected (router/desktop): offered as `desktop` candidates. */
-  desktop?: () => Array<{ id: string; name: string }>;
+  desktop?: () => Array<{ id: string; name: string; way?: "electron-cdp" | "uia" }>;
+  /** The CLI agent id a desktop app is the same product as (the registry's `cli` link); absent: the registry is read. */
+  cliOfDesktop?: (desktopId: string) => string | null;
 }
+
+const VIA_WAY: Record<string, WayId> = { cli_acp: "acp", cli_headless: "cli-headless", local_http: "official-api" };
 
 const VIA: Record<string, string> = { acp: "cli_acp", headless: "cli_headless", worker: "mcp_server" };
 const STATE_OF: Record<string, string> = { AUTH: "needs_login", QUOTA_EXHAUSTED: "quota_exhausted", RATE_LIMITED: "rate_limited", BUSY: "busy", BILLING_REQUIRED: "billing_required" };
@@ -131,6 +141,32 @@ export async function buildCandidates(report: InventoryReport, deps: CandidateDe
       providers: [], modelCount: 0, usableModels: 1, effortLevels: [], ...(rest !== undefined ? { rest: true, rest_min: Math.max(0, Math.ceil((rest.until - now) / 60_000)), restReason: rest.reason } : {}), routable: rest === undefined,
     });
   }
+
+  // One product, one row (owner decision B): a desktop app that is the same product as a CLI agent is folded into ONE row with the
+  // easiest working way (official API/ACP > headless CLI > PTY > Electron DevTools > UI Automation); a way that failed falls down the list.
+  const cliOf = deps.cliOfDesktop ?? ((id: string) => APP_REGISTRY.find((a) => a.id === id)?.cli ?? null);
+  const dropped = new Set<RouterCandidate>();
+  for (const d of deps.desktop?.() ?? []) {
+    const cliId = cliOf(d.id);
+    const di = cliId === null ? -1 : out.findIndex((c) => c.app === cliId && c.source === "app");
+    const dIdx = out.findIndex((c) => c.app === d.id);
+    if (di < 0 || dIdx < 0 || dropped.has(out[di]!) || dropped.has(out[dIdx]!)) continue;
+    const cli = out[di]!;
+    const deskWay: WayId = d.way ?? "uia";
+    const states: WayState[] = [
+      ...(cli.via !== null && VIA_WAY[cli.via] !== undefined ? [{ way: VIA_WAY[cli.via]!, present: true, connected: cli.routable ? true : false, via: cli.app, ...(cli.routable ? {} : { note: cli.state }) } as WayState] : [{ way: "cli-headless" as WayId, present: false, connected: null, via: cli.app } as WayState]),
+      { way: deskWay, present: true, connected: true, via: d.id },
+    ];
+    const choice = chooseWay(states);
+    const keep = choice.chosen === deskWay ? dIdx : di;
+    const drop = keep === di ? dIdx : di;
+    const row = out[keep]!;
+    row.way = choice.chosen ?? deskWay;
+    row.wayReason = choice.reason;
+    row.waysConsidered = choice.considered;
+    dropped.add(out[drop]!);
+  }
+  for (let i = out.length - 1; i >= 0; i--) if (dropped.has(out[i]!)) out.splice(i, 1);
 
   // Local runtimes that answer right now: served models run over local HTTP, free and local.
   for (const rt of report.runtimes) {

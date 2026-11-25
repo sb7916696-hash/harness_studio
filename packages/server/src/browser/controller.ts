@@ -7,7 +7,8 @@
 import { z } from "zod";
 import { defineTool, errorOut, textOut, type BuiltinTool } from "@harness-studio/harness";
 import type { BrowserSelection } from "@harness-studio/shared";
-import { resolveOmnibox, searchUrl, type OmniboxResult } from "./omnibox.js";
+import { resolveOmnibox, type OmniboxResult } from "./omnibox.js";
+import { challengeOf, chainOrder, engineSearchUrl, EngineHealth, SEARCH_ENGINES, type SearchConfig, type SearchEngine } from "./search-engines.js";
 import { sanitizeSelection } from "./selection-payload.js";
 import { buildMaskScript, buildSelectionScript, CLEAR_SELECTION_SCRIPT, HIDE_OUTLINE_SCRIPT, SHOW_OUTLINE_SCRIPT, UNMASK_SCRIPT } from "./selection-script.js";
 
@@ -121,16 +122,50 @@ interface PageLike {
   hover?(selector: string, options: { timeout: number }): Promise<void>;
   selectOption?(selector: string, value: string, options: { timeout: number }): Promise<unknown>;
   on?(event: "console", listener: (message: { type(): string; text(): string }) => void): unknown;
+  waitForSelector?(selector: string, options: { timeout: number; state: "attached" }): Promise<unknown>;
+  bringToFront?(): Promise<void>;
+  close?(): Promise<void>;
+}
+
+/** One browsing profile shared by all tabs (so a sign-in in one tab holds in the others); pages the site opens join it. */
+interface ContextLike {
+  newPage(): Promise<PageLike>;
+  on?(event: "page", listener: (page: PageLike) => void): unknown;
 }
 
 interface BrowserLike {
   newPage(options: { viewport: { width: number; height: number } }): Promise<PageLike>;
+  newContext?(options: { viewport: { width: number; height: number } }): Promise<ContextLike>;
   close(): Promise<void>;
+}
+
+/** What `open` did. For a search: which engine answered, which were skipped and why, and whether only challenge pages were left. */
+export interface OpenResult extends OmniboxResult {
+  fellBack: boolean;
+  engine?: string;
+  engineLabel?: string;
+  skipped?: Array<{ engine: string; reason: string }>;
+  challenge?: boolean;
+}
+
+export interface BrowserTab {
+  id: string;
+  url: string | null;
+  title: string | null;
+  active: boolean;
 }
 
 export class BrowserController {
   private browser: BrowserLike | null = null;
+  /** The ACTIVE tab's page: every action below drives this one. */
   private page: PageLike | null = null;
+  private context: ContextLike | null = null;
+  private tabs: Array<{ id: string; page: PageLike }> = [];
+  private nextTab = 1;
+  /** Navigations in flight (domcontentloaded not yet reached). */
+  private navigating = 0;
+  private searchConfig: SearchConfig = { preferred: null, disabled: [] };
+  private readonly health = new EngineHealth();
   private starting: Promise<PageLike> | null = null;
   private lastError: string | undefined;
   /** The page's recent console output, newest last, for the agent's `console` action. */
@@ -153,26 +188,133 @@ export class BrowserController {
     } catch {
       throw new Error("Playwright is not installed. Run: npm install && npx playwright install chromium");
     }
-    try {
-      this.browser = await chromium.launch({ headless: true });
-    } catch (e) {
-      throw new Error("Chromium failed to start (" + (e as Error).message.split("\n")[0] + "). Run: npx playwright install chromium");
+    if (this.browser === null) {
+      try {
+        this.browser = await chromium.launch({ headless: true });
+      } catch (e) {
+        throw new Error("Chromium failed to start (" + (e as Error).message.split("\n")[0] + "). Run: npx playwright install chromium");
+      }
+      this.context = null;
     }
-    this.page = await this.browser.newPage({ viewport: VIEWPORT });
-    this.page.on?.("console", (message) => {
-      this.consoleLines.push("[" + message.type() + "] " + message.text().slice(0, 500));
-      if (this.consoleLines.length > 200) this.consoleLines.splice(0, this.consoleLines.length - 200);
-    });
-    return this.page;
+    // After the last tab was closed the browser is still up: open a fresh tab in the same profile.
+    if (this.context === null && this.browser.newContext !== undefined) {
+      this.context = await this.browser.newContext({ viewport: VIEWPORT });
+      this.context.on?.("page", (popup) => this.adopt(popup, true)); // a link that opens a new window becomes a tab
+    }
+    const page = this.context !== null ? await this.context.newPage() : await this.browser.newPage({ viewport: VIEWPORT });
+    return this.adopt(page, true);
   }
 
-  async status(): Promise<{ open: boolean; url: string | null; title: string | null; width: number; height: number; error?: string }> {
+  /** Registers a page as a tab (once) and optionally makes it the active one. */
+  private adopt(page: PageLike, activate: boolean): PageLike {
+    if (!this.tabs.some((t) => t.page === page)) {
+      this.tabs.push({ id: "tab-" + this.nextTab++, page });
+      page.on?.("console", (message) => {
+        this.consoleLines.push("[" + message.type() + "] " + message.text().slice(0, 500));
+        if (this.consoleLines.length > 200) this.consoleLines.splice(0, this.consoleLines.length - 200);
+      });
+    }
+    if (activate) this.page = page;
+    return page;
+  }
+
+  /** Search engine chain settings (from the user's settings; set by the route layer). */
+  setSearchConfig(config: SearchConfig): void {
+    this.searchConfig = config;
+  }
+
+  searchState(): { config: SearchConfig; engines: Array<{ id: string; label: string; url: string }>; order: string[]; health: Record<string, { state: string; reason: string; until: number }> } {
+    const health: Record<string, { state: string; reason: string; until: number }> = {};
+    for (const [id, entry] of Object.entries(this.health.snapshot())) if (entry.state !== "ok") health[id] = entry;
+    return {
+      config: this.searchConfig,
+      engines: SEARCH_ENGINES.map((e) => ({ id: e.id, label: e.label, url: e.base })),
+      order: chainOrder(this.searchConfig).map((e) => e.id),
+      health,
+    };
+  }
+
+  /** Forgets every cooldown (the user wants engines tried again). */
+  resetSearchHealth(): void {
+    this.health.clear();
+  }
+
+  private async tracking<T>(work: () => Promise<T>): Promise<T> {
+    this.navigating += 1;
+    try {
+      return await work();
+    } finally {
+      this.navigating -= 1;
+    }
+  }
+
+  /** Open tabs in order. A page set without going through `adopt` (tests) is shown as a single tab. */
+  async tabList(): Promise<BrowserTab[]> {
+    const entries = this.tabs.length > 0 ? this.tabs : this.page !== null ? [{ id: "tab-1", page: this.page }] : [];
+    const out: BrowserTab[] = [];
+    for (const entry of entries) {
+      let title: string | null = null;
+      try {
+        title = await entry.page.title();
+      } catch {
+        /* mid-navigation or closed */
+      }
+      let url: string | null = null;
+      try {
+        url = entry.page.url();
+      } catch {
+        /* closed */
+      }
+      out.push({ id: entry.id, url, title, active: entry.page === this.page });
+    }
+    return out;
+  }
+
+  /** Opens a new empty tab and makes it active; with `raw`, what was typed is opened in it. */
+  async newTab(raw?: string): Promise<OpenResult | null> {
+    await this.ensurePage();
+    const page = this.context !== null ? await this.context.newPage() : this.browser !== null ? await this.browser.newPage({ viewport: VIEWPORT }) : null;
+    if (page === null) throw new Error("The browser is not open.");
+    this.adopt(page, true);
+    this.lastSelection = null;
+    this.lastCrop = null;
+    if (raw === undefined || raw.trim() === "") return null;
+    return this.open(raw);
+  }
+
+  async activateTab(id: string): Promise<void> {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (tab === undefined) throw new Error("Unknown tab: " + id);
+    this.page = tab.page;
+    this.lastSelection = null;
+    this.lastCrop = null;
+    await tab.page.bringToFront?.().catch(() => undefined);
+  }
+
+  async closeTab(id: string): Promise<void> {
+    const index = this.tabs.findIndex((t) => t.id === id);
+    if (index < 0) throw new Error("Unknown tab: " + id);
+    const [tab] = this.tabs.splice(index, 1);
+    const wasActive = tab!.page === this.page;
+    await tab!.page.close?.().catch(() => undefined);
+    if (wasActive) {
+      const next = this.tabs[Math.min(index, this.tabs.length - 1)];
+      this.page = next?.page ?? null;
+      this.lastSelection = null;
+      this.lastCrop = null;
+      await this.page?.bringToFront?.().catch(() => undefined);
+    }
+  }
+
+  async status(): Promise<{ open: boolean; url: string | null; title: string | null; width: number; height: number; error?: string; loading: boolean; tabs: BrowserTab[] }> {
     if (this.page === null) {
       return {
         open: false,
         url: null,
         title: null,
         ...VIEWPORT,
+        loading: false,
+        tabs: await this.tabList(),
         ...(this.lastError !== undefined ? { error: this.lastError } : {}),
       };
     }
@@ -182,7 +324,17 @@ export class BrowserController {
     } catch {
       /* mid-navigation */
     }
-    return { open: true, url: this.page.url(), title, ...VIEWPORT };
+    // Loading while a navigation is in flight, or while the page itself is not yet `complete` (domcontentloaded returns earlier).
+    let loading = this.navigating > 0;
+    if (!loading) {
+      try {
+        const state = await this.page.evaluate<string>("document.readyState");
+        loading = state === "loading" || state === "interactive";
+      } catch {
+        /* no evaluate (tests) or mid-navigation */
+      }
+    }
+    return { open: true, url: this.page.url(), title, ...VIEWPORT, loading, tabs: await this.tabList() };
   }
 
   /** Address bar entry point: a full address, a domain, or a search phrase (see omnibox.ts). */
@@ -191,35 +343,99 @@ export class BrowserController {
   }
 
   /** Like `navigate`, and says what was opened. A domain that does not resolve falls back to a search for what was typed. */
-  async open(raw: string): Promise<OmniboxResult & { fellBack: boolean }> {
+  async open(raw: string): Promise<OpenResult> {
     const target = resolveOmnibox(raw);
     try {
       const page = await this.ensurePage();
       this.lastError = undefined;
-      try {
-        await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
-        return { ...target, fellBack: false };
-      } catch (e) {
-        if (target.kind !== "domain" || !/ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/i.test((e as Error).message)) throw e;
-        const query = raw.trim();
-        const search: OmniboxResult = { kind: "search", url: checkBrowserUrl(searchUrl(query)), query };
-        // Chromium is still committing its own "site can't be reached" page; a goto fired right now is cancelled by it
-        // ("interrupted by another navigation to chrome-error://..."). Wait for it to settle and try again.
-        for (let attempt = 0; ; attempt += 1) {
-          try {
-            await page.goto(search.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
-            break;
-          } catch (retry) {
-            if (attempt >= 3 || !/interrupted by another navigation/i.test((retry as Error).message)) throw retry;
-            await new Promise((resolve) => setTimeout(resolve, 400));
-          }
+      return await this.tracking(async () => {
+        if (target.kind === "search") return this.searchOpen(page, target.query ?? raw.trim(), false);
+        try {
+          await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+          return { ...target, fellBack: false };
+        } catch (e) {
+          if (target.kind !== "domain" || !/ERR_NAME_NOT_RESOLVED|ENOTFOUND|getaddrinfo/i.test((e as Error).message)) throw e;
+          return this.searchOpen(page, raw.trim(), true);
         }
-        return { ...search, fellBack: true };
-      }
+      });
     } catch (e) {
       this.lastError = (e as Error).message.split("\n")[0];
       throw e;
     }
+  }
+
+  /** goto that waits out Chromium's own error-page commit ("interrupted by another navigation to chrome-error://"). */
+  private async gotoSettled(page: PageLike, url: string): Promise<unknown> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      } catch (retry) {
+        if (attempt >= 3 || !/interrupted by another navigation/i.test((retry as Error).message)) throw retry;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+  }
+
+  /** Reads the page that just loaded: status, final address, visible text and how many results it shows. Challenge pages cost no wait. */
+  private async inspectSearchPage(page: PageLike, engine: SearchEngine, response: unknown): Promise<{ status: number | null; url: string; text: string | null; resultCount: number | null }> {
+    const status = typeof (response as { status?: unknown } | null | undefined)?.status === "function" ? (response as { status(): number }).status() : null;
+    const url = page.url();
+    const early = challengeOf({ status, url, text: null, resultCount: null });
+    if (early !== null) return { status, url, text: null, resultCount: null };
+    // Results render client-side on some engines: give them a moment before judging an empty page.
+    await page.waitForSelector?.(engine.resultSelector, { timeout: 4_000, state: "attached" }).catch(() => undefined);
+    try {
+      const seen = await page.evaluate<{ text: string; count: number }>(
+        "(() => ({ text: String((document.body && document.body.innerText) || '').slice(0, 6000), count: document.querySelectorAll(" + JSON.stringify(engine.resultSelector) + ").length }))()",
+      );
+      return { status, url: page.url(), text: seen.text, resultCount: seen.count };
+    } catch {
+      return { status, url, text: null, resultCount: null };
+    }
+  }
+
+  /**
+   * Opens a search through the engine chain: the first engine that is not cooling down and does not answer with a bot challenge wins;
+   * the rest are skipped with a reason. If only challenge pages are left, the last one stays on screen and `challenge` is set.
+   */
+  private async searchOpen(page: PageLike, query: string, fellBack: boolean): Promise<OpenResult> {
+    const skipped: Array<{ engine: string; reason: string }> = [];
+    let blocked: { engine: SearchEngine; url: string } | null = null;
+    let failure: unknown = null;
+    for (const engine of chainOrder(this.searchConfig)) {
+      const cooling = this.health.cooldown(engine.id);
+      if (cooling !== null) {
+        skipped.push({ engine: engine.label, reason: "paused (" + cooling.reason + ")" });
+        continue;
+      }
+      const url = checkBrowserUrl(engineSearchUrl(engine, query));
+      let response: unknown;
+      try {
+        response = await this.gotoSettled(page, url);
+      } catch (e) {
+        const reason = (e as Error).message.split("\n")[0] ?? "unreachable";
+        this.health.markUnreachable(engine.id, reason);
+        skipped.push({ engine: engine.label, reason });
+        failure = e;
+        continue;
+      }
+      const evidence = await this.inspectSearchPage(page, engine, response);
+      const challenge = challengeOf(evidence);
+      if (challenge !== null) {
+        this.health.markBlocked(engine.id, challenge);
+        skipped.push({ engine: engine.label, reason: "bot check: " + challenge });
+        blocked = { engine, url };
+        continue;
+      }
+      this.health.markOk(engine.id);
+      return { kind: "search", url, query, fellBack, engine: engine.id, engineLabel: engine.label, skipped, challenge: false };
+    }
+    if (blocked !== null) {
+      return { kind: "search", url: blocked.url, query, fellBack, engine: blocked.engine.id, engineLabel: blocked.engine.label, skipped, challenge: true };
+    }
+    if (failure !== null) throw failure;
+    // Every engine is paused: do not hammer them; say so.
+    return { kind: "search", url: page.url(), query, fellBack, skipped, challenge: true };
   }
 
   private requirePage(): PageLike {
@@ -248,15 +464,18 @@ export class BrowserController {
   }
 
   async back(): Promise<void> {
-    await this.requirePage().goBack({ timeout: 15_000 });
+    const page = this.requirePage();
+    await this.tracking(() => page.goBack({ timeout: 15_000 }));
   }
 
   async forward(): Promise<void> {
-    await this.requirePage().goForward({ timeout: 15_000 });
+    const page = this.requirePage();
+    await this.tracking(() => page.goForward({ timeout: 15_000 }));
   }
 
   async reload(): Promise<void> {
-    await this.requirePage().reload({ timeout: 30_000 });
+    const page = this.requirePage();
+    await this.tracking(() => page.reload({ timeout: 30_000 }));
   }
 
   async screenshot(): Promise<Buffer | null> {
@@ -374,6 +593,8 @@ export class BrowserController {
     const browser = this.browser;
     this.browser = null;
     this.page = null;
+    this.context = null;
+    this.tabs = [];
     if (browser !== null) await browser.close();
   }
 }

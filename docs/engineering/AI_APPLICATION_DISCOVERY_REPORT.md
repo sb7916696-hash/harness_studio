@@ -87,3 +87,10 @@ Provider ids such as `deepseek.auth` seen in the Codex cache are filtered from p
 - "available" for a CONNECTABLE app means reachable by its help-documented interface, not proved by a prompt.
 - Internal benchmarks are planned, not executed, by the autopilot. Desktop inspection and connection happen only after consent.
 - The Bash tool collapses `\\` in heredocs, which corrupted other agents' files too; verify regexes with backslashes after edits.
+
+## Update 2026-11-25: desktop consent default, ease ranking, electron-cdp
+
+- Owner decision: desktop control is allowed by default (one switch "Allow desktop control", off stays off); `NEEDS_CONSENT` now means "switched off by the user". The earlier statements above that desktop inspection/connection "happen only after consent" and that scans mark desktop apps `NEEDS_CONSENT` are superseded.
+- Products with CLI and desktop are one candidate row with the easiest working way (`way`, `wayReason`): API/ACP > headless CLI > PTY > Electron DevTools > UI Automation (`router/connection-ease.ts`).
+- New transport `electron-cdp` (`router/desktop/cdp-*.ts`, `hybrid-driver.ts`). Local live PASS against a fixture chat in Edge; Calculator UIA PASS; real AI apps NOT TESTED.
+- Details, sources and evidence: `docs/engineering/live/desktop-connections.md`.

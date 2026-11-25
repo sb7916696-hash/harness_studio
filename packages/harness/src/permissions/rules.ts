@@ -153,7 +153,7 @@ export function ruleMatchesSpecifier(
 ): boolean {
   if (pr.specifier === undefined) return true;
   if (pr.tool === "Bash") return input.command !== undefined && bashSpecMatches(pr.specifier, input.command);
-  if (pr.tool.startsWith("WebFetch") || pr.tool.startsWith("WebSearch")) {
+  if (pr.tool.startsWith("WebFetch") || pr.tool.startsWith("WebSearch") || pr.tool.startsWith("WebCrawl")) {
     const rest = pr.specifier.startsWith("domain:") ? pr.specifier.slice("domain:".length) : pr.specifier;
     return input.domain !== undefined && domainMatches(rest, input.domain);
   }

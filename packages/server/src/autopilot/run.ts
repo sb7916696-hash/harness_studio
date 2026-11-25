@@ -3,6 +3,7 @@
  * drives a desktop app without the user's consent, uses the terminal path, sends a real prompt or spends paid quota.
  */
 import { saveState } from "./state.js";
+import { APP_REGISTRY } from "../desktop-scan.js";
 import {
   BENCHMARK_FRESH_MS, BENCHMARK_RETRY_MS, DEFAULT_TIMEOUTS, DESKTOP_RETRY_MS, FAILING_SOURCE_AFTER, INVENTORY_FRESH_MS, SCAN_FRESH_MS,
   type AutopilotDeps, type AutopilotState, type CliAgentRef, type InventoryApp, type LevelCounts, type NewSince, type Report, type ReportFacts,
@@ -162,17 +163,22 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     if ((v?.state === "not signed in" || v?.state === "needs sign-in") && !facts.signInNeeded.some((x) => x.id === a.id)) facts.signInNeeded.push({ id: a.id, name: a.name });
   }
 
-  // 6. desktop wiring: only with the one-time consent, and only for apps whose own switch is on.
+  // 6. desktop wiring: "Allow desktop control" is on by default (owner decision); off by the user means nothing here, and a per-app switch can still exclude one app.
   await run("desktop-wiring", async () => {
     if (deps.desktop === null) return { status: "skipped", summary: "desktop driver not available", details: {} };
     const rows = await deps.desktop.list();
     facts.desktopApps = rows.filter((r) => r.installed !== false).length;
-    if (!deps.desktopConsent()) return { status: "skipped", summary: facts.desktopApps > 0 ? "desktop consent is off: " + facts.desktopApps + " desktop app(s) left alone" : "desktop consent is off, and no desktop app found", details: { desktopApps: facts.desktopApps } };
+    if (!deps.desktopConsent()) return { status: "skipped", summary: facts.desktopApps > 0 ? "Allow desktop control is switched off (by you): " + facts.desktopApps + " desktop app(s) left alone" : "Allow desktop control is switched off, and no desktop app found", details: { desktopApps: facts.desktopApps } };
     const eligible = rows.filter((r) => r.installed !== false && r.allowed);
     const off = rows.filter((r) => r.installed !== false && !r.allowed).length;
-    const todo = eligible.filter((r) => r.running && !r.ready && startedAt - (state.desktopAttempts[r.id] ?? 0) >= DESKTOP_RETRY_MS);
+    // Ease ranking (owner decision B): when the same product already has a CONNECTED command-line way (rank above DevTools and UI Automation),
+    // its window is not touched at all; the router uses the easier way. A failed or missing CLI falls down to the window.
+    const cliState = new Map(deps.connections.view().map((c) => [c.agentId, c.state]));
+    const easier = (id: string): string | null => { const cli = APP_REGISTRY.find((x) => x.id === id)?.cli; return cli !== undefined && cliState.get(cli) === "connected" ? cli : null; };
+    const skippedEasier = eligible.filter((r) => easier(r.id) !== null).map((r) => r.name + " (via " + easier(r.id) + ")");
+    const todo = eligible.filter((r) => easier(r.id) === null && r.running && !r.ready && startedAt - (state.desktopAttempts[r.id] ?? 0) >= DESKTOP_RETRY_MS);
     if (deps.dryRun === true) return { status: "skipped", summary: "dry run: would connect " + (todo.length > 0 ? todo.map((r) => r.name).join(", ") : "nothing") + " (each after a read-only inspection; " + eligible.length + " switched on, " + off + " switched off)", details: { wouldConnect: todo.map((r) => r.id) } };
-    if (todo.length === 0) return { status: "skipped", summary: eligible.length === 0 ? "consent is on but no desktop app is switched on" + (off > 0 ? " (" + off + " switched off)" : "") : "nothing to connect: " + eligible.filter((r) => r.ready).length + " ready, " + eligible.filter((r) => !r.running && !r.ready).length + " not open", details: {} };
+    if (todo.length === 0) return { status: "skipped", summary: eligible.length === 0 ? "desktop control is on but every desktop app is switched off" + (off > 0 ? " (" + off + " switched off)" : "") : "nothing to connect: " + (skippedEasier.length > 0 ? skippedEasier.length + " reached by an easier way already (" + skippedEasier.join(", ") + "), " : "") + eligible.filter((r) => r.ready).length + " ready, " + eligible.filter((r) => !r.running && !r.ready).length + " not open", details: {} };
     const out: Array<{ id: string; ok: boolean; reason: string }> = [];
     // One at a time: each connect brings a window to the front.
     for (const r of todo) {

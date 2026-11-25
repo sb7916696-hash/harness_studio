@@ -170,6 +170,9 @@ const PROBE: HarnessModelRequest = {
   messages: [{ id: "probe", role: "user", blocks: [{ kind: "text", text: "Create the file probe.txt containing the word ok." }] }],
 };
 
+/** Fresh live ACP sessions that must each pass the proof. */
+export const ACP_PROOF_SAMPLES = 2;
+
 // agy took 70–200 s for one small step here, so a try gets five minutes.
 const TRY_MS = 300_000;
 
@@ -201,41 +204,60 @@ export async function tryWay(agentId: string, way: Way, run: Runner, opts: { mod
   let error: { kind?: string; status?: number; detail: string; retryAfterMs?: number } | undefined;
   let answeredModel: string | null | undefined;
   let modelSource: "reported" | "requested" | undefined;
-  let closeProbe: (() => Promise<void>) | null = null;
   let anything = false;
+  let wroteBoth = true;
+  // Over ACP a single sample is not proof (defect D-1, 2026-11-24: OpenCode in plan mode passed one sample and
+  // then answered "plan only, approve and I'll apply it" in the real task, 4 of 6 runs): two fresh live sessions
+  // must each answer with the right command, and an answer without one ("Answered without a command") fails the way.
+  const samples = way.transport === "CLI-ACP" ? ACP_PROOF_SAMPLES : 1;
   try {
-    const probeKey = "probe-" + crypto.randomUUID();
-    const stream = way.transport === "LOCAL-HTTP"
-      ? openCodeServerStream(opts.modelId ?? "big-pickle", PROBE, dir, signal, way.structured)
-      : way.transport === "CLI-ACP"
-        ? acpBrainStream(probeKey, agentId, opts.modelId ?? null, PROBE, dir, signal)
-        : way.transport === "MCP-SERVER" && way.file !== undefined
-          ? mcpAgentStream(agentId, { file: way.file, args: way.args }, agentEnv(agentId, dir), PROBE, dir, signal)
-          : way.transport === "PTY" && way.file !== undefined
-            ? ptyAgentStream(agentId, { file: way.file, args: way.args }, agentEnv(agentId, dir), PROBE, dir, signal)
-            : cliTextStream(agentId, opts.modelId ?? null, PROBE, dir, signal, run, way);
-    closeProbe = way.transport === "CLI-ACP" ? () => closeBrain(probeKey, agentId) : way.transport === "MCP-SERVER" ? () => closeMcpAgent(agentId, dir) : null;
-    for await (const e of stream) {
-      anything = true;
-      if (e.type === "answered-by") {
-        answeredModel = e.modelId;
-        modelSource = e.modelSource;
+    for (let n = 0; n < samples; n++) {
+      let wroteNow = false;
+      const probeKey = "probe-" + crypto.randomUUID();
+      const stream = way.transport === "LOCAL-HTTP"
+        ? openCodeServerStream(opts.modelId ?? "big-pickle", PROBE, dir, signal, way.structured)
+        : way.transport === "CLI-ACP"
+          ? acpBrainStream(probeKey, agentId, opts.modelId ?? null, PROBE, dir, signal)
+          : way.transport === "MCP-SERVER" && way.file !== undefined
+            ? mcpAgentStream(agentId, { file: way.file, args: way.args }, agentEnv(agentId, dir), PROBE, dir, signal)
+            : way.transport === "PTY" && way.file !== undefined
+              ? ptyAgentStream(agentId, { file: way.file, args: way.args }, agentEnv(agentId, dir), PROBE, dir, signal)
+              : cliTextStream(agentId, opts.modelId ?? null, PROBE, dir, signal, run, way);
+      const closeProbe = way.transport === "CLI-ACP" ? () => closeBrain(probeKey, agentId) : way.transport === "MCP-SERVER" ? () => closeMcpAgent(agentId, dir) : null;
+      said = "";
+      error = undefined;
+      try {
+        for await (const e of stream) {
+          anything = true;
+          if (e.type === "answered-by") {
+            answeredModel = e.modelId;
+            modelSource = e.modelSource;
+          }
+          else if (e.type === "tool-call" && /^write$/i.test(e.name) && e.argsDelta.includes("probe.txt")) wroteNow = true;
+          else if (e.type === "text-delta") said += e.text;
+          else if (e.type === "error") error = e.error;
+        }
+      } finally {
+        await closeProbe?.();
       }
-      else if (e.type === "tool-call" && /^write$/i.test(e.name) && e.argsDelta.includes("probe.txt")) wrote = true;
-      else if (e.type === "text-delta") said += e.text;
-      else if (e.type === "error") error = e.error;
+      wrote ||= wroteNow;
+      if (!wroteNow) {
+        wroteBoth = false;
+        break;
+      }
+      if (fs.existsSync(path.join(dir, "probe.txt"))) break; // it did the work itself: nothing more to prove
     }
   } catch (e) {
     error = { detail: (e as Error).message };
+    wroteBoth = false;
   }
-  await closeProbe?.();
   const actedItself = fs.existsSync(path.join(dir, "probe.txt"));
   sandbox.dispose();
   const ms = Date.now() - started;
   // Only a model the agent reported is called the one that answered; otherwise it's the one asked for.
   const shown = answeredModel === undefined ? undefined : answeredModel === null ? null : modelSource === "reported" ? answeredModel : answeredModel + " (requested; the agent doesn't report which model answered)";
   const base = { ms, ...(shown !== undefined ? { answeredModel: shown } : {}) };
-  if (wrote || actedItself) return { ok: true, handshake: true, ...base, ...(actedItself ? { actsItself: true } : {}) };
+  if ((wrote && wroteBoth) || actedItself) return { ok: true, handshake: true, ...base, ...(actedItself ? { actsItself: true } : {}) };
   // A request too big for a model says nothing about the agent being unavailable.
   const classified = error !== undefined ? (classifyUnavailable(error) ?? undefined) : undefined;
   const unavailable = classified?.state === "CONTEXT_LIMIT" ? undefined : classified;

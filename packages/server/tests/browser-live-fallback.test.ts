@@ -14,9 +14,23 @@ describe.skipIf(!live)("live: unresolvable domain fallback", () => {
       const opened = await browser.open("this-domain-does-not-exist-vci-test.com");
       expect(opened.fellBack).toBe(true);
       expect(opened.kind).toBe("search");
-      expect((await browser.status()).url).toContain("duckduckgo.com");
+      expect(opened.engine).toBeTruthy(); // whichever engine of the chain answered (DuckDuckGo may show a bot check headless)
     } finally {
       await browser.close();
     }
   }, 120_000);
+});
+
+describe.skipIf(!live)("live: search engine chain in real headless Chromium", () => {
+  it("gets real results from some engine and names it; challenge engines are skipped, not bypassed", async () => {
+    const browser = new BrowserController();
+    try {
+      const opened = await browser.open("open source web browser");
+      console.log("LIVE-CHAIN", JSON.stringify({ engine: opened.engine, skipped: opened.skipped, challenge: opened.challenge, url: (await browser.status()).url }));
+      expect(opened.challenge).toBe(false);
+      expect(opened.engine).toBeTruthy();
+    } finally {
+      await browser.close();
+    }
+  }, 180_000);
 });

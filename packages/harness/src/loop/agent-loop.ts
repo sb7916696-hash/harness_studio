@@ -466,7 +466,8 @@ export class AgentLoop {
         // toolset = agent.tools ∩ parent suite (spec 5); filtered surface, so
         // the child model never sees — and never calls — excluded tools.
         const allowed = def.tools === undefined ? undefined : new Set(def.tools);
-        const childTools = this.opts.tools.filter((t) => allowed === undefined || allowed.has(t.name));
+        const denied = new Set(def.disallowedTools ?? []);
+        const childTools = this.opts.tools.filter((t) => (allowed === undefined || allowed.has(t.name)) && !denied.has(t.name));
         if (childTools.length === 0) {
           return { text: "", turnsUsed: 0, aborted: false, error: "Agent \"" + def.name + "\" allows no tools present in this run." };
         }

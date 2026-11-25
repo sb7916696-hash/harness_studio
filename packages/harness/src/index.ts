@@ -54,7 +54,12 @@ export { isDestructiveCommand } from "./permissions/modes.js";
 export * from "./routing/profiles.js";
 export { analyzeProjectStack, describeStack, type ProjectStack, type StackItem, type StackFamily } from "./context/project-stack.js";
 export { resolveThinking, thinkingForTask, type ThinkingLevel, type ThinkingSetting } from "./routing/thinking.js";
-export { duckDuckGoSearch, parseLiteResults, parseSearchResults, type SearchResult } from "./tools/websearch.js";
+export { duckDuckGoSearch, parseLiteResults, parseSearchResults, searchWeb, configureWebSearch, webSearchHealth, HTTP_ENGINE_IDS, type SearchResult, type SearchChainResult, type HttpEngineId } from "./tools/websearch.js";
+export { webCrawlTool, crawlSite, normalizeCrawlUrl, type CrawlResult, type CrawlOptions } from "./tools/webcrawl.js";
+export { guardedGet, WebFetchError, USER_AGENT as WEB_USER_AGENT, type GuardedOptions, type GuardedResponse } from "./net/guarded-fetch.js";
+export { htmlToMarkdown, wrapUntrusted, stripInvisible, countInstructionLike } from "./net/extract.js";
+export { parseRobots, isAllowed as robotsAllowed, RobotsCache } from "./net/robots.js";
+export { detectChallenge, EngineHealth, orderEngines, type EngineState, type HealthEntry } from "./net/search-health.js";
 export { type ModelLimitFailure, type ModelSwitch } from "./loop/agent-loop.js";
 export { copyInstallSkills, defaultDataDir, ensureGlobalHome, globalHomePaths, type GlobalHomePaths, type GlobalHomeReport } from "./global-home.js";
 export { skillRoots, type SkillRootSpec, scanSkillCatalog, type SkillHeader, type SkillBody, skillCatalogFromBodies } from "./skills/skills.js";
@@ -85,3 +90,9 @@ export { normalizeHookSettings, HOOK_EVENTS, type HookConfig, type HookEventName
 
 export { ageToolResults, DEFAULT_AGE, type AgeOptions } from "./context/aging.js";
 export { buildHandoff, renderHandoff, hasWorkSoFar, HANDOFF_SCHEMA_VERSION, type TaskHandoff } from "./context/handoff.js";
+
+// Parity pass: headless helpers, settings layers, memory hierarchy, session-info commands
+export { combinePrompt, costUsd, initRecord, resultRecord, parseStreamJsonInput, parseJsonOrFile, overBudget, readStdin } from "./headless.js";
+export { loadLayeredSettings, mergeSettings, managedSettingsPath, managedDenyRules, describeSettings, type LayeredSettings, type SettingsScope } from "./settings/layers.js";
+export { loadMemoryHierarchy, addQuickMemory, type MemoryHierarchy } from "./context/memory-hierarchy.js";
+export { formatStatus, formatContext, formatUsage, formatHooks, exportTranscript } from "./commands/session-info.js";

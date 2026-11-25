@@ -99,7 +99,10 @@ describe("grading never trusts the agent", () => {
       writeFiles(dir, { "ANSWER.json": JSON.stringify(wrong) });
       expect(gradeRepo(t, dir).patchCorrect).toBe(false);
     }
-  });
+    // Cause of the occasional 60 s timeouts: each gradeRepo runs `node --check` as its own synchronous child process per .js file (37 here) plus the
+    // hidden tests, about 60-150 ms per spawn on Windows, so 3 grades are about 14 s idle and 4x that under load (parallel test files, antivirus).
+    // The explicit limit is for that measured cost, not a blind raise; the grader itself is unchanged (benchmarks/internal.ts is not in this task's scope).
+  }, 180_000);
 });
 
 describe("runner with fake agents", () => {

@@ -12,7 +12,7 @@
 import { analyzeTask, reconcileBrain, type BrainOpinion, type TaskAnalysis } from "../router/task-analysis.js";
 import { buildTaskPrompt, type BuiltPrompt } from "../router/prompt-builder.js";
 import { selectForTask, type RankedCandidate } from "../router/ranking.js";
-import { checkFit, estimateUsage, restKeyFor, scopeOfFailure, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type ScopedFailure } from "../router/quota-policy.js";
+import { checkFit, estimateUsage, restKeyFor, scopeOfFailure, scopeSnapshots, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type ScopedFailure } from "../router/quota-policy.js";
 import { buildContinuity, planFallback, renderContinuity, type ContinuityPayload, type FallbackCandidate, type FallbackPlan } from "../router/fallback.js";
 import type { Availability } from "../router/availability.js";
 import { TaskStateError, type TaskStatus, type TaskStore, type VerificationStatus } from "./task-state.js";
@@ -95,17 +95,11 @@ export interface TaskRunResult {
   log: string[];
 }
 
-const SCOPE_OF_SUBJECTS = (id: Identity, key: string): Array<{ scope: QuotaScope; subject: string }> => [
-  { scope: "application", subject: id.appId },
-  { scope: "provider", subject: id.providerId },
-  { scope: "model", subject: key },
-];
-
 export class TaskRunner {
   constructor(private readonly deps: RunnerDeps) {}
 
   private snapshots(id: Identity, key: string): QuotaSnapshot[] {
-    return SCOPE_OF_SUBJECTS(id, key).map((s) => this.deps.ledger.snapshot(s.scope, s.subject, this.deps.now()));
+    return scopeSnapshots(this.deps.ledger, { appId: id.appId, providerId: id.providerId, modelKey: key }, this.deps.now());
   }
 
   async run(input: TaskRunInput): Promise<TaskRunResult> {

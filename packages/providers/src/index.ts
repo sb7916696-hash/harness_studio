@@ -6,6 +6,7 @@
  */
 export * from "./types.js";
 export * from "./sse.js";
+export * from "./rate-limit.js";
 export { freeLabel, isFreePrice } from "./free-label.js";
 export * from "./normalize-tools.js";
 export * from "./json-tool-fallback.js";

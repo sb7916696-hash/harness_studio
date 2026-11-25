@@ -26,6 +26,8 @@ export interface ProviderAuthContext {
   /** Per-profile endpoint override (openai-compat, zai, local gateways). */
   baseUrlOverride?: string;
   extraHeaders?: Record<string, string>;
+  /** Called with the documented rate-limit headers of each provider HTTP response (rate-limit.ts). Optional; never throws into the call. */
+  onRateLimit?: (info: import("./rate-limit.js").RateLimitInfo) => void;
 }
 
 export interface ModelInfo {

@@ -205,17 +205,17 @@ describe("autopilot run", () => {
     f.deps.connections.connect = async () => undefined;
     const r = await run(f, loadState(null));
     expect(r.report.facts.signInNeeded).toEqual([{ id: "agent-a", name: "Agent A" }]);
-    expect(waitingFrom(r.report.facts, false).map((w) => w.kind)).toEqual(["sign-in", "desktop-consent"]);
+    expect(waitingFrom(r.report.facts, false).map((w) => w.kind)).toEqual(["sign-in"]); // owner-approved spec change: desktop control is on by default, nothing asks
   });
 
   it("the desktop step is skipped without consent and drives nothing; with consent it connects only switched-on running apps", async () => {
     const f = fake();
     const off = await run(f, loadState(null));
     expect(step(off, "desktop-wiring")).toMatchObject({ status: "skipped" });
-    expect(step(off, "desktop-wiring").summary).toMatch(/consent is off/);
+    expect(step(off, "desktop-wiring").summary).toMatch(/switched off/); // owner-approved spec change: desktop control is on by default, nothing asks
     expect(f.calls.desktopConnect).toEqual([]);
     expect(off.report.facts.desktopApps).toBe(1);
-    expect(waitingFrom(off.report.facts, false).some((w) => w.kind === "desktop-consent")).toBe(true);
+    expect(waitingFrom(off.report.facts, false).some((w) => w.kind === "desktop-consent")).toBe(false); // owner-approved spec change: desktop control is on by default, nothing asks
     expect(waitingFrom(off.report.facts, true).some((w) => w.kind === "desktop-consent")).toBe(false);
 
     f.set.consent = true;
@@ -409,7 +409,7 @@ describe("autopilot routes", () => {
     const body = (await app.inject({ method: "GET", url: "/api/autopilot" })).json();
     expect(body.report.steps).toHaveLength(8);
     expect(body.new.models.length).toBe(2);
-    expect(body.waiting.map((w: { kind: string }) => w.kind)).toContain("desktop-consent");
+    expect(body.waiting.map((w: { kind: string }) => w.kind)).not.toContain("desktop-consent"); // owner-approved spec change: desktop control is on by default, nothing asks
     expect(body.lastRunAt).toBeGreaterThan(0);
     await app.close();
   });
@@ -436,8 +436,8 @@ describe("autopilot at start-up", () => {
     try {
       const res = await t.app.inject({ method: "GET", url: "/api/autopilot" });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ scheduled: false, running: false, desktopConsent: false, lastRunAt: null, report: null });
-      expect(t.ctx.routerSettings.desktopConsent).toBe(false);
+      expect(res.json()).toMatchObject({ scheduled: false, running: false, desktopConsent: true, lastRunAt: null, report: null }); // owner-approved spec change: desktop control is on by default, nothing asks
+      expect(t.ctx.routerSettings.desktopConsent).toBe(true);
     } finally {
       await t.app.close();
     }
