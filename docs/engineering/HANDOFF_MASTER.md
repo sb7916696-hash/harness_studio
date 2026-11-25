@@ -1,0 +1,169 @@
+# UNIVERSAL-HARNESS — master handoff (written 2026-11-26)
+
+Purpose of this file: let a new coding agent (the owner is moving from Claude Code to Antigravity because of token limits) continue the project without guessing. Everything here comes from the work done and the reports in this repo. Where something is not verified, it says so. When this file and the code disagree, trust the code and the evidence files, then fix this file.
+
+Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
+
+---------------------------------------------------------------------------
+## 1. What the product is (the goal)
+
+UNIVERSAL-HARNESS (older names: THE-VEL, harness-studio). The harness is "the head": it owns tool calls, file writes, verification and the task record. A small LOCAL brain model decides where a prompt should go; the work is done by existing coding agents (CLI agents, desktop apps, chatbots) through ONE generic connection mechanism — no per-app code.
+
+Pipeline: `User prompt -> OpenClaw Gateway (vci-router plugin) -> local brain (Qwen3.5 4B, BotPsy 0.8B fallback) -> application/model selection -> real coding agent -> result collection -> harness file writing -> build/test verification (repair rounds) -> final report`.
+
+Also required by the owner:
+- Autopilot: discovers apps/models, benchmarks, assigns levels, connects CLI apps and (consent default ON) desktop apps.
+- Quota-aware fallback and continuity; honest status; persistent tasks with leases.
+- Connection ease order (easiest first): API/ACP > headless structured > PTY > Electron CDP > UI Automation > OCR > human-like last resort (opens the app, pastes the prompt, reads the answer back, in the background where Windows allows, otherwise briefly foreground, always recording which).
+- When one product has both CLI and desktop, router picks the easiest way.
+- RLVR (verifiable-reward) records so the owner can later train their own model.
+- Web UI (React) with "Universal Router · Auto" in the model picker (never the automatic default).
+
+Packages: `packages/harness` (agent loop, tools, permissions, hooks, MCP, CLI), `packages/providers`, `packages/server` (Fastify API 127.0.0.1:4747, router, connectors, autopilot, tasks), `packages/web`, `packages/shared`; `openclaw-plugin/vci-router`, `openclaw-config/`, `vci_brain/` (Python brain/RLVR/tokenizer), `scripts/` (stack, live tests, rlvr), `docs/engineering/**` (all reports). Read `AGENTS.md` (repo root) first: conventions, provider/secret rules, clean-room rule.
+
+---------------------------------------------------------------------------
+## 2. History in one page
+
+- Earlier disaster: a cleanup bug deleted subfolders of harness-studio. The project was rebuilt from the owner's `mesh-harness` copy plus a transcript replay. Recovery material lives in `D:\recovery` — NEVER touch, move or delete it (writing new backups under `D:\recovery\backups` is allowed).
+- Rounds completed (commits on `recovery/stabilise`): f6ed2a2 baseline, 5896447 phases 2-10 (BotPsy backend, discovery, benchmarks, routing/quota/fallback, browser), c276126, d2b1f92, 176b290 (LiveTask on routed turns), ee01aba (live acceptance, ACP hardening, Tasks UI, RLVR record), fa7a690 (router row in picker), bc519b8 (round 2: CLI fixes, desktop consent default, ease ranking, electron-cdp, search chain, product gaps, connector layer, harness parity, distinct plugin causes), 0664fa2 (Qwen3.5 4B brain, connectors wired, human-like fallback, slash commands, build fix), aa1e08b (endpoint rung, structured/HTTP/MCP ways, intent-only guard, clipboard/OCR reading, hybrid driver order), 7c9c330 (browser pop-up fix: no-browser env for connector launches), **3ede2ba = WIP snapshot, UNVERIFIED** (everything done after 7c9c330, see section 5).
+- Last FULLY verified state: commit aa1e08b plus 7c9c330 (targeted tests only). At aa1e08b: build/lint/tsc clean; harness 352 passed (5 skipped); providers 123; server 1341 passed (31 skipped); security gate 66; pytest 190 passed (40 skipped); e2e suites run/settings/working/tasks/performance/browser-context/autopilot/router all PASS. Commit 3ede2ba has NOT had the full pass: `npx tsc --noEmit -p packages/server` was clean on it, nothing else was run after the agents' edits. FIRST JOB of the next agent: run the full verification (section 8) and fix what broke.
+
+---------------------------------------------------------------------------
+## 3. Owner rules (non-negotiable)
+
+1. "DELETE ONLY FILES OR FOLDERS THAT ARE PROVEN TO BE UNNECESSARY. PROTECT EVERYTHING ELSE. If uncertain, retain the file." No `git reset --hard`, `git clean`, `git stash`, broad deletes, or mass reformatting.
+2. Never touch `D:\recovery`, never delete anything in `D:\models`, never edit the OpenClaw checkout `C:\REA-ClaudeCode\openclaw-main\openclaw-main` (read-only).
+3. Never claim success without test evidence. Mock tests and fake-CLI/fixture tests are NOT live proof; label every result mock / local-fixture / live.
+4. No paid-quota use and no real login-gated CLI/AI desktop app interaction beyond what the owner explicitly authorised. The owner authorised ONE tiny prompt per installed CLI/app test in the last round (done for CLIs, not finished for desktop apps). Never sign in, never type or store passwords/keys/tokens, never accept terms or purchases; a login/paywall is reported as `needs-login`/`needs-payment` and skipped.
+5. Desktop consent is ALWAYS ALLOWED by default (one persisted switch to turn it off; never ask again). Never drive a terminal, a browser, or the app that runs the harness; never close windows you did not open; restore the user's foreground window and clipboard (a past incident closed a user's Notepad window).
+6. Clean-room only: never use leaked/decompiled Claude Code source or `claude.exe` internals. Build from public docs and `--help` output. (The owner asked for it once; it was refused.)
+7. Laptop: CPU only (no dedicated GPU), 15.7 GB RAM, integrated LPDDR5, it overheats. Run ONE heavy thing at a time (tests, builds, model server), use below-normal priority and about half the cores for llama-server, pause between model prompts, stop the model server when idle. Never run full suites in parallel.
+8. Finish tasks fully and verify; do not hand back lists of gaps; do not ask unnecessary questions; do not waste tokens.
+9. Never put API keys in files; secrets live in the vault under `provider:<id>`.
+10. Tests must keep passing offline. Do not weaken or edit an existing assertion without telling the owner (a classifier once blocked such an edit until the owner approved; the autopilot e2e consent sentence and `flow-full` F test were updated with approval/with the owner's changed decision — see git history).
+11. Always report outcomes faithfully: failures, skipped steps and "NOT TESTED" are reported plainly.
+
+---------------------------------------------------------------------------
+## 4. Environment facts
+
+- Ports: harness API `127.0.0.1:4747`; OpenClaw Gateway `18890` (loopback, token auth); llama-server brain `8089`; `8090` is used by the stack scripts for the second worker (check `scripts/stack.mjs` before relying on it). Start/stop: `npm start`, `npm run stack`, `npm run stack:status`, `npm run stack:stop`. `scripts/stack.mjs` needs `BOTPSY_LOG_DIR=D:/models/botpsy-0.8b/logs` unless fixed (line 41 was fixed to forward slashes).
+- llama.cpp b10991 (winget), CPU-only. Models in `D:\models`: `qwen3.5-4b` (brain, Q4_K_M), `botpsy-0.8b` (Q8_0, fallback) and `botpsy-0.8b-q4km`, `qwen3.5-2b`, `phi-4-mini`, `qwen3-4b-instruct-2507`, `granite-4.0-micro` (downloaded, NOT evaluated), and the owner's own `Spark-X2.5-4B-Q5_K_M.gguf`, `Qwen3-4B-Q4_K_M.gguf`, `Llama-3.2-3B-Instruct-Q4_K_M.gguf` (Llama loads but its tool-call test aborted with HTTP 500, no scores). Registry: `openclaw-config/brain-models.json`; launch: `openclaw-config/start-llama-server.ps1`.
+- User state: `~/.harness` (settings, `cli-connections.json`, `model-pool.json`, `data/` incl. `api-token`). After the e2e run these files were restored from backups taken AFTER unintended probes, so they are not byte-identical to the originals. Active OpenClaw config was backed up to `D:\recovery\backups\openclaw-config-20261125-155220\`.
+- Git identity is not configured on this machine. Commit with `git -c user.name=recovery -c user.email=recovery@local commit ...` (the repo's earlier commits use that author). Line-ending warnings (LF->CRLF) are harmless noise.
+- Claude Code transcripts (history, for deep questions only): `C:\Users\sb791\.claude\projects\C--REA-ClaudeCode\*.jsonl`; memory index: `C:\Users\sb791\.claude\projects\C--REA-ClaudeCode\memory\MEMORY.md`. Do not read transcripts wholesale (huge).
+- Tooling traps: Git Bash heredocs can collapse backslashes (use a file-edit tool for regex/backslash code); PowerShell 5.1 has no `&&`; `AttachConsole failed` lines in test output are noise; the live-CDP test in `connectors-testbed.test.ts` and `flow-full` test G were each flaky once under load and passed alone.
+
+---------------------------------------------------------------------------
+## 5. What is DONE (with evidence location)
+
+Verified at aa1e08b (see section 2): the rebuilt project, routing/quota/fallback, TaskStore/LiveTask, TaskRunner, RLVR record, autopilot, browser search/fetch with SSRF guard, connector layer wired (CLI way finder, PTY, desktop planner, hybrid driver), human-like fallback (UIA / clipboard Copy / OCR reading), endpoint-injection rung with counting relay, structured/HTTP/MCP ways, intent-only guard, nine slash commands in the app server, distinct OpenClaw plugin cause codes, brain model selection (Qwen3.5 4B).
+
+Brain evaluation (held-out, 70 items, greedy): Qwen3.5 4B intent .99 / level .98 / decision .86 / tool-args valid .94 / ~5.3 s / 4.1 GB; Spark-X2.5 4B .93/.89/.84/.33; Qwen3 4B .81/.86/.77/.15; Qwen3.5 2B .73/.73/.73/.60; BotPsy 0.8B .51/.68/.73/0.00. Details: `docs/engineering/live/brain-model-selection.md`, data in `docs/engineering/live/data/model_eval_*.json`.
+
+Done AFTER aa1e08b and committed only as WIP 3ede2ba (code written, targeted tests passed per each agent's report, full suites NOT run):
+- Browser pop-up fix (7c9c330, small, tests passed): Aider opened `aider.chat/docs/llms/warnings.html` repeatedly; connector launches now set `BROWSER` to a no-op.
+- Repair round (`router/repair.ts`, `router/approval-gate.ts`): up to 2 same-agent repair rounds for intent-only/empty replies before fallback; approval flags only through `wayMayAct` + consent gate. Doc: `docs/engineering/live/repair-round.md`.
+- Desktop leftovers (`router/desktop/knowledge.ts`, `unconnectable.ts`, `a11y-wake.ts`, hybrid driver plans at first use for running apps). Doc: `docs/engineering/live/desktop-leftovers.md`.
+- CLI leftovers (HTTP server pool, WSL CLIs `wsl:<cmd>`, version re-probe, user-command validation, no-browser guard tests). Doc: `docs/engineering/live/cli-leftovers.md`.
+- RLVR groundwork: dataset export (`session/rlvr-export.ts`, `scripts/rlvr/*`), tiny tokenizer baseline, readiness/schema/tokenizer plan docs (`docs/engineering/RLVR_*.md`), safe eval-set extension tools. Real data is nearly empty (15 outcomes, 1 usable routing row).
+- Security audit and plan: `docs/engineering/SECURITY_HARDENING_PLAN.md` (18 findings F1–F18, 6 work packages). Implemented: WP1 (permission engine/hooks: F1,F2,F3,F4,F17), WP2 (API token + origin policy + terminals + secrets off the command line: F5,F6), WP5 (`/export` and `/add-dir` containment: F14), WP6 (hygiene, redaction, SSRF review, diagnostics sanitising: F15,F16,F18).
+- Wiring: user-added commands persisted, `closeHttpServers()` on shutdown, RLVR repair count, gateway token registered with redactor, plugin tsconfig base restored, `check:secrets` first step of `test:security`.
+- Real CLI live results (16 installed CLIs, one tiny prompt each through the harness ladder): `docs/engineering/live/real-cli-live-results.md`. Connected: OpenCode (ACP, 241 s), Antigravity CLI (ACP), Copilot CLI (headless), Vibe (headless), Aider via local endpoint. Rate-limited: Codex. Needs payment: Goose, Hermes, Qwen Code. Needs login: Claude Code, Gemini CLI, Auggie, iFlow, Cline. Failed: Vibe over ACP, Freebuff. Not installed: cursor-agent, amp, droid, crush, claude-code-acp, codex-acp. Error-reporting bugs fixed in `acp.ts`, `acp-brain.ts`, `availability.ts`, `cli-text.ts`, `endpoint-injection.ts`.
+- Live end-to-end run with Qwen3.5 4B (partial): `docs/engineering/live/e2e-full-run.md`. 4 prompts ran; tests passed in the temp workspace but harness-owned writing/verification/repair never ran (OpenCode edits files itself, verification was `not-applicable`).
+
+---------------------------------------------------------------------------
+## 6. Agents (work packages) — roster, goals, state
+
+All of these were Claude Code subagents. None is running now. Three failed with "5-hour usage limit"; their partial edits are in commit 3ede2ba — READ their diffs before continuing, do not redo.
+
+| Agent / package | Goal | State |
+|---|---|---|
+| Brain model selection | evaluate candidates, pick brain, configure OpenClaw | DONE (Qwen3.5 4B) |
+| Universal connector (integration) | wire connector layer + human-like fallback | DONE (aa1e08b) |
+| CLI ladder gaps / desktop gaps (round 3b) | endpoint rung, structured/HTTP/MCP, intent guard, clipboard/OCR | DONE (aa1e08b) |
+| Slash commands agent | implement `/status /context /config /export /hooks /skills /add-dir /output-style /tasks` | DONE |
+| A: repair round | same-agent repair + approval gate | DONE (WIP commit) |
+| B: desktop leftovers | plan order for running apps, knowledge lookup, unconnectable reasons, a11y wake | DONE (WIP commit) |
+| C: CLI leftovers | HTTP pool, WSL, version re-probe, user commands | DONE (WIP commit) |
+| D: RLVR groundwork | dataset export, tokenizer baseline, docs, eval extension | DONE (WIP commit) |
+| Security audit | read-only plan | DONE (`SECURITY_HARDENING_PLAN.md`) |
+| WP1, WP2, WP5, WP6 | security packages | DONE (WIP commit) |
+| Wiring leftovers | loose ends of finished packages | DONE (WIP commit) |
+| E: real CLI live tests | 16 CLIs through the ladder | DONE (`real-cli-live-results.md`) |
+| Live e2e run (gentle) | full pipeline with local brain | DONE but only partly achieved; findings F1–F7 below |
+| **WP3: CLI launching security** | F7 flags, F8 approval flags via gate, F9 cmd.exe quoting, F10 env filtering, F13 ACP default deny | **FAILED (rate limit), PARTIAL**: new files `connectors/agent-env.ts`, `connectors/cmd-args.ts`, `router/approval-gate.ts`, tests `agent-env`, `cmd-quoting`, `cli-access-flags`, `acp-permissions`, `acp-fs-guard` exist — verify which findings are really finished and run their tests |
+| **Fix package for e2e findings** | F1–F7 below | **FAILED (rate limit), PARTIAL**: `router/probe-consent.ts` exists (probe consent work started) — verify, then finish |
+| **Real desktop AI apps live tests (F)** | one tiny message per installed AI desktop app through CDP/UIA/human-like | **FAILED (rate limit), PARTIAL**: evidence files `docs/engineering/live/evidence/real-desktop/{chatgpt,codex,gemini,antigravity,opencode}.json`, test `desktop-live-fixes.test.ts`; results doc `real-desktop-live-results.md` was not finished — read evidence, finish, document |
+| **WP4: desktop control + DevTools launch security** | F11 (desktop control default for every scanned app, short denylist), F12 (unauthenticated DevTools port, relaunched app outlives harness) | **NOT STARTED** |
+| First e2e agent (lost) | same as live e2e run | lost when the session ended; superseded |
+| Earlier-round agents (previous sessions) | RLVR record, cleanup audit, browser search, product gaps, harness parity, universal connector research, plugin causes | DONE, docs under `docs/engineering/live/` |
+
+---------------------------------------------------------------------------
+## 7. What is OPEN / next (priority order)
+
+0. **Verify the WIP commit** (section 8). Fix every failure. Check specifically: `verify.test.ts` ~line 133 and other tests using `allow_once` (WP1 made "allow once" single-use per `toolCallId`); live scripts that call the API now need the token (`Authorization: Bearer $(cat ~/.harness/data/api-token)`: `scripts/live/real-apps.ts`, `scripts/e2e-full-flow.ts`); web e2e scripts after WP2 (cookie `thevel_session`, strict Origin == Host).
+1. **Finish the e2e findings (fix package):**
+   - F1: every harness start/scan/autopilot probe sent REAL prompts to every CLI agent including login-gated ones (reached claude-code, Antigravity, Mistral Vibe, aider, OpenCode, Cline). Required: probing read-only by default (`--version/--help`, ACP/MCP `initialize`, model listing); a real-prompt test only on an explicit user action ("Test connection") or a persisted per-agent allow-list that defaults empty for login-gated/paid agents.
+   - F2: at the "hard" fallback level the router offered login-access models of agents never connected (Antigravity got a prompt). Only proven ways may be routed; otherwise "no proved way in" with a clear cause.
+   - F3: `POST /api/router/connections/command` registered `auto-<name>` ids that never matched the pool agent id; OpenCode's discovered headless way was `opencode --prompt` (TUI flag, "connected" after 301 s) — prefer `opencode run`; normalise one id per agent and migrate old records.
+   - F4: same timeout named `timeout` in the plugin diagnostics and `unreachable` in the harness status — unify.
+   - F5: first brain call after a llama-server (re)start times out at 25 s — real warm-up + cold-start-aware first-call budget with a distinct cause (`warming_up`).
+   - F6: `scripts/stack.mjs` calls a dead recorded pid "started by the stack" — verify pid alive and image.
+   - F7: with direct-file-access agents verification was `not-applicable`: run verification for routed turns whenever a test/build command is detectable, with repair; `needs_information` from the brain must stop and ask the user (prompt 3 case) unless the user said "just do it".
+2. **Finish WP3**, then **WP4** (security plan sections for F7–F13, F11–F12).
+3. **Finish real desktop app tests** (evidence exists for 5 apps: read it; one tiny message each; no sign-in; leave user windows untouched).
+4. **Remaining security items from the plan**: hook `allowPrivate` not configurable (needs `HookConfig` field in `hooks/events.ts`), no DNS-pin for hook URLs, `readPluginCause` etc. (partly done in wiring), `/export` data-dir allowance, inlined export/add-dir validation in `manager.ts` (dedupe by exporting `safeExportTarget/writeExportFile/parseExportArgs/validateAddDir` from `packages/harness/src/index.ts`), `.tmp-cli-handshake/*.log` must pass the redactor, plugin's own `index.test.ts`/tsc (plugin `node_modules` empty).
+5. **Known gaps from the reports:** Codex prose refusal under read-only sandbox (design decision); Freebuff offered only as PTY/interactive; Vibe ACP empty answer unexplained; real Codex endpoint injection (deriver does not produce Codex `-c` overrides); MCP-server way untested on a real CLI; structured-headless success path untested live; WSL path translation, ACP/PTY via `wsl.exe` untested (fake wsl only); Ctrl+A/Ctrl+C copy path never run live; OCR needs a Windows OCR language pack; accessibility wake check not called from the connect flow; no `app-registry.json` entry sets `desktop.framework`; background (non-focus-stealing) mode needs a writable value pattern and invokable send control — most Chromium chat inputs probably need brief-foreground; DRM detection by file names only; Java Access Bridge only checked as DLL present; agents on the `acts` path get no intent repair; `consentHighRiskApproval` not bound to a setting (WP3 may have done it — check); web UI does not use `isOwnerActionRequired()` yet.
+6. **After fixes: re-run the live e2e test** once on the REBUILT code (`npm run build` first; never with the old dist), 4 prompts max, throttled, free/local agents only, harness-owned verification must show up, BotPsy fallback exercised, plus one prompt through the web UI. Update `e2e-full-run.md`.
+7. **RLVR/own model:** decide label vocabulary (export routing target `{intent, level, app}` vs model_eval's worker reply schema needs a second renderer); decide `storePrompts` in the recorder; collect real data; hand-label refusal/ambiguity eval rows; tokenizer v0 is lost (v1 plan only; corpus re-download needs owner approval); evaluate the not-yet-scored candidates only if the owner wants (Phi-4-mini, Qwen3-4B-Instruct-2507, Granite).
+8. Final: update `docs/engineering/FINAL_ACCEPTANCE_REPORT.md` and `LIVE_ACCEPTANCE_TEST_REPORT.md` with the true final numbers; commit.
+
+NEEDS OWNER APPROVAL before doing: `blue_oak.json` download; tokenizer corpus download; any sign-in/credit purchase for needs-login/needs-payment CLIs (owner must do it); any further real-app prompts beyond one tiny message per app; enabling `HARNESS_ALLOW_REMOTE_OPENCLAW`.
+
+NOT TESTED at all (never claim otherwise): real AI desktop apps beyond the partial evidence, paid/login-gated CLIs, real WSL, real Chromium with accessibility off, Ctrl+A/C copy, a prompt through the web UI with the local brain, the BotPsy fallback in a live chain after the Qwen switch, security fixes at runtime (only unit/targeted tests).
+
+---------------------------------------------------------------------------
+## 8. How to verify (run ONE at a time, in this order; laptop-safe)
+
+```
+cd C:\REA-ClaudeCode\harness-studio
+npx tsc --noEmit -p packages/server          # quick type check
+npm run build
+npm run lint
+npm test                                      # builds, then harness, providers, server suites (server ~1340 tests, slow)
+npm run test:security                         # check:secrets + build + 66 security tests
+python -m pytest -q                           # expect ~190 passed, 40 skipped
+node packages/web/tests/e2e/run.mjs           # then settings, working, tasks, performance, browser-context, autopilot, router (same folder, .mjs)
+```
+- Targeted test: `cd packages/server; npx vitest run tests/<file>.test.ts`.
+- `connector-ways.test.ts` takes ~150 s; desktop real-window tests are gated by `HARNESS_DESKTOP_REAL=1` and move real focus: keep them off unless the owner is present.
+- No other process may use the heavy resources while you run these. If you run several agents in parallel, use a lock directory: `mkdir <scratch>\heavy.lock` before any vitest/tsc/build, `rmdir` after (stale after 15 min).
+- Do not start servers/models on 4747/18890/8089/8090 while a live run owns them. After any live run: stop everything you started and confirm the ports are closed (`netstat -ano | findstr ":4747 :18890 :8089 :8090"`).
+
+---------------------------------------------------------------------------
+## 9. Operating procedure (how the previous agent worked — copy this)
+
+1. Read this file, `AGENTS.md`, then the doc for the area you touch (`docs/engineering/live/*.md`, `SECURITY_HARDENING_PLAN.md`). Check `git log --oneline -5` and `git status`.
+2. Keep a task list; one step in progress; verify each step with a real command; report outcomes honestly (pass/fail with numbers).
+3. Prefer targeted tests while editing; run the full verification once per milestone.
+4. Parallel work: use separate agents/workspaces ONLY on disjoint file sets (state each agent's owned files), never two agents on one file; no agent runs `npm run build` while another depends on `dist`; a coordinator integrates and runs the final full verification.
+5. Every agent: read-before-edit, small targeted edits, no reformatting, no commits (the coordinator commits), report briefly: files changed, tests run + results, open items, honest labels (mock / local-fixture / live).
+6. Commit only when the owner asked or at a verified milestone; message style: what changed + evidence; trailer per your tool.
+7. Write findings into the matching doc under `docs/engineering/live/` as you go so a crash loses nothing.
+8. When blocked by an owner decision, ask once, with a recommendation; otherwise decide and note it.
+
+---------------------------------------------------------------------------
+## 10. Key files map (verify paths with Glob before relying on them)
+
+- Routing/connections: `packages/server/src/router/{connect,models,router,transports,cli-text,pty-agent,repair,approval-gate,intent-guard,local-endpoint,connector-streams,connector-bridge,connection-ease}.ts`, `router/desktop/*`, `connectors/*` (probes, planner, profile, endpoint-injection, cookbook.json, runner, deps, wsl, user-command, agent-env, cmd-args), `agents.ts`, `acp*.ts`, `desktop-scan.ts`, `inventory/*`, `autopilot/*`.
+- Tasks/RLVR: `session/{live-task,task-state,manager,rlvr-hook,rlvr-export,rewards,trajectory}.ts`, `routes/{tasks,rlvr}.ts`.
+- Server core/security: `app.ts`, `start.ts`, `static.ts`, `middleware/{auth,api-token}.ts`, `vault/*`, `openclaw/*`.
+- Harness core: `packages/harness/src/{permissions,hooks,commands,net,context,settings}/*`, `repl.ts`.
+- OpenClaw: `openclaw-config/*`, `openclaw-plugin/vci-router/src/*`, `scripts/stack.mjs`.
+- Live scripts: `scripts/live/*` (real-cli-live.ts, real-apps.ts, model_eval*.py, local-model.ts, ...), `scripts/rlvr/*`.
+- Reports: `docs/engineering/*.md`, `docs/engineering/live/*.md`, `RECOVERY_REPORT.md`.
+
+---------------------------------------------------------------------------
+## 11. MASTER PROMPT for the next agent
+
+(The same text is saved in `docs/engineering/HANDOFF_MASTER_PROMPT.md`.)
