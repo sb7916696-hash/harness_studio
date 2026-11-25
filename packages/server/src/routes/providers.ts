@@ -6,7 +6,7 @@
  * the storage backend at write time.
  */
 import fs from "node:fs";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   OkResponseSchema,
@@ -30,6 +30,8 @@ import {
 import type { ServerContext } from "../context.js";
 import { loadCustomProfiles } from "../context.js";
 import { badRequest, conflict, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
+import { assertConfirmed } from "../middleware/auth.js";
+import { isLoopbackHost } from "../openclaw/config.js";
 import { isRecord } from "../settings.js";
 import { RouterAdapter } from "../router/index.js";
 
@@ -45,6 +47,28 @@ export function isSafeProviderUrl(raw: string): boolean {
   if (url.protocol !== "http:") return false;
   // Whole addresses only: 10.example.com is a public name, not a private address.
   return /^(localhost|\[::1\]|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9-]+\.local)$/i.test(url.hostname);
+}
+
+/**
+ * A provider endpoint on another machine will receive the vaulted key. On a server that checks
+ * a credential, adding or changing one needs the user's explicit confirmation (the UI asks, then
+ * repeats the call with `X-Harness-Confirm`; see security plan F5).
+ */
+function confirmProviderEndpoint(app: FastifyInstance, request: FastifyRequest, id: string, baseUrl: string): void {
+  let host: string;
+  try {
+    host = new URL(baseUrl).hostname;
+  } catch {
+    return; // the schema/URL checks report it
+  }
+  if (isLoopbackHost(host)) return;
+  assertConfirmed(
+    app,
+    request,
+    "provider-endpoint",
+    id + "|" + baseUrl,
+    "Provider \"" + id + "\" will send its API key to " + host + ". Confirm to continue.",
+  );
 }
 
 interface TestResult {
@@ -256,6 +280,7 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
     if (!isSafeProviderUrl(body.baseUrl)) {
       throw badRequest("Use an https:// address. Plain http would send your key unencrypted; it is only allowed on this machine or your local network.");
     }
+    confirmProviderEndpoint(app, request, body.id, body.baseUrl);
     ctx.settings.write("user", {
       customProviders: {
         [body.id]: {
@@ -287,6 +312,7 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
 
   app.post("/api/providers/custom", async (request, reply) => {
     const body = parseBody(ProviderCustomBodySchema, request.body);
+    confirmProviderEndpoint(app, request, body.id, body.baseUrl);
     const current = ctx.settings.read("user");
     const existed = isRecord(current.customProviders) && body.id in current.customProviders;
 

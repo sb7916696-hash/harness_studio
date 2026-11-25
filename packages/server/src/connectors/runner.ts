@@ -13,7 +13,7 @@ import { identifyHttp } from "./probes/http.js";
 import { argsOf, commandOf } from "./probes/basics.js";
 import { recordFailure, recordSuccess, type ConnectorProfile } from "./profile.js";
 import { classifyFailureText, extractAnswer, stripAnsi, LOGIN_RE, PAYMENT_RE, APPROVAL_RE } from "./text.js";
-import type { ConnectorDeps, MechanismId, Outcome, ResolvedTarget } from "./types.js";
+import type { ConnectorDeps, LineSession, MechanismId, Outcome, ResolvedTarget } from "./types.js";
 
 export interface RunContext {
   prompt: string;
@@ -24,8 +24,26 @@ export interface RunContext {
   /** A token the answer must contain (the prompt asks the model to echo it). */
   expect?: string;
   timeoutMs: number;
-  /** Allow `risk: high` approval flags (only inside a throwaway sandbox, user consented). */
+  /** The user's explicit consent to approval flags above `low` (medium and high). Never set by the runner itself. */
   consentHighRiskApproval?: boolean;
+  /** `cwd` is inside the harness-owned run sandbox: only then is a `low` risk approval flag applied without consent. */
+  sandboxed?: boolean;
+}
+
+const RISK_ORDER = { low: 0, medium: 1, high: 2 } as const;
+
+/**
+ * The approval flag this run may apply when the program asks for approval, or why none (security plan F8). `low` only inside the
+ * run sandbox; `medium` and `high` only with the user's consent. The router path has its own gate (router/approval-gate.ts, which
+ * adds wayMayAct and the user's file-access policy); this runner never decides on its own to switch approvals off.
+ */
+export function approvalFlagFor(options: readonly { flag: string; value?: string; risk: "low" | "medium" | "high" }[], ctx: Pick<RunContext, "sandboxed" | "consentHighRiskApproval">): { args: string[] } | { why: string } {
+  const opt = [...options].sort((a, b) => RISK_ORDER[a.risk] - RISK_ORDER[b.risk])[0];
+  if (opt === undefined) return { why: "no approval flag in help" };
+  if (opt.risk === "low" ? ctx.sandboxed !== true && ctx.consentHighRiskApproval !== true : ctx.consentHighRiskApproval !== true) {
+    return { why: "approval flag " + opt.flag + " (" + opt.risk + " risk) not applied: " + (opt.risk === "low" ? "the run is not inside the run sandbox" : "the user has not consented") };
+  }
+  return { args: opt.value !== undefined ? [opt.flag, opt.value] : [opt.flag] };
 }
 
 export interface WayResult {
@@ -83,6 +101,9 @@ async function runHeadless(t: ResolvedTarget, inv: Invocation, ctx: RunContext, 
     notes.push("prompt sanitised for cmd.exe");
   }
   const args = [...fill(inv.args, { prompt }), ...approval, ...(ctx.extraArgs ?? [])];
+  // Every argument, not only the prompt, must be safe for cmd.exe when a .cmd shim reads the command line (security plan F9).
+  const unsafe = t.kind === "cmd-shim" ? args.find((a) => !isCmdSafeArg(a)) : undefined;
+  if (unsafe !== undefined) return { outcome: "failed", text: "", ms: deps.now() - started, detail: "refused: an argument has cmd.exe metacharacters (" + JSON.stringify(unsafe.slice(0, 40)) + ")", approvalArgs: approval };
   const res = await deps.exec(commandOf(t), argsOf(t, args), { timeoutMs: ctx.timeoutMs, stdin: "close", ...(ctx.cwd !== undefined ? { cwd: ctx.cwd } : {}), ...(ctx.env !== undefined ? { env: ctx.env } : {}) });
   if (res.spawnError !== undefined) return { outcome: "failed", text: "", ms: res.ms, detail: "could not start: " + res.spawnError, approvalArgs: approval };
   const c = classify(res, inv.parser, ctx.expect);
@@ -140,12 +161,22 @@ async function runAcp(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps:
   }
 }
 
-async function runHttp(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps: ConnectorDeps): Promise<WayResult> {
+/** A started local server of a CLI, identified as OpenAI-compatible. `stop` ends it with its children. */
+export interface HttpServerHandle {
+  root: string;
+  model: string;
+  session: LineSession;
+  stop(): Promise<void>;
+}
+
+/** Starts a CLI's local server on a free port and waits until it answers; the failure side carries the honest result. */
+export async function startHttpServer(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps: ConnectorDeps): Promise<{ server: HttpServerHandle } | { fail: WayResult }> {
   const started = deps.now();
-  const done = (outcome: Outcome, text: string, detail: string): WayResult => ({ outcome, text, ms: deps.now() - started, detail, approvalArgs: [] });
+  const fail = (outcome: Outcome, detail: string): { fail: WayResult } => ({ fail: { outcome, text: "", ms: deps.now() - started, detail, approvalArgs: [] } });
   const port = await pickFreePort();
   const s = deps.session(commandOf(t), argsOf(t, [...fill(inv.args, { port: String(port) }), ...(ctx.extraArgs ?? [])]), { ...(ctx.cwd !== undefined ? { cwd: ctx.cwd } : {}), ...(ctx.env !== undefined ? { env: ctx.env } : {}) });
-  if (s === null) return done("failed", "", "could not start");
+  if (s === null) return fail("failed", "could not start");
+  const stop = () => s.kill();
   try {
     const urlRe = new RegExp(COOKBOOK.http.urlRegex);
     const line = await s.waitFor((l) => urlRe.test(l), Math.min(ctx.timeoutMs, 8000));
@@ -156,23 +187,50 @@ async function runHttp(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps
       await deps.sleep(150);
       id = await identifyHttp(root, deps, 1000);
     }
-    if (!id.reachable) return done(s.exited() ? "failed" : "timeout", "", "server never answered on " + root + ": " + s.stderr().slice(0, 100));
-    if (id.kind !== "openai-compat") return done("failed", "", "server speaks '" + id.kind + "', not OpenAI-compatible (needs its own adapter)");
-    const r = await deps.http("POST", root + "/v1/chat/completions", ctx.timeoutMs, JSON.stringify({ model: id.models[0] ?? "default", messages: [{ role: "user", content: ctx.prompt }] }));
-    if (r === null) return done("timeout", "", "no completion answer");
-    if (r.status === 401 || r.status === 403) return done("needs-login", "", "HTTP " + r.status);
-    if (r.status === 402) return done("needs-payment", "", "HTTP 402");
-    let text = "";
-    try {
-      text = (JSON.parse(r.body) as { choices?: Array<{ message?: { content?: string } }> }).choices?.[0]?.message?.content ?? "";
-    } catch {
-      /* not json */
+    if (!id.reachable) {
+      const r = fail(s.exited() ? "failed" : "timeout", "server never answered on " + root + ": " + s.stderr().slice(0, 100));
+      await stop();
+      return r;
     }
-    if (r.status !== 200 || text === "") return done(classifyFailureText(r.body), text, "HTTP " + r.status + ": " + r.body.slice(0, 120));
-    if (ctx.expect !== undefined && !text.includes(ctx.expect)) return done("failed", text, "answer lacks the token");
-    return done("ok", text, "OpenAI-compatible server on " + root + " answered");
+    if (id.kind !== "openai-compat") {
+      await stop();
+      return fail("failed", "server speaks '" + id.kind + "', not OpenAI-compatible (needs its own adapter)");
+    }
+    return { server: { root, model: id.models[0] ?? "default", session: s, stop } };
+  } catch (e) {
+    await stop();
+    return fail("failed", (e as Error).message);
+  }
+}
+
+/** One chat completion against a started server. */
+export async function askHttpServer(server: Pick<HttpServerHandle, "root" | "model">, prompt: string, timeoutMs: number, expect: string | undefined, deps: ConnectorDeps): Promise<WayResult> {
+  const started = deps.now();
+  const done = (outcome: Outcome, text: string, detail: string): WayResult => ({ outcome, text, ms: deps.now() - started, detail, approvalArgs: [] });
+  const r = await deps.http("POST", server.root + "/v1/chat/completions", timeoutMs, JSON.stringify({ model: server.model, messages: [{ role: "user", content: prompt }] }));
+  if (r === null) return done("timeout", "", "no completion answer");
+  if (r.status === 401 || r.status === 403) return done("needs-login", "", "HTTP " + r.status);
+  if (r.status === 402) return done("needs-payment", "", "HTTP 402");
+  let text = "";
+  try {
+    text = (JSON.parse(r.body) as { choices?: Array<{ message?: { content?: string } }> }).choices?.[0]?.message?.content ?? "";
+  } catch {
+    /* not json */
+  }
+  if (r.status !== 200 || text === "") return done(classifyFailureText(r.body), text, "HTTP " + r.status + ": " + r.body.slice(0, 120));
+  if (expect !== undefined && !text.includes(expect)) return done("failed", text, "answer lacks the token");
+  return done("ok", text, "OpenAI-compatible server on " + server.root + " answered");
+}
+
+async function runHttp(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps: ConnectorDeps): Promise<WayResult> {
+  const started = deps.now();
+  const s = await startHttpServer(t, inv, ctx, deps);
+  if ("fail" in s) return s.fail;
+  try {
+    const r = await askHttpServer(s.server, ctx.prompt, ctx.timeoutMs, ctx.expect, deps);
+    return { ...r, ms: deps.now() - started };
   } finally {
-    await s.kill();
+    await s.server.stop();
   }
 }
 
@@ -272,10 +330,9 @@ export async function executeWay(t: ResolvedTarget, way: PlannedWay, ctx: RunCon
       if (inv === null) return na("no invocation");
       let r = await runHeadless(t, inv, ctx, deps, []);
       if (r.outcome === "needs-approval") {
-        const opt = [...inv.approval].sort((a, b) => ({ low: 0, medium: 1, high: 2 })[a.risk] - { low: 0, medium: 1, high: 2 }[b.risk])[0];
-        if (opt === undefined) return { ...r, detail: r.detail + "; no approval flag in help" };
-        if (opt.risk === "high" && ctx.consentHighRiskApproval !== true) return { ...r, detail: r.detail + "; only a high-risk flag (" + opt.flag + ") exists and the user has not consented" };
-        r = await runHeadless(t, inv, ctx, deps, opt.value !== undefined ? [opt.flag, opt.value] : [opt.flag]);
+        const gate = approvalFlagFor(inv.approval, ctx);
+        if ("why" in gate) return { ...r, detail: r.detail + "; " + gate.why };
+        r = await runHeadless(t, inv, ctx, deps, gate.args);
       }
       return r;
     }

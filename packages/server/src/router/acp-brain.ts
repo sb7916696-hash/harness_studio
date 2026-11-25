@@ -251,8 +251,10 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   if (signal.aborted) return;
   if (failure !== null) {
     brains.delete(key);
+    // What the agent said before failing often holds the real cause (Hermes: "HTTP 402: Insufficient credits" arrives as a message, then a bare "Internal error").
+    const saidBefore = brain.client.takeOutput().replace(/\s+/g, " ").trim().slice(0, 300);
     void brain.client.close();
-    yield { type: "error", error: { kind: "network", detail: failure } };
+    yield { type: "error", error: { kind: "network", detail: failure + (saidBefore !== "" ? " | " + saidBefore : "") } };
     return;
   }
   brain.sent = req.messages.length;

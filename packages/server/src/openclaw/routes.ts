@@ -6,9 +6,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ProviderRegistry } from "@harness-studio/providers";
-import { badRequest, parseBody } from "../errors.js";
+import { ApiError, badRequest, parseBody } from "../errors.js";
+import { isHardened } from "../middleware/auth.js";
 import { invalidateProviderState } from "../routes/providers.js";
-import { OPENCLAW_KEY_ID } from "./config.js";
+import { OPENCLAW_KEY_ID, isLoopbackHost } from "./config.js";
 import { OpenClawError } from "./client.js";
 import { OpenClawProviderAdapter } from "./provider.js";
 import type { OpenClawService } from "./service.js";
@@ -31,6 +32,39 @@ export function syncProviderRegistration(service: OpenClawService, registry: Pro
   if (service.providerActive()) registry.register(new OpenClawProviderAdapter(service));
 }
 
+/** Set by the owner when starting the server: the API may then point the Gateway at another host. */
+export const ALLOW_REMOTE_GATEWAY_ENV = "HARNESS_ALLOW_REMOTE_OPENCLAW";
+
+/**
+ * The Gateway token is a full operator credential. On a server that checks a credential, the
+ * API can never turn on `allowRemote` or point `baseUrl` at a non-loopback host (that would
+ * send the token there): the owner does it out of band, by starting the server with
+ * HARNESS_ALLOW_REMOTE_OPENCLAW=1 (security plan F5). The UI has no control for it.
+ */
+function refuseRemoteGatewayFromApi(
+  app: FastifyInstance,
+  service: OpenClawService,
+  body: { baseUrl?: string | undefined; allowRemote?: boolean | undefined },
+): void {
+  if (!isHardened(app) || process.env[ALLOW_REMOTE_GATEWAY_ENV] === "1") return;
+  const current = service.settings();
+  const nextBase = body.baseUrl ?? current.baseUrl;
+  let remote = false;
+  try {
+    remote = !isLoopbackHost(new URL(nextBase).hostname);
+  } catch {
+    remote = false; // an invalid URL is refused by the service itself
+  }
+  const touched = body.baseUrl !== undefined || body.allowRemote !== undefined;
+  if (body.allowRemote === true || (touched && remote)) {
+    throw new ApiError(
+      403,
+      "auth.owner_action_required",
+      "A remote OpenClaw Gateway can't be set through the API. Start THE-VEL with " + ALLOW_REMOTE_GATEWAY_ENV + "=1 to allow it.",
+    );
+  }
+}
+
 function brainOn(ctx: { openclaw: OpenClawService }): boolean {
   const s = ctx.openclaw.settings();
   return s.enabled && s.useBrain;
@@ -43,6 +77,7 @@ export function registerOpenClawRoutes(app: FastifyInstance, ctx: { openclaw: Op
 
   app.put("/api/openclaw", async (request) => {
     const body = parseBody(PutBody, request.body);
+    refuseRemoteGatewayFromApi(app, ctx.openclaw, body);
     const { token, ...patch } = body;
     const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     try {

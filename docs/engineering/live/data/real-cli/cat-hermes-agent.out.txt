@@ -1,0 +1,18 @@
+(node:14812) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "no way found",
+ "transport": null,
+ "model": null,
+ "wallMs": 53632,
+ "note": "The one way its help allows gave no correct answer.",
+ "tried": [
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": false,
+   "ms": 49716,
+   "e": "Internal error"
+  }
+ ]
+}

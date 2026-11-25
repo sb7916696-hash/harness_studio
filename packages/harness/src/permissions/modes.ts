@@ -69,7 +69,15 @@ export function modeDefaultEffect(mode: PermissionMode, category: ToolCategory):
 /** Plan-mode Bash commands that are read-only enough to run without rules. */
 export function isPlanSafeBash(command: string): boolean {
   const c = command.trim();
-  return PLAN_BASH_ALLOWLIST.some((p) => c === p || c.startsWith(p + " "));
+  // One simple command only: any shell metacharacter (; & | < > ` $ ( ) { } quotes,
+  // backslash, line breaks, % ^ !) or other unexpected character means "not safe".
+  const hit = PLAN_BASH_ALLOWLIST.find((p) => c === p || c.startsWith(p + " "));
+  if (hit === undefined) return false;
+  const args = c.slice(hit.length);
+  if (!/^[\w ./:=@,+-]*$/.test(args)) return false;
+  // Flags that make an otherwise read-only git command write a file or run a program.
+  if (/(?:^|\s)--(?:output|ext-diff|textconv|exec)\b/.test(args)) return false;
+  return true;
 }
 
 /** The mode every session starts in (spec 15 §S9: bypass is never implicit). */

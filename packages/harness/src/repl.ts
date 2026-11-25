@@ -24,6 +24,7 @@ import { managedDenyRules, loadLayeredSettings, describeSettings } from "./setti
 import { addQuickMemory } from "./context/memory-hierarchy.js";
 import { loadMemoryHierarchy } from "./context/memory-hierarchy.js";
 import { exportTranscript, formatContext, formatHooks, formatStatus, formatUsage } from "./commands/session-info.js";
+import { parseExportArgs, safeExportTarget, validateAddDir, writeExportFile } from "./commands/export-path.js";
 import { listOutputStyles } from "./prompts/output-styles.js";
 import { TurnCheckpointer } from "./sessions/checkpoints.js";
 import { listBackgroundShells } from "./tools/background-shells.js";
@@ -436,13 +437,20 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
         hooks: () => formatHooks(hookConfigs),
         skills: () => [...skills.bodies.values()].map((b) => "- " + b.id + (b.description !== "" ? ": " + b.description : "")).join("\n") || "No skills installed.",
         exportTranscript: (file) => {
-          const target = path.resolve(cwd, file ?? "thevel-" + sessionId + ".md");
-          fs.writeFileSync(target, exportTranscript(history, "THE-VEL session " + sessionId), "utf-8");
-          return "Exported to " + target;
+          const parsed = parseExportArgs(file);
+          const verdict = safeExportTarget([cwd], parsed.file ?? "thevel-" + sessionId + ".md", { overwrite: parsed.overwrite });
+          if (!verdict.ok) return verdict.error;
+          try {
+            writeExportFile(verdict.target, exportTranscript(history, "THE-VEL session " + sessionId), parsed.overwrite);
+          } catch (e) {
+            return "/export failed: " + (e instanceof Error ? e.message : String(e));
+          }
+          return "Exported to " + verdict.target;
         },
         addDir: (dir) => {
-          const abs = path.resolve(cwd, dir);
-          if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return "Not a folder: " + abs;
+          const verdict = validateAddDir(cwd, dir);
+          if (!verdict.ok) return verdict.error;
+          const abs = verdict.dir;
           if (!extraRoots.includes(abs)) extraRoots.push(abs);
           const rules = engine.sessionRulePatterns().map((toolPattern) => ({ toolPattern, effect: "allow" as const, source: "session" as const }));
           engine = makeEngine();

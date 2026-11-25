@@ -3,5 +3,6 @@ export { BUILTIN_COMMANDS, builtinByName } from "./builtins.js";
 export type { BuiltinCommand, CommandRuntime } from "./builtins.js";
 export { loadCustomCommands, expandCustomCommand, splitArgs, commandRoots } from "./custom.js";
 export type { CustomCommand, CommandRootSpec, ExpansionResult, LoadedCommands } from "./custom.js";
+export { parseExportArgs, safeExportTarget, validateAddDir, writeExportFile } from "./export-path.js";
 export { parseSlash, CommandRouter } from "./router.js";
 export type { CatalogEntry, McpPromptCommand, CommandOutcome, CommandRouterOptions, ParsedSlash } from "./router.js";

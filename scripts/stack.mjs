@@ -22,6 +22,7 @@ import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -66,9 +67,23 @@ function portOpen(port, timeoutMs = 1000) {
   });
 }
 
+/**
+ * The harness API needs the token of the running server; it writes it to <data dir>/api-token on every start
+ * (the isolated stack's own data folder when --isolated is used). Read fresh each time, never printed.
+ */
+function readHarnessApiToken() {
+  const dataDir = isolatedDir !== null ? path.join(isolatedDir, "data") : (process.env.HARNESS_DATA_DIR ?? path.join(os.homedir(), ".harness", "data"));
+  try { return fs.readFileSync(path.join(dataDir, "api-token"), "utf8").trim(); } catch { return ""; }
+}
+const harnessAuth = (url) => {
+  if (!url.startsWith(harnessUrl)) return {};
+  const t = readHarnessApiToken();
+  return t === "" ? {} : { authorization: "Bearer " + t };
+};
+
 async function http(method, url, { headers = {}, body, timeoutMs = 5000 } = {}) {
   try {
-    const res = await fetch(url, { method, headers: { ...headers, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { method, headers: { ...harnessAuth(url), ...headers, ...(body !== undefined ? { "content-type": "application/json" } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(timeoutMs) });
     const text = await res.text();
     let json; try { json = JSON.parse(text); } catch { /* not json */ }
     return { status: res.status, text, json };
@@ -291,7 +306,9 @@ function harnessLaunch() {
       USERPROFILE: home, HOME: home, APPDATA: appdata, LOCALAPPDATA: appdata,
       PATH: process.platform === "win32" ? `C:\\Windows\\System32;C:\\Windows;${path.dirname(process.execPath)}` : `/usr/bin:/bin:${path.dirname(process.execPath)}`,
     });
-    args.push("--data-dir", path.join(isolatedDir, "data"), "--vault-passphrase", "stack-isolated-test");
+    // The passphrase goes in the environment, never on the command line (security plan F6).
+    env.HARNESS_VAULT_PASSPHRASE = "stack-isolated-test";
+    args.push("--data-dir", path.join(isolatedDir, "data"));
     cwd = isolatedDir;
   }
   args.push(workspace);
@@ -329,7 +346,7 @@ async function configureHarness() {
   if (put.status !== 200) fail(`PUT /api/openclaw answered HTTP ${put.status}: ${put.text.slice(0, 200)}`);
   say("harness: OpenClaw settings saved (enabled, brain on, " + GATEWAY_URL + ", agent brain, 30000 ms, token stored in the vault)");
   // No JSON content-type and no body: the server's JSON parser rejects an empty JSON body.
-  const check = await fetch(harnessUrl + "/api/openclaw/check", { method: "POST", signal: AbortSignal.timeout(90_000) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => undefined) })).catch((e) => ({ status: 0, error: String(e) }));
+  const check = await fetch(harnessUrl + "/api/openclaw/check", { method: "POST", headers: harnessAuth(harnessUrl), signal: AbortSignal.timeout(90_000) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => undefined) })).catch((e) => ({ status: 0, error: String(e) }));
   if (check.status !== 200) say("harness: WARNING POST /api/openclaw/check answered " + (check.status || check.error));
 }
 

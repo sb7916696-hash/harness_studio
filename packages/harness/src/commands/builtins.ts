@@ -196,7 +196,7 @@ const EXTRA_COMMANDS: BuiltinCommand[] = [
   {
     name: "export",
     description: "Write the conversation to a Markdown file",
-    usage: "/export [file]",
+    usage: "/export [file.md] [--force]",
     run: (args, rt) => Promise.resolve(rt.exportTranscript?.(args.trim() || undefined) ?? unavailable("export")),
   },
   { name: "hooks", description: "List configured hooks by event", run: (_a, rt) => rt.hooks?.() ?? unavailable("hooks") },

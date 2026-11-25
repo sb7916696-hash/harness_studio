@@ -582,11 +582,19 @@ export function desktopBridge(appId: string): DesktopBridge | undefined {
  * change: an app is CONNECTABLE only when the desktop manager has data for it, but the reason becomes specific and honest.
  */
 export async function explainUnconnectable(app: DiscoveredApp, env: NodeJS.ProcessEnv | undefined = process.env): Promise<void> {
-  void env;
   if (app.connectability !== "UNCONNECTABLE" || app.reasonCode !== "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE" || app.path === null || !/\.exe$/i.test(app.path)) return;
   try {
     const { planForApp, honestReason } = await import("./router/desktop/connector-bridge.js");
-    const { plan } = await planForApp({ exePath: app.path }, { timeoutMs: 1500 });
+    const { plan, evidence, files } = await planForApp({ exePath: app.path }, { timeoutMs: 1500 });
+    // Distinct reasons for the common cases that cannot be driven (remote/VM viewer, DRM, game engine, Java without the Access Bridge, Flutter without semantics).
+    const { classifyUnconnectable } = await import("./router/desktop/unconnectable.js");
+    const { existsSync } = await import("node:fs");
+    const bridgeDll = path.join(env?.["SystemRoot"] ?? "C:\Windows", "System32", "WindowsAccessBridge-64.dll");
+    const finding = classifyUnconnectable({ exePath: app.path, frameworks: evidence.frameworks, files, ...(existsSync(bridgeDll) ? {} : { javaAccessBridge: false }) });
+    if (finding.code !== "none") {
+      app.connectabilityNote = "Not driven: " + finding.reason;
+      return;
+    }
     const ways = plan.ways.filter((w) => w.mechanism !== "clipboard-sendinput" && w.mechanism !== "ocr-vision" && w.mechanism !== "human-like");
     const found = ways.length > 0 ? "Its install folder shows a way: " + ways.map((w) => w.mechanism).join(" > ") + " (" + (ways[0]?.explain[0] ?? ways[0]?.label ?? "") + "). It has no desktop entry in app-registry.json, so THE-VEL does not drive it yet; add one to use that way." : honestReason(plan);
     app.connectabilityNote = found;

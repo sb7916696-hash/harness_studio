@@ -1,0 +1,50 @@
+{
+  "agentId": "gemini-cli",
+  "name": "Gemini CLI",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\gemini.cmd",
+  "wallMs": 11270,
+  "at": "2026-11-25T13:52:50.879Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "gemini-cli",
+    "name": "Gemini CLI",
+    "agentVersion": "?",
+    "at": 1795614770879,
+    "finder": 10,
+    "state": "needs sign-in",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "Needs sign-in: Could not start gemini-cli over ACP: Gemini API key is missing or not configured.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "gemini.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 5189,
+        "error": "Could not start gemini-cli over ACP: Gemini API key is missing or not configured."
+      },
+      {
+        "way": "--approval-mode default · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "gemini.cmd -p <prompt> --approval-mode default",
+        "ok": false,
+        "ms": 1569,
+        "error": "Please set an Auth method in your C:\\Users\\sb791\\.gemini\\settings.json or specify one of the following environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE_GCA",
+        "answeredModel": null
+      },
+      {
+        "way": "--approval-mode default · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "gemini.cmd -p <prompt> --approval-mode default",
+        "ok": false,
+        "ms": 2018,
+        "error": "Please set an Auth method in your C:\\Users\\sb791\\.gemini\\settings.json or specify one of the following environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE_GCA",
+        "answeredModel": null
+      }
+    ]
+  }
+}

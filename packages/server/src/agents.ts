@@ -19,8 +19,18 @@ import { killTree } from "@harness-studio/harness";
 import { ADAPTER_FOR, localAcpAgents } from "./router/acp-registry.js";
 import { looksLike, loadCatalog } from "./router/cli-catalog.js";
 import { assertFreshSession } from "./router/run-sandbox.js";
+import { filteredEnv } from "./connectors/agent-env.js";
+import { cmdJoin } from "./connectors/cmd-args.js";
 
 const run = promisify(execFile);
+
+/** Thrown by an agent's `args()` when the access level can't be given without also allowing shell commands (security plan F7): the router picks another way. */
+export class AccessNotRestrictable extends Error {
+  constructor(agent: string, access: string) {
+    super("Cannot restrict " + agent + " to '" + access + "' access (its flags would also allow shell commands); not run.");
+    this.name = "AccessNotRestrictable";
+  }
+}
 
 /** How much an agent may do, from the THE-VEL session's own mode. */
 export type AgentAccess = "read" | "edit" | "full";
@@ -56,6 +66,12 @@ export interface CliAgentDef {
 }
 
 const has = (help: string, flag: string) => help.includes(flag);
+
+/** No flag restricts this agent to editing: read gets no extra flag, edit is refused (F7), full is the caller's explicit, consented choice. */
+function onlyRead(agent: string, access: AgentAccess): string[] {
+  if (access === "edit") throw new AccessNotRestrictable(agent, access);
+  return [];
+}
 
 export const CLI_AGENTS: CliAgentDef[] = [
   // ACP adapters for agents that don't speak it themselves. Used only if already installed.
@@ -107,7 +123,7 @@ export const CLI_AGENTS: CliAgentDef[] = [
     acp: { args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"], alt: [{ args: ["--experimental-acp"], requires: ["--experimental-acp"] }] },
     args: (prompt, access, help) => [
       "-p", prompt,
-      ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access !== "read" && has(help, "--yolo") ? ["--yolo"] : []),
+      ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access === "full" && has(help, "--yolo") ? ["--yolo"] : onlyRead("Gemini/Qwen CLI", access)),
     ],
   },
   {
@@ -120,7 +136,7 @@ export const CLI_AGENTS: CliAgentDef[] = [
     acp: { args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"], alt: [{ args: ["--experimental-acp"], requires: ["--experimental-acp"] }] },
     args: (prompt, access, help) => [
       "-p", prompt,
-      ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access !== "read" && has(help, "--yolo") ? ["--yolo"] : []),
+      ...(has(help, "--approval-mode") ? ["--approval-mode", access === "full" ? "yolo" : access === "read" ? "default" : "auto_edit"] : access === "full" && has(help, "--yolo") ? ["--yolo"] : onlyRead("Gemini/Qwen CLI", access)),
     ],
   },
   {
@@ -129,7 +145,7 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["cursor-agent"],
     helpArgs: ["--help"],
     requires: ["--print"],
-    args: (prompt, access, help) => ["-p", prompt, ...(has(help, "--output-format") ? ["--output-format", "text"] : []), ...(access !== "read" && has(help, "--force") ? ["--force"] : [])],
+    args: (prompt, access, help) => ["-p", prompt, ...(has(help, "--output-format") ? ["--output-format", "text"] : []), ...(access === "full" && has(help, "--force") ? ["--force"] : onlyRead("Cursor Agent", access))],
   },
   {
     id: "copilot-cli",
@@ -137,7 +153,7 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["copilot"],
     helpArgs: ["--help"],
     requires: ["--prompt"],
-    args: (prompt, access, help) => ["-p", prompt, ...(access !== "read" && has(help, "--allow-all-tools") ? ["--allow-all-tools"] : [])],
+    args: (prompt, access, help) => ["-p", prompt, ...(access === "full" && has(help, "--allow-all-tools") ? ["--allow-all-tools"] : access === "edit" ? (has(help, "--allow-tool") ? ["--allow-tool", "write"] : onlyRead("GitHub Copilot CLI", access)) : [])],
   },
   {
     id: "aider",
@@ -145,7 +161,11 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["aider"],
     helpArgs: ["--help"],
     requires: ["--message", "--yes-always"],
-    args: (prompt, access, help) => ["--message", prompt, "--yes-always", ...(has(help, "--no-auto-commits") ? ["--no-auto-commits"] : []), ...(access === "read" && has(help, "--dry-run") ? ["--dry-run"] : [])],
+    // --yes-always also accepts "run this shell command?": never at read; at edit only with its own switch that stops it suggesting shell commands (F7).
+    args: (prompt, access, help) => {
+      if (access === "edit" && !has(help, "--no-suggest-shell-commands")) throw new AccessNotRestrictable("Aider", access);
+      return ["--message", prompt, ...(access === "read" ? [] : ["--yes-always"]), ...(has(help, "--no-auto-commits") ? ["--no-auto-commits"] : []), ...(access !== "full" && has(help, "--no-suggest-shell-commands") ? ["--no-suggest-shell-commands"] : []), ...(access === "read" && has(help, "--dry-run") ? ["--dry-run"] : [])];
+    },
   },
   {
     id: "opencode",
@@ -157,7 +177,7 @@ export const CLI_AGENTS: CliAgentDef[] = [
     // `opencode run` picks its own project folder otherwise, and can't find the task file.
     dirArgs: (cwd) => ["--dir", cwd],
     acp: { args: ["acp"], helpArgs: ["acp", "--help"], requires: ["ACP"] },
-    args: (prompt, access, help) => ["run", ...(access !== "read" && has(help, "--auto") ? ["--auto"] : []), prompt],
+    args: (prompt, access, help) => ["run", ...(access === "full" && has(help, "--auto") ? ["--auto"] : onlyRead("OpenCode", access)), prompt],
   },
   {
     id: "goose",
@@ -182,7 +202,8 @@ export const CLI_AGENTS: CliAgentDef[] = [
     commands: ["droid"],
     helpArgs: ["exec", "--help"],
     requires: ["--auto"],
-    args: (prompt, access) => ["exec", "--auto", access === "full" ? "high" : access === "read" ? "low" : "medium", prompt],
+    // Factory's levels: low = file edits only, medium adds shell commands with side effects, high adds the rest. Edit is low; read has no --auto (read-only).
+    args: (prompt, access) => ["exec", ...(access === "read" ? [] : ["--auto", access === "full" ? "high" : "low"]), prompt],
   },
   {
     // Antigravity's command-line agent. Its installer puts it in ~/.gemini/bin, not on PATH.
@@ -296,8 +317,8 @@ async function which(command: string): Promise<string | null> {
 
 const isShim = (file: string) => /\.(cmd|bat)$/i.test(file);
 
-/** Quotes one argument for cmd.exe. Arguments with shell characters are refused before this. */
-const quote = (arg: string) => (/[\s"]/.test(arg) ? '"' + arg.replace(/"/g, '\\"') + '"' : arg);
+/** The help text read for an agent at the scan ("" when none yet). */
+export const cachedHelp = (agentId: string): string => helpCache.get(agentId) ?? "";
 
 /**
  * An agent's help text, read once per program version: kept on disk keyed by the file, its size
@@ -333,7 +354,7 @@ async function helpOf(file: string, args: string[]): Promise<string> {
   let text: string;
   try {
     const { stdout, stderr } = isShim(file)
-      ? await run(quote(file) + " " + args.map(quote).join(" "), { encoding: "utf-8", timeout: 15_000, windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe" } as never)
+      ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: 15_000, windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe" } as never)
       : await run(file, args, { encoding: "utf-8", timeout: 15_000, windowsHide: true });
     text = String(stdout) + String(stderr);
   } catch (e) {
@@ -445,29 +466,79 @@ let autoDone: Promise<void> | null = null;
  * Adds every agent-like program on PATH that the table doesn't know, from its own --help, so
  * a machine with any number of CLI agents works without code changes. Runs once per process.
  */
+/** Folders where a real install puts a program (per-user and system installers, package managers). A program elsewhere on PATH is never run to read its help. */
+export function trustedInstallDirs(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+  const dirs = [
+    env.APPDATA !== undefined ? path.join(env.APPDATA, "npm") : "",
+    env.LOCALAPPDATA !== undefined ? path.join(env.LOCALAPPDATA, "Programs") : "",
+    env.LOCALAPPDATA !== undefined ? path.join(env.LOCALAPPDATA, "pnpm") : "",
+    env.LOCALAPPDATA !== undefined ? path.join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links") : "",
+    env.ProgramFiles ?? "",
+    env["ProgramFiles(x86)"] ?? "",
+    env.ProgramData !== undefined ? path.join(env.ProgramData, "chocolatey", "bin") : "",
+    path.join(home, ".local", "bin"),
+    path.join(home, ".cargo", "bin"),
+    path.join(home, ".bun", "bin"),
+    path.join(home, ".deno", "bin"),
+    path.join(home, ".volta", "bin"),
+    path.join(home, "go", "bin"),
+    path.join(home, "scoop", "shims"),
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+  ];
+  return dirs.filter((d) => d !== "").map((d) => path.resolve(d).toLowerCase());
+}
+
+const underDir = (file: string, dirs: string[]): boolean => {
+  const f = path.resolve(file).toLowerCase();
+  return dirs.some((d) => f === d || f.startsWith(d + path.sep));
+};
+
+/** Agent-like programs on PATH that were listed but NOT run (their folder is not an install folder): the user can test them by hand. */
+export const unrunPathAgents: string[] = [];
+
+/**
+ * Finds agent-like programs on a PATH value and reads each one's `--help` ONLY when it sits in an install folder (or the user opted
+ * in with HARNESS_DISCOVER_ANY_PATH=1). A look-alike (`agent.exe`, `ai.exe`) planted in another PATH folder is listed, never executed
+ * (security plan F10).
+ */
+export async function discoverFromPath(pathVar: string, opts: { trustedDirs?: string[]; allowAnyDir?: boolean; help?: (file: string) => Promise<string>; known?: Set<string> } = {}): Promise<{ defs: CliAgentDef[]; skipped: string[] }> {
+  const known = opts.known ?? new Set(CLI_AGENTS.flatMap((d) => d.commands.map((c) => c.toLowerCase())));
+  const trusted = opts.trustedDirs ?? trustedInstallDirs();
+  const allowAny = opts.allowAnyDir ?? process.env.HARNESS_DISCOVER_ANY_PATH === "1";
+  const help = opts.help ?? ((file: string) => helpOf(file, ["--help"]));
+  const found = new Map<string, string>();
+  for (const dir of pathVar.split(path.delimiter).filter(Boolean)) {
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const ext = path.extname(entry).toLowerCase();
+      if (process.platform === "win32" && ext !== ".exe" && ext !== ".cmd") continue;
+      const base = process.platform === "win32" ? entry.slice(0, -ext.length) : entry;
+      // The first PATH folder with the name wins, as the shell would.
+      if (AGENT_NAMES.test(base) && !known.has(base.toLowerCase()) && !found.has(base.toLowerCase())) found.set(base.toLowerCase(), path.join(dir, entry));
+    }
+  }
+  const skipped: string[] = [];
+  const defs = await Promise.all([...found].slice(0, 30).map(async ([name, file]) => {
+    if (!allowAny && !underDir(file, trusted)) {
+      skipped.push(name);
+      return null;
+    }
+    return defFromHelp(name, await help(file));
+  }));
+  return { defs: defs.filter((d): d is CliAgentDef => d !== null), skipped };
+}
+
 export function discoverUnknownAgents(pathVar = process.env.PATH ?? process.env.Path ?? ""): Promise<void> {
   autoDone ??= (async () => {
-    const known = new Set(CLI_AGENTS.flatMap((d) => d.commands.map((c) => c.toLowerCase())));
-    const names = new Set<string>();
-    for (const dir of pathVar.split(path.delimiter).filter(Boolean)) {
-      let entries: string[] = [];
-      try {
-        entries = fs.readdirSync(dir);
-      } catch {
-        continue;
-      }
-      for (const entry of entries) {
-        const ext = path.extname(entry).toLowerCase();
-        if (process.platform === "win32" && ext !== ".exe" && ext !== ".cmd") continue;
-        const base = process.platform === "win32" ? entry.slice(0, -ext.length) : entry;
-        if (AGENT_NAMES.test(base) && !known.has(base.toLowerCase())) names.add(base);
-      }
-    }
-    const defs = await Promise.all([...names].slice(0, 30).map(async (name) => {
-      const file = await which(name);
-      return file === null ? null : defFromHelp(name, await helpOf(file, ["--help"]));
-    }));
-    for (const def of defs) if (def !== null && !CLI_AGENTS.some((d) => d.id === def.id)) CLI_AGENTS.push(def);
+    const { defs, skipped } = await discoverFromPath(pathVar);
+    unrunPathAgents.push(...skipped);
+    for (const def of defs) if (!CLI_AGENTS.some((d) => d.id === def.id)) CLI_AGENTS.push(def);
     await addCatalogAgents();
     await addRegistryAgents();
   })();
@@ -620,12 +691,14 @@ export async function acpCommand(agentId: string): Promise<{ file: string; args:
   throw new Error(def.name + " isn't installed or isn't on PATH.");
 }
 
-/** The user's environment, as an agent they installed gets in their terminal; THE-VEL's and npm's own settings left out. */
+/** The environment for an agent: an allowlist plus its vendor's own variables (an unknown or auto-found agent gets the base set only). */
 export function agentEnv(agentId?: string, cwd?: string): NodeJS.ProcessEnv {
   // On Windows a TERM inherited from Git Bash ("xterm-256color") makes agents that check it expect
   // a Unix terminal: Aider stopped with "Found xterm-256color, while expecting a Windows console".
   // A hidden terminal (pty-agent.ts) sets its own TERM.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HARNESS_|npm_)/i.test(name) && !(process.platform === "win32" && /^(?:TERM|COLORTERM|TERM_PROGRAM)$/i.test(name))));
+  // Not the whole environment (security plan F10): the base variables any program needs plus the variables this agent's vendor
+  // documents (connectors/agent-env.ts). Another vendor's provider keys, GITHUB_TOKEN, cloud keys and HARNESS_*/npm_* stay out.
+  const env = filteredEnv(process.env, agentId);
   // No agent THE-VEL runs may open the user's browser: Aider, told to answer yes to everything,
   // accepted its own "Login to OpenRouter?" offer and opened openrouter.ai on every connection
   // test. BROWSER is the standard setting (Python's webbrowser, xdg-open, many CLIs); it is set
@@ -719,14 +792,13 @@ export async function runCliAgent(agentId: string, task: string, cwd: string, ac
   const relative = path.relative(cwd, taskFile).replace(/\\/g, "/");
   const prompt = "Do the task described in the file " + relative + " in this folder. Read that file first. When done, reply with what you did and what you found";
   const args = [...def.args(prompt, access, help), ...(model !== undefined && def.modelArgs !== undefined ? def.modelArgs(model) : [])];
-  if (args.some((a) => /["%&|<>^]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
+  if (args.some((a) => /["%&|<>^!\r\n\0]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
   assertFreshSession(agentId, args);
 
-  // An agent the user installed runs with their environment, as it would in their terminal:
-  // its own login may live there.
-  const env = agentEnv();
+  // The agent's base variables plus its vendor's own (agentEnv, security plan F10), not the whole environment.
+  const env = agentEnv(agentId);
   const child = isShim(file)
-    ? spawn(quote(file) + " " + args.map(quote).join(" "), { cwd, env, shell: process.env.ComSpec ?? "cmd.exe", windowsHide: true })
+    ? spawn(cmdJoin(file, args), { cwd, env, shell: process.env.ComSpec ?? "cmd.exe", windowsHide: true })
     : spawn(file, args, { cwd, env, windowsHide: true });
   child.stdin?.end();
   let out = "";

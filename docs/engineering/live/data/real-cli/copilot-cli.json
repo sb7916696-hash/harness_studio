@@ -1,0 +1,51 @@
+{
+  "agentId": "copilot-cli",
+  "name": "GitHub Copilot CLI",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\copilot.cmd",
+  "wallMs": 36040,
+  "at": "2026-11-25T13:57:35.446Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "copilot-cli",
+    "name": "GitHub Copilot CLI",
+    "agentVersion": "?",
+    "at": 1795615055446,
+    "finder": 10,
+    "state": "connected",
+    "transport": "CLI-HEADLESS",
+    "way": {
+      "id": "no read-only mode · <tool_call> text · prompt inline",
+      "args": [
+        "-p",
+        "{prompt}"
+      ],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-HEADLESS",
+      "model": null
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": true,
+    "answeredModel": null,
+    "note": "A real model answered a real task in 16s (the agent doesn't report which model). THE-VEL runs its commands.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "copilot.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 18885,
+        "error": "Answered without a command: Cannot write files: file-writing tool is unavailable in this session.",
+        "answeredModel": "auto"
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "copilot.cmd -p <prompt>",
+        "ok": true,
+        "ms": 16415,
+        "answeredModel": null
+      }
+    ]
+  }
+}

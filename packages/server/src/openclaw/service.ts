@@ -8,6 +8,7 @@
 import type { ModelCandidate } from "../router/models.js";
 import type { Rating } from "../router/rate.js";
 import { isStartingError, openClawDecide, toWireCandidates, type BrainResult } from "./brain.js";
+import { globalRedactor } from "../vault/redactor.js";
 import { OpenClawClient, OpenClawError } from "./client.js";
 import { causeOfError, readPluginCause, type FailureCause } from "./causes.js";
 import { TOOL_NAME, buildRouteArgs } from "./decision-wire.js";
@@ -193,10 +194,13 @@ export class OpenClawService {
   }
 
   async token(): Promise<string | null> {
-    return this.deps.vault.read(OPENCLAW_KEY_ID);
+    const t = await this.deps.vault.read(OPENCLAW_KEY_ID);
+    if (t !== null && t !== undefined && t !== "") globalRedactor.addSecret(t); // never in a log or an error body
+    return t;
   }
 
   async setToken(secret: string): Promise<void> {
+    if (secret !== "") globalRedactor.addSecret(secret);
     await this.deps.vault.write(OPENCLAW_KEY_ID, secret);
   }
 

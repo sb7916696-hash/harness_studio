@@ -1,0 +1,45 @@
+{
+  "agentId": "auto-auggie",
+  "name": "auggie (found by its --help)",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\auggie.cmd",
+  "wallMs": 14723,
+  "at": "2026-11-25T13:53:09.947Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "auto-auggie",
+    "name": "auggie (found by its --help)",
+    "agentVersion": "?",
+    "at": 1795614789947,
+    "finder": 10,
+    "state": "not signed in",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "unavailable": {
+      "state": "AUTH",
+      "until": 1795616589934,
+      "reason": "Could not start auto-auggie over ACP: Authentication required: Auggie does not currently support authenticating over ACP. Please run `auggie login` from your te",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "auggie (found by its --help): account not signed in or refused; checked again at 7:53:09 pm.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "auggie.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 6616,
+        "error": "Could not start auto-auggie over ACP: Authentication required: Auggie does not currently support authenticating over ACP. Please run `auggie login` from your terminal then try again."
+      }
+    ]
+  }
+}

@@ -24,16 +24,16 @@
     { "id": "jsonl-flag", "flag": "--jsonl", "values": [], "parser": "ndjson", "extraArgs": [] }
   ],
   "approval": [
-    { "flag": "--yes", "risk": "low", "note": "answers yes to confirmations (aider scripting)" },
-    { "flag": "-y", "risk": "low", "note": "short form of --yes" },
-    { "flag": "--yes-always", "risk": "low", "note": "auto-confirm" },
-    { "flag": "--auto-approve", "risk": "low", "note": "auto-approve tool use" },
-    { "flag": "--approve-all", "risk": "low", "note": "auto-approve tool use" },
-    { "flag": "--no-confirm", "risk": "low", "note": "skip confirmations" },
-    { "flag": "--full-auto", "risk": "medium", "note": "sandboxed automatic execution" },
+    { "flag": "--yes", "risk": "medium", "note": "answers yes to every confirmation (aider scripting); what it confirms depends on the program, so not low" },
+    { "flag": "-y", "risk": "medium", "note": "short form of --yes" },
+    { "flag": "--yes-always", "risk": "low", "note": "auto-confirm (aider); low only inside the run sandbox, see runner.ts" },
+    { "flag": "--auto-approve", "risk": "medium", "note": "approves every tool use, including shell commands" },
+    { "flag": "--approve-all", "risk": "medium", "note": "approves every tool use, including shell commands" },
+    { "flag": "--no-confirm", "risk": "medium", "note": "skips every confirmation, including shell commands" },
+    { "flag": "--full-auto", "risk": "high", "note": "runs commands without asking: only with the user's consent" },
     { "flag": "--dangerously-skip-permissions", "risk": "high", "note": "skips every permission prompt: only inside a throwaway sandbox and with the user's consent" },
     { "flag": "--approval-mode", "value": "yolo", "risk": "high", "note": "yolo approves everything" },
-    { "flag": "--ask-for-approval", "value": "never", "risk": "low", "note": "never asks (the agent just cannot do what needs approval)" }
+    { "flag": "--ask-for-approval", "value": "never", "risk": "medium", "note": "never asks; safe only together with a sandbox flag" }
   ],
   "readOnlyFlags": [
     { "flag": "--sandbox", "value": "read-only" },

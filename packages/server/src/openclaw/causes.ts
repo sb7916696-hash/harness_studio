@@ -35,7 +35,7 @@ export function readPluginCause(file: string | undefined, request: string, since
       let r: { at?: number; key?: string; cause?: unknown; workerCode?: unknown };
       try { r = JSON.parse(lines[i]!) as typeof r; } catch { continue; } // a torn line is skipped, not fatal
       if (r.key === key && typeof r.at === "number" && r.at >= sinceMs && isCause(r.cause)) {
-        return { cause: r.cause, ...(typeof r.workerCode === "string" ? { workerCode: r.workerCode } : {}) };
+        return { cause: r.cause, ...(typeof r.workerCode === "string" && /^[A-Za-z0-9_.-]{1,48}$/.test(r.workerCode) ? { workerCode: r.workerCode } : {}) };
       }
     }
   } catch { /* no file or a torn line: no record */ }

@@ -1,7 +1,8 @@
 /**
  * Terminal and Browser panel routes. Both sit behind the same Host/Origin guard
- * as the rest of `/api`, so another website cannot reach them; on a non-loopback
- * bind they also require the bearer token.
+ * as the rest of `/api`, so another website cannot reach them, and behind the
+ * API credential (cookie or bearer token). Terminals are refused outright on an
+ * app built without a token.
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -23,7 +24,8 @@ import {
 import type { ServerContext } from "../context.js";
 import type { BrowserController } from "../browser/controller.js";
 import { buildSelectionPayload, countRedactions, selectionToPrompt } from "../browser/selection-payload.js";
-import { badRequest, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
+import { badRequest, forbidden, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
+import { isHardened } from "../middleware/auth.js";
 
 const IdParams = z.object({ id: z.string().min(1) });
 
@@ -50,8 +52,14 @@ function navigationOf(opened: Awaited<ReturnType<BrowserController["open"]>>, ty
 
 export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): void {
   // ---- terminal ----
+  // A terminal is a shell as the user: it exists only on a server that checks a credential
+  // (security plan F5), never on an in-process app built without one.
+  const requireCredentialedServer = (): void => {
+    if (!isHardened(app)) throw forbidden("Terminals need a server started with an API token");
+  };
 
   app.post("/api/terminals", async (request, reply) => {
+    requireCredentialedServer();
     const body = parseBody(TerminalCreateBodySchema, request.body);
     try {
       return sendParsed(reply, TerminalCreateResponseSchema, await ctx.terminals.create(body.cols, body.rows), 201);
@@ -61,6 +69,7 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 
   app.get("/api/terminals/:id/events", async (request, reply) => {
+    requireCredentialedServer();
     const { id } = parseParams(IdParams, request.params);
     if (!ctx.terminals.has(id)) throw notFound("Unknown terminal: " + id);
     reply.hijack();
@@ -78,6 +87,7 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 
   app.post("/api/terminals/:id/input", async (request, reply) => {
+    requireCredentialedServer();
     const { id } = parseParams(IdParams, request.params);
     const { data } = parseBody(TerminalInputBodySchema, request.body);
     if (!ctx.terminals.write(id, data)) throw notFound("Unknown terminal: " + id);

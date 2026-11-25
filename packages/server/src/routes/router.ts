@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBodySchema, RouterViewSchema, type RouterView } from "@harness-studio/shared";
-import type { ServerContext } from "../context.js";
+import { rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
 import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource } from "../router/desktop/index.js";
@@ -332,10 +332,18 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     void ctx.connections.connectAll(scan.agents.map((a) => ({ id: a.id, name: a.name, ready: a.ready, version: versions.get(a.id) ?? "?" })), { force: true });
     return reply.code(202).send({ ok: true });
   });
-  // A CLI the user names by hand: probed (read-only), connected, its profile stored. needs-login / needs-payment come back as states.
+  // A CLI the user names by hand: a bare name on PATH, a full path to the program, or `wsl:<cmd>` / `wsl:<distro>:<cmd>` for a program that
+  // exists only inside WSL. Checked first (400 with one clear sentence), then probed (read-only), connected, its profile stored.
+  // needs-login / needs-payment come back as states; "wsl not installed" and "not in WSL" come back as the state "no way found" with the reason.
   app.post("/api/router/connections/command", async (request, reply) => {
-    const { command, force } = parseBody(z.object({ command: z.string().min(1).max(260).regex(/^[\w.:\\/ -]+$/), force: z.boolean().optional() }), request.body);
-    const c = await ctx.connections.addCommand(command, { force: force === true });
+    const { command, force } = parseBody(z.object({ command: z.string().min(1).max(260), force: z.boolean().optional() }), request.body);
+    let c;
+    try {
+      c = await ctx.connections.addCommand(command, { force: force === true });
+    } catch (e) {
+      throw badRequest((e as Error).message);
+    }
+    rememberUserCommand(ctx.dataDir, command);
     return reply.send({ agentId: c.agentId, state: c.state, transport: c.transport, note: c.note, explain: c.explain ?? [] });
   });
   app.post("/api/router/cli/cooldown/clear", async (request, reply) => {

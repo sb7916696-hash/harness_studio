@@ -16,6 +16,7 @@ import readline from "node:readline";
 import { killTree, sensitivePathEffect } from "@harness-studio/harness";
 import { globalRedactor } from "./vault/redactor.js";
 import type { AgentAccess } from "./agents.js";
+import { cmdJoin } from "./connectors/cmd-args.js";
 
 export interface AcpModel {
   modelId: string;
@@ -28,7 +29,10 @@ export interface AcpProgress {
 }
 
 /** Decides one permission request: true to allow. */
-export type AcpPermissionCheck = (request: { title: string; kind: string; detail: string }) => Promise<boolean>;
+export type AcpPermissionCheck = (request: { title: string; kind: string; detail: string; rawInput?: unknown }) => Promise<boolean>;
+
+/** A caller that passes no checker gets none: every request is refused (security plan F13). */
+const denyAll: AcpPermissionCheck = async () => false;
 
 export interface AcpRunResult {
   output: string;
@@ -88,6 +92,48 @@ export function inside(root: string, file: string): string {
   return full;
 }
 
+/** Every path a tool call's input names (`path`, `file_path`, `filePath`, and lists of them), or null when the input is not an object. */
+function pathsOf(rawInput: unknown): string[] | null {
+  if (typeof rawInput !== "object" || rawInput === null || Array.isArray(rawInput)) return null;
+  const o = rawInput as Record<string, unknown>;
+  const out: string[] = [];
+  for (const k of ["path", "file_path", "filePath", "paths", "file_paths", "source", "destination", "target"]) {
+    const v = o[k];
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) {
+      for (const x of v) if (typeof x === "string") out.push(x);
+    } else if (v !== undefined && v !== null) return null; // a shape we cannot read: refused by the caller
+  }
+  return out;
+}
+
+/**
+ * The permission check for a routed run (security plan F13). Read-class kinds (read, search, think, fetch) are allowed; `edit`
+ * and `move` only when every path in the tool input is inside the workspace and not a secret file (`inside`) and at least one
+ * path is named; `delete`, `execute` and `other` only at `full` access. Each decision is written to the redacted ACP log.
+ */
+export function acpPermissionChecker(cwd: string, access: AgentAccess): AcpPermissionCheck {
+  return async (req) => {
+    let allowed = false;
+    let why = "";
+    if (req.kind === "read" || req.kind === "search" || req.kind === "think" || req.kind === "fetch") allowed = true;
+    else if (req.kind === "edit" || req.kind === "move") {
+      const paths = pathsOf(req.rawInput);
+      if (paths === null || paths.length === 0) why = "no readable path in the tool input";
+      else {
+        try {
+          for (const p of paths) inside(cwd, p);
+          allowed = true;
+        } catch (e) {
+          why = (e as Error).message;
+        }
+      }
+    } else allowed = access === "full";
+    logLine("# permission ", (allowed ? "allow " : "deny ") + req.kind + " " + req.title + (why !== "" ? " (" + why + ")" : ""), 300);
+    return allowed;
+  };
+}
+
 /** One raw protocol line for THEVEL_ACP_LOG: secrets scrubbed before it is cut, so a cut cannot leave a token prefix. */
 function logLine(prefix: string, text: string, max: number): void {
   const target = process.env.THEVEL_ACP_LOG;
@@ -121,11 +167,11 @@ export class AcpClient {
     private readonly cwd: string,
     private readonly access: AgentAccess,
     private onProgress: (p: AcpProgress) => void = () => undefined,
-    private checkPermission: AcpPermissionCheck = async () => true,
+    private checkPermission: AcpPermissionCheck = denyAll,
   ) {}
 
   /** A session started ahead of time is handed to a run with that run's handlers. */
-  useHandlers(onProgress: (p: AcpProgress) => void = () => undefined, checkPermission: AcpPermissionCheck = async () => true): void {
+  useHandlers(onProgress: (p: AcpProgress) => void = () => undefined, checkPermission: AcpPermissionCheck = denyAll): void {
     this.onProgress = onProgress;
     this.checkPermission = checkPermission;
   }
@@ -158,7 +204,7 @@ export class AcpClient {
 
   async start(env: NodeJS.ProcessEnv): Promise<void> {
     const child = this.command.shell
-      ? spawn([this.command.file, ...this.command.args].map((a) => (/\s/.test(a) ? '"' + a + '"' : a)).join(" "), { cwd: this.cwd, env, shell: process.env.ComSpec ?? true, windowsHide: true })
+      ? spawn(cmdJoin(this.command.file, this.command.args), { cwd: this.cwd, env, shell: process.env.ComSpec ?? true, windowsHide: true })
       : spawn(this.command.file, this.command.args, { cwd: this.cwd, env, windowsHide: true });
     this.child = child;
     child.stderr.on("data", () => undefined);
@@ -271,7 +317,7 @@ export class AcpClient {
 
   private async receive(line: string): Promise<void> {
     logLine("", line, 2000);
-    let message: { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message?: string } };
+    let message: { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message?: string; data?: { details?: unknown } } };
     try {
       message = JSON.parse(line) as typeof message;
     } catch {
@@ -281,7 +327,7 @@ export class AcpClient {
       const pending = this.pending.get(message.id);
       if (pending === undefined) return;
       this.pending.delete(message.id);
-      if (message.error !== undefined) pending.reject(new Error(message.error.message ?? "ACP error"));
+      if (message.error !== undefined) pending.reject(new Error((message.error.message ?? "ACP error") + (typeof message.error.data?.details === "string" && message.error.data.details !== "" ? ": " + message.error.data.details : "")));
       else pending.resolve(message.result);
       return;
     }
@@ -311,7 +357,7 @@ export class AcpClient {
         const toolCall = (params.toolCall ?? {}) as { title?: string; kind?: string; rawInput?: unknown };
         const options = (params.options ?? []) as Array<{ optionId: string; kind: string }>;
         const kind = toolCall.kind ?? "other";
-        const allowed = ALLOWED[this.access].has(kind) && (await this.checkPermission({ title: toolCall.title ?? kind, kind, detail: JSON.stringify(toolCall.rawInput ?? {}).slice(0, 2000) }));
+        const allowed = ALLOWED[this.access].has(kind) && (await this.checkPermission({ title: toolCall.title ?? kind, kind, detail: JSON.stringify(toolCall.rawInput ?? {}).slice(0, 2000), rawInput: toolCall.rawInput }));
         const choice = options.find((o) => o.kind === (allowed ? "allow_once" : "reject_once")) ?? options.find((o) => o.kind.startsWith(allowed ? "allow" : "reject"));
         this.onProgress({ kind: "tool", text: (allowed ? "Allowed: " : "Refused: ") + (toolCall.title ?? kind) });
         reply(choice === undefined ? { outcome: { outcome: "cancelled" } } : { outcome: { outcome: "selected", optionId: choice.optionId } });

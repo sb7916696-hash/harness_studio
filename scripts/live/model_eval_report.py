@@ -24,7 +24,12 @@ import statistics
 
 HERE = os.path.dirname(__file__)
 DATA = os.path.join(HERE, "..", "..", "docs", "engineering", "live", "data")
-ITEMS = {i["id"]: i for i in json.load(open(os.path.join(HERE, "eval_set.json"), encoding="utf-8"))["items"]}
+import sys  # noqa: E402
+
+sys.path.insert(0, HERE)
+from model_eval_items import load_items  # noqa: E402
+
+ITEMS = {i["id"]: i for i in load_items(include_extra=True)}  # lookup only: which rows are scored is decided by the rows (and --same-items below)
 RANK = {"easy": 0, "medium": 1, "hard": 2}
 W = {"outcome": 1.0, "tool": 0.05, "schema": 0.05, "routing": 0.2, "latency": 0.05, "fallback": 0.05}
 BUDGET_MS = 15000
@@ -154,12 +159,19 @@ def main():
     ap.add_argument("models", nargs="*")
     ap.add_argument("--floor", type=float, default=0.5)
     ap.add_argument("--json", default=os.path.join(DATA, "model_eval_summary.json"))
+    ap.add_argument("--all-items", action="store_true", help="score each model on every item it has rows for (default: only items EVERY listed model was run on, so the numbers are comparable)")
     a = ap.parse_args()
     files = sorted(glob.glob(os.path.join(DATA, "model_eval_*.json")))
     files = [f for f in files if not f.endswith("summary.json") and (not a.models or any(os.path.basename(f) == f"model_eval_{m}.json" for m in a.models))]
     summary = {}
-    for f in files:
-        res = json.load(open(f, encoding="utf-8"))
+    loaded = [json.load(open(f, encoding="utf-8")) for f in files]
+    idsets = [{r["id"] for r in x.get("rows", [])} for x in loaded]
+    common = set.intersection(*idsets) if idsets else set()
+    if not a.all_items and any(s != common for s in idsets):
+        print("NOTE: models were run on different item sets; scoring the %d items all of them share (use --all-items to override)" % len(common))
+    for res in loaded:
+        if not a.all_items:
+            res["rows"] = [r for r in res.get("rows", []) if r["id"] in common]
         tc = res.get("toolcall_nested") or []
         tool_valid = (sum(t["valid"] for t in tc) / sum(t["total"] for t in tc)) if tc else None
         dev_floor = pick_floor([r for r in res.get("rows", []) if r["split"] == "dev"]) if res.get("rows") else None

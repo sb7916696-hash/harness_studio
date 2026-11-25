@@ -16,11 +16,14 @@ export interface RlvrContext {
   /** From LiveTask: the persistent task and its current attempt. */
   ids: () => { taskId: string; attemptId: string } | null;
   startedAt: number;
+  /** LiveTask.repairRoundsUsed(): same-agent intent/empty-reply repairs, added to the verify-loop repair rounds. */
+  intentRepairs?: () => number;
 }
 
 export function recordLiveTrajectory(ctx: RlvrContext, d: { decisions: Decision[]; verification: VerifyResult | null; files: Array<{ path: string; change: "created" | "modified" | "deleted" }>; repairRounds: number }): void {
   try {
     const ids = ctx.ids();
+    const repairRounds = d.repairRounds + Math.max(0, ctx.intentRepairs?.() ?? 0);
     const last = [...d.decisions].reverse().find((x) => x.picked !== null);
     if (ids === null || last === undefined || last.picked === null) return;
     const [app, ...rest] = last.picked.split("/");
@@ -33,7 +36,7 @@ export function recordLiveTrajectory(ctx: RlvrContext, d: { decisions: Decision[
     const rb = compositeReward({
       verdict, verifierSource: v === null ? "none" : "harness", verificationRan: ran, protectedViolations: violations, verifierErrored: v?.aborted === true,
       routing: { decidedApp: app!, decidedLevel: last.rating.level, finalApp: app!, verdict },
-      durationMs: Date.now() - ctx.startedAt, repairRounds: d.repairRounds, fallbackHops: hops.length,
+      durationMs: Date.now() - ctx.startedAt, repairRounds, fallbackHops: hops.length,
     });
     const answered = last.tried.find((t) => t.result === "answered");
     ctx.recorder.record({
@@ -45,7 +48,7 @@ export function recordLiveTrajectory(ctx: RlvrContext, d: { decisions: Decision[
       },
       verification: { status, source: v === null ? "none" : "harness", ran, command: v?.command ?? null, testsModified: violations.length > 0, protectedViolations: violations, errored: v?.aborted === true },
       reward: { components: rb.components, total: rb.total, unguardedTotal: rb.unguardedTotal, guard: rb.guard },
-      usage: { durationMs: Date.now() - ctx.startedAt, repairRounds: d.repairRounds },
+      usage: { durationMs: Date.now() - ctx.startedAt, repairRounds },
       startedAt: ctx.startedAt, endedAt: Date.now(),
     });
   } catch { /* recording never breaks a turn */ }

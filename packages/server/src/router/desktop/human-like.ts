@@ -26,7 +26,7 @@ import { norm } from "./heuristics.js";
 import { makeAltReader, type ReadVia } from "./reply-readers.js";
 
 export type HumanLikeMode = "background" | "brief-foreground";
-export type HumanLikeFailure = "no-input-found" | "send-not-confirmed" | "no-reply" | "unreadable" | "refused" | "stopped" | "foreground-failed" | "error";
+export type HumanLikeFailure = "no-input-found" | "send-not-confirmed" | "no-reply" | "unreadable" | "refused" | "stopped" | "foreground-failed" | "limit-reached" | "error";
 
 export interface HumanLikeResult {
   ok: boolean;
@@ -57,6 +57,7 @@ const FAILURE_OF: Record<string, HumanLikeFailure> = {
   NO_INPUT: "no-input-found",
   NO_SEND: "send-not-confirmed",
   NO_REPLY: "no-reply",
+  LIMIT: "limit-reached",
   NOT_INSPECTABLE: "unreadable",
   UNREADABLE: "unreadable",
   REFUSED: "refused",
@@ -157,7 +158,7 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
       // Nothing to find, nothing readable, or the user stopped it: bringing the window forward would not change that.
       if (code === "NO_INPUT" || code === "NOT_INSPECTABLE" || code === "STOPPED" || code === "REFUSED" || code === "NOT_ALLOWED") return fail(code, await withOcrNote(code, (e as Error).message), null);
       // The prompt WAS sent: a second try in the foreground would send it twice.
-      if (code === "NO_REPLY" || code === "UNREADABLE") return fail(code, (e as Error).message, await modeNow(false));
+      if (code === "NO_REPLY" || code === "UNREADABLE" || code === "LIMIT") return fail(code, (e as Error).message, await modeNow(false));
       backgroundNote = "background try failed (" + code + ": " + (e as Error).message.slice(0, 100) + "); ";
     }
   }

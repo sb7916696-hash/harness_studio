@@ -159,7 +159,15 @@ describe("session policy", () => {
     expect(CLI_AGENTS.length).toBeGreaterThan(10);
     for (const def of CLI_AGENTS) {
       for (const access of ["read", "edit", "full"] as const) {
-        const args = [...def.args("hello", access, HELP), ...(def.modelArgs?.("m") ?? []), ...(def.dirArgs?.("/work") ?? []), ...(def.acp?.args ?? []), ...(def.mcpServer ?? [])];
+        let own: string[];
+        try {
+          own = def.args("hello", access, HELP);
+        } catch (e) {
+          // An agent whose flags cannot be limited to this access level refuses it (agents.ts AccessNotRestrictable, security plan F7).
+          expect((e as Error).name).toBe("AccessNotRestrictable");
+          continue;
+        }
+        const args = [...own, ...(def.modelArgs?.("m") ?? []), ...(def.dirArgs?.("/work") ?? []), ...(def.acp?.args ?? []), ...(def.mcpServer ?? [])];
         expect(forbiddenIn(def.id, args), def.id + " " + access).toEqual([]);
       }
       for (const way of waysFromHelp(def, HELP, false)) expect(forbiddenIn(def.id, way.args), def.id + " way " + way.id).toEqual([]);

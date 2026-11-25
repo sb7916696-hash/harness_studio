@@ -47,3 +47,8 @@ vci_brain/artifacts/hf_models/
 
 # Raw probe logs from live CLI handshake runs
 .tmp-*/
+
+# Stray probe output and temporary tsconfig files (F15)
+probe.out
+*.out
+tsconfig.*.tmp.json

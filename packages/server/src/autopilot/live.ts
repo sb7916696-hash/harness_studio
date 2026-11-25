@@ -69,7 +69,7 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
     candidates: async () => {
       const r = ctx.router;
       const report = await inventory.get(false);
-      const cs = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), desktop: () => ctx.desktop.readyApps() });
+      const cs = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), userAdded: () => ctx.connections.userAdded(), desktop: () => ctx.desktop.readyApps() });
       ctx.modelRouter.noteCandidateWays(cs);
       return cs.map((c) => ({ app: c.app, state: c.state, routable: c.routable, via: c.via }));
     },

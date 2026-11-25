@@ -15,7 +15,7 @@ import crypto from "node:crypto";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { CLI_AGENTS } from "../agents.js";
-import { extractAnswer } from "../connectors/text.js";
+import { APPROVAL_RE, extractAnswer } from "../connectors/text.js";
 import { detectMissing, retryMessage } from "./bridge.js";
 import { createRunSandbox, forbiddenIn } from "./run-sandbox.js";
 import { runHeadless, type Runner } from "./transports.js";
@@ -243,6 +243,11 @@ export interface CliLaunch {
   supply?: () => string | Promise<string>;
   /** What the launch did, in words (for the decision log and the chat). */
   onNote?: (note: string) => void;
+  /**
+   * Asked once when the app's reply says it needs approval: the router's gate (approval-gate.ts gateApproval, which goes through
+   * wayMayAct and the consent rule) decides. Allowed: one more fresh call with its flag. Not allowed: the reply stays a failure.
+   */
+  approvalGate?: () => { allowed: boolean; args: string[]; reason: string };
 }
 
 /**
@@ -273,7 +278,9 @@ export function reportedFailure(raw: string, exitCode: number): string | null {
       // Only an agent's result object (not a command printed as text, which is JSON too).
       if (!["status", "is_error", "response", "result"].some((k) => k in o)) return null;
       const failed = o.is_error === true || (typeof o.status === "string" && !/^(?:success|ok|completed)$/i.test(o.status));
-      if (failed) return String(o.result ?? o.error ?? o.response ?? o.status).replace(/\s+/g, " ").trim().slice(0, 300);
+      // `error` may be an object ({"message": ...}, Qwen Code): its message, not "[object Object]".
+      const errText = typeof o.error === "object" && o.error !== null ? ((o.error as { message?: unknown }).message ?? JSON.stringify(o.error)) : o.error;
+      if (failed) return String(o.result ?? errText ?? o.response ?? o.status).replace(/\s+/g, " ").trim().slice(0, 300);
       // "SUCCESS" with nothing in it is no answer: the agent tried a tool of its own, had it denied
       // in plan mode, and stopped (agy, 2026-11-08 — its raw JSON was then shown as the reply).
       const said = [o.response, o.result].some((v) => typeof v === "string" && v.trim() !== "") || (o.structured_output !== undefined && o.structured_output !== null);
@@ -303,7 +310,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     return;
   }
   const baseTask = textModePrompt(req, structured, way?.mayAct === true);
-  const once = async (task: string): Promise<void> => {
+  const once = async (task: string, more: string[] = []): Promise<void> => {
     reply = "";
     exit = null;
     const sandbox = createRunSandbox({ taskId: crypto.randomUUID(), agentId });
@@ -312,7 +319,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
       const schemaFile = way?.args.includes("{schema}") === true ? sandbox.schemaFile(REPLY_SCHEMA) : "";
       // Read-only: it may look at files to understand them, but THE-VEL does every change. `env` is the
       // sandbox's (its config and history files, TEMP); runHeadless applies it when its request has `env`.
-      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? [])] } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
+      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) + more.length > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? []), ...more] } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
       for await (const chunk of run(request)) {
         if (chunk.type === "text") reply += chunk.text;
         else if (chunk.type === "exit") exit = { code: chunk.code, stderr: chunk.stderr };
@@ -322,6 +329,12 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     }
   };
   await once(baseTask);
+  // The app asked for approval: a flag that answers it is applied only through the router's gate (wayMayAct + consent), once, fresh.
+  if (!signal.aborted && launch?.approvalGate !== undefined && APPROVAL_RE.test(reply)) {
+    const gate = launch.approvalGate();
+    launch.onNote?.("the app asked for approval: " + gate.reason);
+    if (gate.allowed) await once(baseTask, gate.args);
+  }
   // The app said it could not reach the files (or the like): exactly one more FRESH call that supplies them, never a loop.
   if (!signal.aborted && launch?.supply !== undefined && reportedFailure(reply, exit?.code ?? 0) === null) {
     const missing = detectMissing((parseStructured(reply) ?? parseReply(reply)).text);

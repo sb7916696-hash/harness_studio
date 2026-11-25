@@ -3,26 +3,25 @@
  * names, base URLs); this is the second layer: a field whose name suggests a credential is never
  * copied, and every string in the finished report is scrubbed before it leaves the scanner.
  */
+import { redactSecretShapes } from "../vault/secret-patterns.js";
 
 /** Field names that suggest a credential. */
 export const CREDENTIAL_NAME = /key|token|secret|passw|passwd|auth|bearer|credential|cookie|session|signature|cert/i;
 
 /** Shapes of well-known credentials, wherever they appear. */
-const SECRET_SHAPES: RegExp[] = [
-  /sk-[A-Za-z0-9_-]{8,}/g,
+const INVENTORY_SHAPES: RegExp[] = [
+  /sk-[A-Za-z0-9_-]{8,}/g, // lenient on purpose: the inventory prefers over-redacting
   /AIza[0-9A-Za-z_-]{20,}/g,
   /gh[pousr]_[A-Za-z0-9]{16,}/g,
   /xox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
   // Long hex strings, except content digests (sha256-hex), which name model blobs and are not secrets.
-  /(?<!sha256[-:])\b[A-Fa-f0-9]{40,}\b/g,
   /(?<!sha256[-:])\b[A-Fa-f0-9]{40,}\b/g,
 ];
 
 export function scrubString(s: string): string {
-  let out = s;
-  for (const re of SECRET_SHAPES) out = out.replace(re, "[redacted]");
+  let out = redactSecretShapes(s, "[redacted]");
+  for (const re of INVENTORY_SHAPES) out = out.replace(re, "[redacted]");
   return out;
 }
 

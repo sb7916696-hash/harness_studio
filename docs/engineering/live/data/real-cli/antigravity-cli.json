@@ -1,0 +1,39 @@
+{
+  "agentId": "antigravity-cli",
+  "name": "Antigravity CLI (agy)",
+  "file": "C:\\Users\\sb791\\AppData\\Local\\agy\\bin\\agy.exe",
+  "wallMs": 167577,
+  "at": "2026-11-25T13:56:09.752Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "antigravity-cli",
+    "name": "Antigravity CLI (agy)",
+    "agentVersion": "?",
+    "at": 1795614969752,
+    "finder": 10,
+    "state": "connected",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP",
+      "model": null
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": true,
+    "answeredModel": "gemini-4-hydrogen",
+    "note": "A real model answered a real task in 166s (gemini-4-hydrogen). THE-VEL runs its commands.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "agy.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": true,
+        "ms": 166324,
+        "answeredModel": "gemini-4-hydrogen"
+      }
+    ]
+  }
+}

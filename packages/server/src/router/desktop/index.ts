@@ -24,6 +24,9 @@ export { CdpDriver, CdpSession, parseChord } from "./cdp-driver.js";
 export { HybridDesktopDriver, type DesktopWay } from "./hybrid-driver.js";
 export { discoverDebugEndpoints, launchDebuggable, type LaunchResult } from "./cdp-launch.js";
 
+/** The registry seed for the framework lookup (router/desktop/knowledge.ts). */
+const seedOf = (app: { id: string; desktop: { framework?: string } }) => ({ ...(app.desktop.framework !== undefined ? { framework: app.desktop.framework } : {}), source: app.id });
+
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
   return () => {
@@ -69,13 +72,23 @@ export interface DesktopWiring {
 export function createDesktopManager(w: DesktopWiring): DesktopManager {
   const cdp = new CdpDriver();
   const driver = w.driver ?? new HybridDesktopDriver(new UiaDriver(), cdp);
+  const appList = desktopAppsFrom(w.scan ?? (() => scanSource()));
+  // A program that is already running and never relaunched has no plan from the launcher: compute it at first use from the install folder
+  // (read-only, no driver call, so no recursion into window listing) and keep it as that program's order.
+  if (w.driver === undefined && driver instanceof HybridDesktopDriver) {
+    driver.usePlanner(async (exe) => {
+      const app = appList().find((a) => a.path != null && path.basename(a.path).toLowerCase() === path.basename(exe).toLowerCase());
+      if (app === undefined || app.path == null) return null;
+      return (await planForApp({ exePath: app.path }, { timeoutMs: 1500, seed: seedOf(app) })).plan;
+    });
+  }
   return new DesktopManager({
     driver,
     ...(w.driver === undefined ? { launcher: async (app) => {
       if (app.path == null) return { ok: false, status: "NO_PATH", reason: "the program's path is unknown; scan the system first" };
       // What the install folder says decides how a debuggable instance is started (flag for Electron/Chromium, the environment variable for a pure WebView2 host),
       // and an app whose folder shows a non-Chromium framework is not relaunched at all: a DevTools port would never open.
-      const planned = await planForApp({ exePath: app.path }, { timeoutMs: 1500, relaunchPort: await freePort() }).catch(() => null);
+      const planned = await planForApp({ exePath: app.path }, { timeoutMs: 1500, relaunchPort: await freePort(), seed: seedOf(app) }).catch(() => null);
       // The plan's order of ways is what the hybrid driver asks first for this program from now on.
       if (planned !== null && driver instanceof HybridDesktopDriver) driver.useOrderFromPlan(app.exe ?? app.path, planned.plan);
       if (planned !== null) {
@@ -92,7 +105,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     } } : {}),
     profiles: new ProfileStore(w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json")),
     grants: w.grants,
-    apps: desktopAppsFrom(w.scan ?? (() => scanSource())),
+    apps: appList,
     ...(w.timing !== undefined ? { timing: w.timing } : {}),
   });
 }

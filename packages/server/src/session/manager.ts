@@ -770,7 +770,7 @@ export class SessionRuntime {
               },
             },
             ...(this.deps.log !== undefined ? { log: this.deps.log } : {}),
-            ...(rlvrRecorder !== null && live !== null ? { rlvr: { recorder: rlvrRecorder, ids: () => live!.ids(), startedAt: turnStartedAt } } : {}),
+            ...(rlvrRecorder !== null && live !== null ? { rlvr: { recorder: rlvrRecorder, ids: () => live!.ids(), startedAt: turnStartedAt, intentRepairs: () => live!.repairRoundsUsed() } } : {}),
           });
           liveVerification = finished.verification;
         }
@@ -1239,25 +1239,95 @@ export class SessionRuntime {
 
   /** `/export [file]`: the whole saved conversation as Markdown, in the workspace. */
   private exportConversation(file: string | undefined): string {
+    // F14: same rules as harness/src/commands/export-path.ts (kept inline: the server consumes the built barrel).
     const root = path.resolve(this.workspaceRoot);
-    const name = file !== undefined && file !== "" ? file : "session-" + this.sessionId + ".md";
-    const target = path.resolve(root, name);
-    const rel = path.relative(root, target);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw badRequest("/export writes inside the workspace only: " + root);
+    const win = process.platform === "win32";
+    const fold = (p: string): string => (win ? p.toLowerCase() : p);
+    const within = (base: string, p: string): boolean => {
+      const r = path.relative(fold(base), fold(p));
+      return r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
+    };
+    const overwrite = /(^|\s)(--force|--overwrite|-f)(?=\s|$)/.test(file ?? "");
+    const given = (file ?? "").replace(/(^|\s)(--force|--overwrite|-f)(?=\s|$)/g, " ").trim();
+    const name = given !== "" ? given : "session-" + this.sessionId + ".md";
+    if (/[\0\r\n]/.test(name)) throw badRequest("/export: invalid file name.");
+    if (win) {
+      if (/^[a-zA-Z]:(?![\\/])/.test(name) || /^[\\/]/.test(name)) throw badRequest("/export: drive-relative, UNC and device paths are not allowed.");
+      if (name.replace(/^[a-zA-Z]:/, "").includes(":") || /[<>"|?*]/.test(name)) throw badRequest("/export: the file name has characters that are not allowed.");
+    }
+    let target = path.resolve(root, name);
+    if (path.extname(target).toLowerCase() !== ".md") target += ".md";
+    if (!within(root, target) || fold(target) === fold(root)) throw badRequest("/export writes inside the workspace only: " + root);
+    let realRoot = root;
+    try { realRoot = fs.realpathSync.native(root); } catch { /* keep lexical */ }
+    let probe = target;
+    const tail: string[] = [];
+    let realTarget: string | null = null;
+    for (;;) {
+      try { realTarget = path.join(fs.realpathSync.native(probe), ...tail.reverse()); break; } catch { /* go up */ }
+      const up = path.dirname(probe);
+      if (up === probe) break;
+      tail.push(path.basename(probe));
+      probe = up;
+    }
+    if (realTarget === null || !within(realRoot, realTarget)) throw badRequest("/export: " + target + " leads outside the workspace (symlink or junction); refused.");
+    const blocked = path.relative(realRoot, realTarget).split(/[\\/]/).slice(0, -1).map((s) => s.toLowerCase()).find((s) => [".git", ".harness", "node_modules", ".openclaw-harness-state"].includes(s));
+    if (blocked !== undefined) throw badRequest("/export does not write inside " + blocked + ".");
+    let existing: fs.Stats | null = null;
+    try { existing = fs.lstatSync(target); } catch { /* new file */ }
+    if (existing !== null) {
+      if (existing.isSymbolicLink() || !existing.isFile()) throw badRequest("/export: " + target + " is not a regular file; refused.");
+      if (!overwrite) throw badRequest("/export: " + target + " already exists. Add --force to overwrite it.");
+    }
     const history: CanonicalMessage[] = [];
     for (const message of this.deps.store.listMessagesAfter(this.sessionId, 0)) {
       const parsed = MessageSchema.safeParse({ id: message.id, role: message.role, blocks: parseBlocks(message.blocks_json) });
       if (parsed.success) history.push(parsed.data);
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, formatTranscript(history, this.row().title ?? "Session " + this.sessionId), "utf-8");
+    const fd = fs.openSync(target, overwrite ? "w" : "wx");
+    try {
+      fs.writeSync(fd, formatTranscript(history, this.row().title ?? "Session " + this.sessionId));
+    } finally {
+      fs.closeSync(fd);
+    }
     return "Exported " + history.length + " messages to " + target;
   }
 
   /** `/add-dir <path>`: the file tools may use this folder without asking, for this session only. */
   private addFolder(dir: string): string {
-    const abs = path.resolve(this.workspaceRoot, dir);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return "Not a folder: " + abs;
+    // F14: same rules as harness/src/commands/export-path.ts validateAddDir (inline: the server consumes the built barrel).
+    const given = dir.trim().replace(/^["']|["']$/g, "");
+    const win = process.platform === "win32";
+    const fold = (p: string): string => (win ? p.toLowerCase() : p);
+    const within = (base: string, p: string): boolean => {
+      const r = path.relative(fold(base), fold(p));
+      return r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
+    };
+    if (given === "" || given.includes("\0")) return "Usage: /add-dir <path>";
+    if (win && /^[\\/]{2}/.test(given)) return "Refused: network (UNC) and device paths cannot be added.";
+    const lexical = path.resolve(this.workspaceRoot, given);
+    let abs: string;
+    try {
+      if (!fs.statSync(lexical).isDirectory()) return "Not a folder: " + lexical;
+      abs = fs.realpathSync.native(lexical).replace(/^\\\\\?\\(?=[a-zA-Z]:)/, "");
+    } catch {
+      return "Not a folder: " + lexical;
+    }
+    if (win && /^[\\/]{2}/.test(abs)) return "Refused: network (UNC) paths cannot be added: " + abs;
+    if (fold(path.parse(abs).root) === fold(abs)) return "Refused: " + abs + " is a drive/filesystem root. Add a project folder instead.";
+    let home = os.homedir();
+    try { home = fs.realpathSync.native(home); } catch { /* keep lexical */ }
+    if (within(abs, home)) return "Refused: " + abs + " is your home folder (or contains it). Add a project folder instead.";
+    const protectedNames = [".ssh", ".aws", ".gnupg", ".harness", ".openclaw-harness-state"];
+    const hit = abs.split(/[\\/]/).map((s) => s.toLowerCase()).find((s) => protectedNames.includes(s));
+    if (hit !== undefined) return "Refused: " + abs + " is inside a protected folder (" + hit + ").";
+    for (const p of [".ssh", ".aws", ".gnupg", ".azure", ".kube", ".docker", ".harness", ".openclaw-harness-state"]) {
+      const guarded = path.join(home, p);
+      if (within(guarded, abs) || within(abs, guarded)) return "Refused: " + abs + " is or contains a protected location (" + guarded + ").";
+    }
+    const sysRoot = process.env["SystemRoot"];
+    if (win && sysRoot !== undefined && sysRoot !== "" && within(sysRoot, abs)) return "Refused: " + abs + " is a system folder.";
     if (this.permissions.roots.some((r) => path.resolve(r) === abs)) return "Already available: " + abs;
     this.permissions.addRoot(abs);
     return "Added " + abs + ". The file tools can use it without asking, for this session.";

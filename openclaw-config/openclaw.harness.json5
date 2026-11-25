@@ -8,6 +8,7 @@
     port: 18789,
     bind: "loopback",
     auth: { mode: "token" }, // token comes from OPENCLAW_GATEWAY_TOKEN
+    tools: { deny: ["browser", "message", "web_fetch", "web_search"] }, // same deny list as openclaw.template.json5
     http: { endpoints: { chatCompletions: { enabled: true } } },
   },
   plugins: {

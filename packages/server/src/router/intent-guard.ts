@@ -13,6 +13,9 @@ const DONE = /\b(?:done|completed?|finished|created|updated|wrote|written|added|
 const APPROVAL_ASK = /\b(?:approve|approval)\b/i;
 const REFUSAL = /\b(?:plan mode|read-?only mode|can(?:'|’)?t (?:write|edit|modify|create)|cannot (?:write|edit|modify|create)|not able to (?:write|edit|modify))\b/i;
 
+/** Every intent-only failure's detail starts with this (repair.ts recognises it; the router's fallback shows it as the reason). */
+export const INTENT_ONLY_PREFIX = "intent-only reply, step not done: ";
+
 const SHORT = 700;
 const LONG = 4000;
 
@@ -32,13 +35,13 @@ export const isIntentOnly = (text: string): boolean => intentOnlyReason(text) !=
  * Passes a step's events through, except that a step whose whole reply is an intention (no tool call) ends in an error instead of
  * "finish". Text is held back until the step is known to be a real answer, so the router can still fall back before anything was said.
  */
-export async function* guardIntentOnly(stream: AsyncIterable<ProviderEvent>, req: Pick<HarnessModelRequest, "tools">): AsyncGenerator<ProviderEvent> {
+export async function* guardIntentOnly(stream: AsyncIterable<ProviderEvent>, req: Pick<HarnessModelRequest, "tools">, said?: { text: string }): AsyncGenerator<ProviderEvent> {
   if ((req.tools ?? []).length === 0) {
     yield* stream;
     return;
   }
   let held: ProviderEvent[] = [];
-  let said = "";
+  let spoken = "";
   let passing = false;
   for await (const e of stream) {
     if (passing) {
@@ -46,7 +49,7 @@ export async function* guardIntentOnly(stream: AsyncIterable<ProviderEvent>, req
       continue;
     }
     if (e.type === "text-delta") {
-      said += e.text;
+      spoken += e.text;
       held.push(e);
       continue;
     }
@@ -59,9 +62,10 @@ export async function* guardIntentOnly(stream: AsyncIterable<ProviderEvent>, req
       continue;
     }
     if (e.type === "finish") {
-      const why = e.reason === "stop" ? intentOnlyReason(said) : null;
+      const why = e.reason === "stop" ? intentOnlyReason(spoken) : null;
       if (why !== null) {
-        yield { type: "error", error: { kind: "invalid_request", detail: "intent-only reply, step not done: " + why + " (\"" + said.trim().replace(/\s+/g, " ").slice(0, 120) + "\")" } };
+        if (said !== undefined) said.text = spoken;
+        yield { type: "error", error: { kind: "invalid_request", detail: INTENT_ONLY_PREFIX + why + " (\"" + spoken.trim().replace(/\s+/g, " ").slice(0, 120) + "\")" } };
         return;
       }
       for (const h of held) yield h;

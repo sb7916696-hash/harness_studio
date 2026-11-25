@@ -44,7 +44,7 @@ describe("synthetic CLI test bed (generic probes + planner + runner)", () => {
     const skip = (c.windowsOnly === true && !isWin) || (c.needsPty === true && !ptyOk);
     it.skipIf(skip)(c.id + ": " + c.label, { timeout: 120_000 }, async () => {
       const t0 = Date.now();
-      const r = await connectCli(c.target, deps, { prompt: PROMPT, expect: TOKEN, timeoutMs: 25_000 }, null, { timeoutMs: c.timeoutMs ?? 8000 });
+      const r = await connectCli(c.target, deps, { prompt: PROMPT, expect: TOKEN, timeoutMs: 25_000, ...(c.id === "approval-flag" ? { consentHighRiskApproval: true } : {}) }, null, { timeoutMs: c.timeoutMs ?? 8000 });
       const row: Row = {
         id: c.id,
         label: c.label,

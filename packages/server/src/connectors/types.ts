@@ -81,6 +81,8 @@ export interface Target {
   command: string;
   /** Arguments that always come first (a node script for a fake CLI). */
   baseArgs?: string[];
+  /** Profile key when the command alone is not unique (a program inside a WSL distro starts as `wsl.exe -d <distro> --exec <path>`). */
+  key?: string;
 }
 
 export interface ResolvedTarget extends Target {

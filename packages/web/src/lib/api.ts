@@ -93,6 +93,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A setting only the owner can change (started with an env var / flag, never over the API): shown as an instruction, not a failure. */
+export function isOwnerActionRequired(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.code === "auth.owner_action_required";
+}
+
 async function parseResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   let parsed: unknown = null;
@@ -115,20 +120,47 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return parsed as T;
 }
 
+/**
+ * The server answers every /api call only with its credential. The browser gets it as an
+ * HttpOnly cookie when it loads this page, so same-origin fetches and EventSource carry it
+ * with no code here. In `vite dev` (another origin) set VITE_HARNESS_API_TOKEN, or start the
+ * server with `--allow-origin` for the dev origin and a token file.
+ */
+const DEV_TOKEN = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_HARNESS_API_TOKEN;
+
+/** Fired on a 401 so the shell can tell the user to reload (the server restarted: new token, new cookie). */
+export const UNAUTHORIZED_EVENT = "harness:unauthorized";
+
+async function send(method: string, path: string, body: unknown, confirm: string | undefined): Promise<Response> {
+  return fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: {
+      accept: "application/json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(DEV_TOKEN !== undefined && DEV_TOKEN !== "" ? { authorization: "Bearer " + DEV_TOKEN } : {}),
+      ...(confirm !== undefined ? { "x-harness-confirm": confirm } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
-      method,
-      headers: body === undefined ? { accept: "application/json" } : {
-        accept: "application/json",
-        "content-type": "application/json",
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    response = await send(method, path, body, undefined);
+    if (response.status === 403) {
+      // A dangerous change (a key going to another host) needs the user's explicit yes, then one retry.
+      const asked = await response.clone().json().catch(() => null) as { error?: { code?: string; message?: string; details?: { fingerprint?: string } } } | null;
+      const fingerprint = asked?.error?.details?.fingerprint;
+      if (asked?.error?.code === "auth.confirm_required" && fingerprint !== undefined && typeof window !== "undefined" && window.confirm(asked.error.message ?? "Confirm this change?")) {
+        response = await send(method, path, body, fingerprint);
+      }
+    }
   } catch (cause) {
     throw new ApiError(0, "network.unreachable", (cause as Error).message);
   }
+  if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
 
   return parseResponse<T>(response);
 }

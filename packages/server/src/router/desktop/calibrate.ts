@@ -3,7 +3,7 @@
  * harmless probe and works out the profile. Both go only through the DesktopDriver; they never click anything found in a reply.
  */
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
-import { chooseWindow, chromeNames, contentLines, extractReply, findInput, looksBusy, looksSent, matchInput, norm, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
+import { chooseWindow, chromeNames, contentLines, extractReply, findInput, LIMIT_TEXT, looksBusy, looksSent, matchInput, norm, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
 import type { DesktopProfile } from "./profiles.js";
 
 export const PROBE_PROMPT = "Reply with exactly one word: PONG";
@@ -93,7 +93,8 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 /** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) to have one. */
 export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
-  for (let i = 0; i < 6; i++) {
+  // A DevTools page that has just been started (an app launched a moment ago) shows only its title for several seconds: while the tree is that empty, wait longer (about 20 s) instead of giving up after 4 s.
+  for (let i = 0; i < 6 || (i < 28 && win.className === "Chrome_CDP" && snap !== null && snap.nodes.length <= 2); i++) {
     checkStop(signal);
     snap = await guarded(driver.snapshot(win));
     // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
@@ -270,7 +271,11 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   while (true) {
     await sleep(timing.pollMs, signal);
     const s = await guarded(driver.snapshot(win));
-    extracted = extractReply(before, contentLines(s.nodes), prompt, chromeNames(s.nodes));
+    const shown = contentLines(s.nodes);
+    extracted = extractReply(before, shown, prompt, chromeNames(s.nodes));
+    // The app says it will not answer (a used-up limit): what else appeared is interface text, not an answer.
+    const limit = shown.find((l) => l.length < 240 && LIMIT_TEXT.test(l) && !before.includes(l));
+    if (limit !== undefined) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + limit.replace(/\s+/g, " ").slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
     readVia = "uia";
     if (extracted.text === "" && opts.altReader !== undefined && Date.now() - started >= altAfterMs) {
       // A throttled or failed read keeps what the last good one found (the screen readers are slow and are not asked on every poll).

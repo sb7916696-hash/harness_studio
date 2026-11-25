@@ -1,0 +1,33 @@
+{
+  "agentId": "auto-cline",
+  "name": "cline (found by its --help)",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\cline.cmd",
+  "wallMs": 38192,
+  "at": "2026-11-25T13:59:13.021Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "auto-cline",
+    "name": "cline (found by its --help)",
+    "agentVersion": "?",
+    "at": 1795615153021,
+    "finder": 10,
+    "state": "no way found",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "The one way its help allows gave no correct answer.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "cline.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 31609,
+        "error": "Internal error",
+        "answeredModel": "cline-free/nemotron-3.5-super-vl"
+      }
+    ]
+  }
+}

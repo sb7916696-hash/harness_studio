@@ -1,0 +1,40 @@
+(node:4396) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "connected",
+ "transport": "CLI-ACP",
+ "way": "ACP · live session · own changes refused · <tool_call> text",
+ "model": "opencode/deepseek-v4.1-flash-free",
+ "wallMs": 297573,
+ "note": "A real model answered a real task in 241s (opencode/deepseek-v4.1-flash-free). THE-VEL runs its commands.",
+ "tried": [
+  {
+   "w": "opencode serve · tools off · <tool_call> text",
+   "t": "LOCAL-HTTP",
+   "ok": false,
+   "ms": 22930,
+   "e": "Free usage exceeded, subscribe to Go"
+  },
+  {
+   "w": "opencode serve · tools off · <tool_call> text",
+   "t": "LOCAL-HTTP",
+   "ok": false,
+   "ms": 13767,
+   "e": "Free usage exceeded, subscribe to Go"
+  },
+  {
+   "w": "opencode serve · tools off · <tool_call> text",
+   "t": "LOCAL-HTTP",
+   "ok": false,
+   "ms": 18274,
+   "e": "Free usage exceeded, subscribe to Go"
+  },
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": true,
+   "ms": 240855,
+   "e": ""
+  }
+ ]
+}

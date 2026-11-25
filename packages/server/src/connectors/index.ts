@@ -24,6 +24,8 @@ export * from "./endpoint-injection.js";
 export { COOKBOOK } from "./cookbook.js";
 export { classifyFailureText, extractAnswer, stripAnsi } from "./text.js";
 export { resolveTarget } from "./resolve.js";
+export * from "./wsl.js";
+export * from "./user-command.js";
 export { realDeps, launchSpec, isCmdSafeArg } from "./deps.js";
 export { probeDesktop, detectFrameworks, listInstallFiles, cdpPortFromCmdline, probeCdp, type DesktopEvidence, type DesktopTarget, type UiaSniffDriver } from "./probes/desktop.js";
 export { identifyHttp } from "./probes/http.js";
@@ -43,7 +45,9 @@ export async function discoverCli(target: Target, deps: ConnectorDeps, stored: C
   const evidence = await probeCli(target, deps, opts);
   const current = { appVersion: evidence.version, resolvedPath: evidence.target.resolved };
   const why = stored === null ? "no stored profile" : staleReason(stored, current, deps.now());
-  const profile = stored !== null && why === null ? stored : newProfile({ command: target.command, resolvedPath: current.resolvedPath, appVersion: current.appVersion, now: deps.now() });
+  const profile = stored !== null && why === null ? stored : newProfile({ command: target.command, ...(target.key !== undefined ? { key: target.key } : {}), resolvedPath: current.resolvedPath, appVersion: current.appVersion, now: deps.now() });
+  // A fresh profile that never learned the CLI's version (it was not readable then) records it now, so a later upgrade is noticed.
+  if (why === null && profile.appVersion === null && current.appVersion !== null) profile.appVersion = current.appVersion;
   const plan = planCli(evidence, why === null ? profile : null);
   profile.wayIds = plan.ways.map((w) => w.id);
   return { evidence, plan, reprobed: why !== null, staleReason: why, profile };

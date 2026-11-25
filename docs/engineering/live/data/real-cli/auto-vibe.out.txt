@@ -1,0 +1,26 @@
+(node:8284) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "connected",
+ "transport": "CLI-HEADLESS",
+ "way": "no read-only mode · <tool_call> text · prompt in a file",
+ "model": null,
+ "wallMs": 38454,
+ "note": "A real model answered a real task in 25s (the agent doesn't report which model). It also edited files itself, so it runs only with direct file access allowed, between a snapshot and a diff.",
+ "tried": [
+  {
+   "w": "no read-only mode · <tool_call> text · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 11481,
+   "e": "Reading API keys from the system keyring (set them as environment variables to skip this)"
+  },
+  {
+   "w": "no read-only mode · <tool_call> text · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": true,
+   "ms": 25417,
+   "e": ""
+  }
+ ]
+}

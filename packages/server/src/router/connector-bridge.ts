@@ -20,6 +20,7 @@ import {
   mechanismById,
   newProfile,
   profileKey,
+  targetKey,
   ProfileStore,
   realDeps,
   recordFailure,
@@ -108,7 +109,7 @@ export function defFromPlan(target: Target, plan: ConnectionPlan, id?: string, n
   // A local server or MCP server way alone is enough to define the agent: those ways carry their own program and arguments.
   const other = [...plan.ways, ...plan.tools].some((w) => (w.mechanism === "http-api" || w.mechanism === "mcp-worker" || (w.mechanism === "headless-structured")) && wayOptionFromPlanned(w, "x", [], { command: target.command, resolved: "x", kind: "exe", notes: [] }) !== null);
   if (text === null && acp === null && pty === null && !other) return null;
-  const key = profileKey(target.command);
+  const key = targetKey(target);
   const base = target.baseArgs ?? [];
   return {
     id: id ?? "auto-" + key,
@@ -124,8 +125,12 @@ export function defFromPlan(target: Target, plan: ConnectionPlan, id?: string, n
 
 /** Adds the def to the live agent table (once). */
 export function registerAgentDef(def: CliAgentDef): CliAgentDef {
-  const existing = CLI_AGENTS.find((d) => d.id === def.id);
-  if (existing !== undefined) return existing;
+  const i = CLI_AGENTS.findIndex((d) => d.id === def.id);
+  if (i >= 0) {
+    // A CLI found by its probes is probed again on every connect (its version may have changed): the new finding replaces the old one.
+    if (def.id.startsWith("auto-")) CLI_AGENTS[i] = def;
+    return CLI_AGENTS[i]!;
+  }
   CLI_AGENTS.push(def);
   return def;
 }
@@ -153,6 +158,8 @@ export interface UnknownCliHooks {
   target: (agent: { id: string; command?: string }, def: CliAgentDef | undefined) => Target | null;
   deps?: ConnectorDeps;
   profiles?: ProfileStore | null;
+  /** The wsl program for WSL-only CLIs (default wsl.exe); tests put a fake executable here. */
+  wsl?: Target;
   /** Probe time box per step. */
   timeoutMs?: number;
   /** Tests replace discovery with a canned result. */
@@ -170,7 +177,7 @@ export interface UnknownCliResult {
 /** Probes an unknown CLI (read-only, time-boxed), keeping the learned profile; `force` ignores a remembered login/payment block. */
 export async function discoverUnknown(h: UnknownCliHooks, target: Target, force: boolean, pty: "auto" | "never" = "auto"): Promise<UnknownCliResult> {
   const deps = h.deps ?? realDeps();
-  const key = profileKey(target.command);
+  const key = targetKey(target);
   let stored = h.profiles?.load(key) ?? null;
   if (force && stored !== null) stored = { ...stored, blocked: null };
   const discover = h.discover ?? ((t, d, s) => discoverCli(t, d, s, { pty, ...(h.timeoutMs !== undefined ? { timeoutMs: h.timeoutMs } : {}) }));
@@ -186,7 +193,7 @@ export async function discoverUnknown(h: UnknownCliHooks, target: Target, force:
 /** The proof's result goes back into the profile: success clears failures; a login/payment text blocks without retrying. */
 export function recordProof(h: UnknownCliHooks, d: Discovered, way: WayOption, result: { ok: boolean; ms: number; error?: string }, now: number): void {
   if (h.profiles === undefined || h.profiles === null || way.plannedId === undefined) return;
-  let p = d.profile ?? newProfile({ command: d.evidence.target.command, resolvedPath: d.evidence.target.resolved, appVersion: d.evidence.version, now });
+  let p = d.profile ?? newProfile({ command: d.evidence.target.command, ...(d.evidence.target.key !== undefined ? { key: d.evidence.target.key } : {}), resolvedPath: d.evidence.target.resolved, appVersion: d.evidence.version, now });
   if (result.ok) p = recordSuccess(p, way.plannedId, result.ms, now);
   else {
     const err = result.error ?? "";

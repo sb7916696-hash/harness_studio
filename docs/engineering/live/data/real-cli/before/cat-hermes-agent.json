@@ -1,0 +1,33 @@
+{
+  "agentId": "cat-hermes-agent",
+  "name": "Hermes Agent",
+  "file": "C:\\Users\\sb791\\AppData\\Local\\hermes\\bin\\hermes.exe",
+  "wallMs": 53632,
+  "at": "2026-11-25T14:00:10.618Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "cat-hermes-agent",
+    "name": "Hermes Agent",
+    "agentVersion": "?",
+    "at": 1795615210618,
+    "finder": 10,
+    "state": "no way found",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "The one way its help allows gave no correct answer.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "hermes.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 49716,
+        "error": "Internal error",
+        "answeredModel": "openrouter:anthropic/claude-fable-5.1"
+      }
+    ]
+  }
+}

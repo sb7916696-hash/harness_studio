@@ -27,6 +27,7 @@ export class LiveTask implements RouteLive {
   /** Candidates whose failure the router reported itself (attemptFailed): noteDecisions does not record them a second time. */
   private readonly hooked = new Set<string>();
   private approved = false;
+  private intentRepairs = 0;
   private resumeCont: { text: string; hash: string } | null = null;
   private diffFn: (() => Array<{ path: string; diff: string }>) | null = null;
   private readonly verifyFailures: string[] = [];
@@ -204,6 +205,20 @@ export class LiveTask implements RouteLive {
       this.executionId = attempt.executionId;
       this.fenceTok = this.store.leaseOf(this.workspace)?.fence ?? this.fenceTok;
     } catch { /* bookkeeping only */ }
+  }
+
+  /** RouteLive: a same-agent repair round (intent-only or empty reply) started on the current attempt. Recorded as its own event, with the prompt's version and sha256. */
+  repairRound(r: Parameters<NonNullable<RouteLive["repairRound"]>>[0]): void {
+    if (this.ended) return;
+    this.intentRepairs += 1;
+    try {
+      this.store.addEvent(this.taskId, "repair-intent:" + this.attemptId + ":" + r.round, "repair-round", this.attemptId, { round: r.round, of: r.max, kind: r.kind, sameAgent: true, key: r.key, app: r.appId, model: r.modelId, missing: r.missing.slice(0, 300), promptVersion: r.promptVersion, promptHash: r.promptHash });
+    } catch { /* bookkeeping only */ }
+  }
+
+  /** Same-agent repair rounds this turn (intent-only / empty replies), for the trajectory's repair count. */
+  repairRoundsUsed(): number {
+    return this.intentRepairs;
   }
 
   /** RouteLive: the turn is paused for the user's approval of a lower-quality continuation. */

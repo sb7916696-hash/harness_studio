@@ -48,7 +48,7 @@ export interface ErrorFacts {
 /** The error strings providers use for these cases (seen on this machine or in their docs). */
 const QUOTA_STRINGS = /free-models-per-day|exceeded your current quota|insufficient[_ ]quota|daily (?:request |token )?(?:limit|quota) (?:reached|exceeded)|monthly (?:limit|quota) (?:reached|exceeded)|usage limit(?: reached| exceeded)?|limit for today|daily (?:message |usage )?limit|quota (?:has been |was )?exceeded|exceeded (?:your |the )?(?:\w+ )?quota|usage exceeded|used all (?:of )?(?:your |the |its )?(?:\w+ )?(?:free )?(?:messages|requests|credits|tokens)|subscribe to (?:opencode )?go\b/i;
 /** The account has no credit, or hit its billing limit: the user has to add credit or raise it. */
-const BILLING_STRINGS = /insufficient credits|never purchased credits|billing hard limit|out of credits|credit balance is too low|add credits to your account|please add credits|add (?:a )?payment method|payment required|purchase (?:more )?credits/i;
+const BILLING_STRINGS = /insufficient credits|never purchased credits|billing hard limit|out of credits|credit balance is too low|add credits to your account|please add credits|unavailable for free|paid version is available|add (?:a )?payment method|payment required|purchase (?:more )?credits/i;
 const RATE_STRINGS = /tokens per minute|requests per minute|\(TPM\)|\(RPM\)|per[- ]minute|too many requests/i;
 const BUSY_STRINGS = /high demand|no capacity|overloaded|temporarily unavailable|service unavailable/i;
 const AUTH_STRINGS = /not logged in|not signed in|please log ?in|you must (?:authenticate|log ?in|sign ?in)|sign ?in required|please run \/login|unauthori[sz]ed|invalid api key|authentication (?:failed|required)|login to openrouter|create a free account/i;

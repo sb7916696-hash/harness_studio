@@ -1,0 +1,91 @@
+{
+  "agentId": "aider",
+  "name": "Aider",
+  "file": "C:\\Users\\sb791\\.local\\bin\\aider.exe",
+  "wallMs": 109426,
+  "at": "2026-11-25T14:03:15.866Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "aider",
+    "name": "Aider",
+    "agentVersion": "?",
+    "at": 1795615395866,
+    "finder": 10,
+    "state": "connected",
+    "transport": "CLI-HEADLESS",
+    "way": {
+      "id": "no read-only mode · <tool_call> text · prompt inline",
+      "args": [
+        "--message",
+        "{prompt}",
+        "--yes-always",
+        "--no-auto-commits",
+        "--dry-run"
+      ],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-HEADLESS",
+      "model": null,
+      "inject": {
+        "env": {
+          "OPENAI_API_KEY": "local-harness-key",
+          "ANTHROPIC_API_KEY": "local-harness-key",
+          "ANALYTICS_POSTHOG_PROJECT_API_KEY": "local-harness-key",
+          "AIDER_OPENAI_API_KEY": "local-harness-key",
+          "AIDER_ANTHROPIC_API_KEY": "local-harness-key",
+          "PROVIDER_API_KEY": "local-harness-key",
+          "AIDER_API_KEY": "openai=local-harness-key",
+          "AIDER_ANALYTICS_POSTHOG_PROJECT_API_KEY": "local-harness-key"
+        },
+        "args": [
+          "--openai-api-base",
+          "http://127.0.0.1:8089/v1",
+          "--model",
+          "openai/qwen3.5-4b",
+          "--no-show-model-warnings",
+          "--no-check-update",
+          "--no-analytics"
+        ],
+        "via": "flag",
+        "confidence": "documented",
+        "endpoint": "http://127.0.0.1:8089/v1"
+      }
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": true,
+    "answeredModel": "qwen3.5-4b",
+    "note": "Its other ways failed; pointed at the local endpoint http://127.0.0.1:8089/v1 a real task was answered in 69s and the endpoint's request counter moved (1): it uses the local model. THE-VEL runs its commands.",
+    "tried": [
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "aider.exe --message <prompt> --yes-always --no-auto-commits --dry-run",
+        "ok": false,
+        "ms": 20222,
+        "error": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "aider.exe --message <prompt> --yes-always --no-auto-commits --dry-run",
+        "ok": false,
+        "ms": 12303,
+        "error": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+        "transport": "CLI-HEADLESS",
+        "command": "(injected: flag, documented)",
+        "ok": true,
+        "ms": 69108
+      }
+    ],
+    "localModel": {
+      "state": "uses local model",
+      "endpoint": "http://127.0.0.1:8089/v1",
+      "note": "the local endpoint served 1 request(s) during the proof (flag, documented)"
+    }
+  }
+}

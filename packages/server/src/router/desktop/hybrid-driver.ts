@@ -8,6 +8,7 @@
  * desktop-control.ts work unchanged over either. `wayOf(window)` says which one a window came from, for the record of the choice.
  */
 import { CDP_HWND_BASE, isCdpSeq, isCdpWindow, type CdpDriver } from "./cdp-driver.js";
+import { checkAccessibilityWake, type WakeCheck } from "./a11y-wake.js";
 import { DesktopDriverError, type CopyResult, type DesktopDriver, type OcrResult, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
 
 export type DesktopWay = "electron-cdp" | "uia";
@@ -20,6 +21,10 @@ const DEFAULT_ORDER: readonly DesktopWay[] = ["electron-cdp", "uia"];
 export class HybridDesktopDriver implements DesktopDriver {
   private readonly orders = new Map<string, DesktopWay[]>();
   private readonly chosen = new Map<string, { way: DesktopWay; order: DesktopWay[]; at: number }>();
+
+  /** Programs whose plan was already asked for (or is being asked for): the plan is computed once, at first use. */
+  private readonly planned = new Map<string, Promise<void>>();
+  private planner: ((exe: string) => Promise<{ ways: Array<{ mechanism: string }> } | null>) | null = null;
 
   constructor(readonly uia: DesktopDriver, readonly cdp: CdpDriver) {}
 
@@ -39,6 +44,28 @@ export class HybridDesktopDriver implements DesktopDriver {
     }
     this.useOrder(exe, order);
     return order;
+  }
+
+  /**
+   * Sets how a plan is computed for a program that has none yet (e.g. a program that is already running and is never relaunched, so the
+   * launcher never computed one). It is asked once per program at its first `listWindows`, the result is cached as that program's order, and a
+   * failure or a null answer keeps the default order (and is not retried). The planner must not call back into this driver's window listing.
+   */
+  usePlanner(fn: ((exe: string) => Promise<{ ways: Array<{ mechanism: string }> } | null>) | null): void {
+    this.planner = fn;
+  }
+
+  private async ensurePlan(exe: string | undefined): Promise<void> {
+    if (exe === undefined || this.planner === null) return;
+    const key = orderKey(exe);
+    if (this.orders.has(key)) return;
+    let p = this.planned.get(key);
+    if (p === undefined) {
+      const planner = this.planner;
+      p = planner(exe).then((plan) => { if (plan !== null && !this.orders.has(key)) this.useOrderFromPlan(exe, plan); }, () => undefined);
+      this.planned.set(key, p);
+    }
+    await p;
   }
 
   /** The order that applies to a program: its plan's, else CDP then UIA. A way missing from the plan comes last. */
@@ -69,6 +96,7 @@ export class HybridDesktopDriver implements DesktopDriver {
   }
 
   async listWindows(target: { exe?: string; pids?: number[] }): Promise<DesktopWindow[]> {
+    await this.ensurePlan(target.exe);
     const order = this.orderFor(target);
     let fallback: DesktopWindow[] = [];
     for (const way of order) {
@@ -139,6 +167,11 @@ export class HybridDesktopDriver implements DesktopDriver {
   // Reading helpers (human-like last resort): only a UI-Automation window has pixels, a clipboard-copyable control or an accessibility tree to wake.
   private noReader(): Promise<never> {
     return Promise.reject(new DesktopDriverError("UNSUPPORTED", "this window is read through DevTools (its DOM is already text); the screen readers do not apply"));
+  }
+
+  /** The safe accessibility wake-up check (a11y-wake.ts): only for Chromium-class UI-Automation windows; changes no setting, relaunches nothing. */
+  wakeCheck(window: DesktopWindow): Promise<WakeCheck> {
+    return checkAccessibilityWake(this.uia, window);
   }
 
   wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {

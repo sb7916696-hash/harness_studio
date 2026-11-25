@@ -95,7 +95,9 @@ export function deriveEndpointInjection(input: InjectionInput): InjectionPlan {
     const entries: Record<string, string> = { [key]: input.baseUrl };
     if (input.model !== undefined && /\bmodel\b/i.test(help)) entries["model"] = input.model;
     const file = join(input.sandboxDir, "config." + (format === "yaml" ? "yaml" : format));
-    const configFlag = E.configFlags.find((f) => hasFlag(help, f) && !/^-c$/.test(f)) ?? (hasFlag(help, "-c") && /-c,?\s*--config/.test(help) ? "-c" : undefined);
+    // A flag documented as `<key=value>` (Codex's `-c, --config <key=value>`) takes one override, not a file: never given the generated file.
+    const takesFile = (f: string) => !new RegExp(f.replace(/-/g, "\\-") + "[^\\n]{0,40}<\\s*key\\s*=", "i").test(help) && !/(?:-c,?\s*)?--config\s*<\s*key\s*=/i.test(help);
+    const configFlag = E.configFlags.find((f) => hasFlag(help, f) && !/^-c$/.test(f) && takesFile(f)) ?? (hasFlag(help, "-c") && /-c,?\s*--config/.test(help) && takesFile("-c") ? "-c" : undefined);
     const configEnv = [...new Set(help.match(new RegExp(E.configEnvRegex, "g")) ?? [])].find((v) => /CONFIG(_FILE)?$/.test(v));
     if (configFlag !== undefined) {
       files.push({ path: file, content: renderConfig(format, entries) });

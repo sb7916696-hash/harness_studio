@@ -27,6 +27,8 @@ export interface RegistryDesktop {
   exe?: string;
   /** A shortcut that starts a new chat, only if it was checked on a real install. */
   newChatShortcut?: string;
+  /** The program's UI framework when a person or a real-install check knows it (cookbook names: electron, webview2, qt, wpf, java, flutter ...). It wins over what the install folder's file names suggest (router/desktop/knowledge.ts). */
+  framework?: string;
   /** What the app can do by itself, as data: never assumed. */
   capabilities?: Partial<{ files: boolean; terminal: boolean; web: boolean; images: boolean; structuredTools: boolean; maxInputChars: number | null; persistentChat: boolean }>;
 }

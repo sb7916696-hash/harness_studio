@@ -27,6 +27,8 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from model_eval_items import fingerprint, load_items  # noqa: E402
 import jsonschema  # noqa: E402
 import psutil  # noqa: E402
 
@@ -137,12 +139,13 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--out", default=None)
     ap.add_argument("--only", default=None, help="comma list of sections: perf,decisions,toolcall")
+    ap.add_argument("--include-extra", action="store_true", help="also run the extension items of eval_set_extra.json (default: base set only, comparable with the published results)")
     a = ap.parse_args()
     m = REGISTRY["models"][a.model]
     sections = set((a.only or "perf,decisions,toolcall").split(","))
     out = a.out or os.path.join(ROOT, "docs", "engineering", "live", "data", f"model_eval_{a.model}.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    items = json.load(open(os.path.join(os.path.dirname(__file__), "eval_set.json"), encoding="utf-8"))["items"]
+    items = load_items(include_extra=a.include_extra)
     base = f"http://127.0.0.1:{a.port}"
     try:
         get(base + "/health", 1.0)
@@ -155,7 +158,8 @@ def main() -> None:
            "--threads", str(a.threads), "-ngl", "0"] + m["sampler"]
     res: dict = {"model": a.model, "display": m["display"], "gguf": m["gguf"], "file_bytes": os.path.getsize(m["gguf"]), "source": m["source"], "license": m["license"],
                  "cmd": cmd[1:], "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "cpu_load_at_start_pct": psutil.cpu_percent(interval=1.0),
-                 "free_ram_gb_at_start": round(psutil.virtual_memory().available / 2**30, 2)}
+                 "free_ram_gb_at_start": round(psutil.virtual_memory().available / 2**30, 2),
+                 "eval_set": {"fingerprint": fingerprint(items), "items": len(items), "include_extra": a.include_extra}}
     t0 = time.perf_counter()
     errf = open(os.path.join(logdir, "server.err.log"), "w")
     p = subprocess.Popen(cmd, stdout=open(os.path.join(logdir, "server.out.log"), "w"), stderr=errf, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

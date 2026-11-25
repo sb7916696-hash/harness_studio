@@ -9,9 +9,10 @@
  *  - `honestReason` turns a plan into the sentence shown for an app that cannot be driven (connectabilityOf's free text before).
  */
 import path from "node:path";
-import { planDesktop, probeDesktop, realDeps, type ConnectionPlan, type ConnectorDeps, type DesktopEvidence, type DesktopTarget, type UiaSniffDriver } from "../../connectors/index.js";
+import { listInstallFiles, planDesktop, probeDesktop, realDeps, type ConnectionPlan, type ConnectorDeps, type DesktopEvidence, type DesktopTarget, type UiaSniffDriver } from "../../connectors/index.js";
 import type { DesktopDriver } from "./driver.js";
 import { chooseWindow } from "./heuristics.js";
+import { lookupFramework, type FrameworkSeed } from "./knowledge.js";
 
 export function uiaSniffDriver(driver: DesktopDriver): UiaSniffDriver {
   return {
@@ -33,13 +34,20 @@ export function uiaSniffDriver(driver: DesktopDriver): UiaSniffDriver {
 export interface DesktopPlanResult {
   evidence: DesktopEvidence;
   plan: ConnectionPlan;
+  /** File names seen in the install folder (one level plus resources/lib/locales/runtime). */
+  files: string[];
+  /** Which source decided the first framework (registry seed > cookbook signatures). */
+  decidedBy: "registry-seed" | "cookbook" | "none";
 }
 
-export async function planForApp(target: DesktopTarget, opts: { driver?: DesktopDriver; deps?: ConnectorDeps; relaunchPort?: number; timeoutMs?: number; cdpPorts?: number[] } = {}): Promise<DesktopPlanResult> {
+export async function planForApp(target: DesktopTarget, opts: { driver?: DesktopDriver; deps?: ConnectorDeps; relaunchPort?: number; timeoutMs?: number; cdpPorts?: number[]; seed?: FrameworkSeed | null } = {}): Promise<DesktopPlanResult> {
   const deps = opts.deps ?? realDeps();
   const evidence = await probeDesktop(target, deps, { timeoutMs: opts.timeoutMs ?? 4000, ...(opts.driver !== undefined ? { uia: uiaSniffDriver(opts.driver) } : {}), ...(opts.cdpPorts !== undefined ? { cdpPorts: opts.cdpPorts } : {}) });
-  const plan = planDesktop(evidence, opts.relaunchPort !== undefined ? { relaunchPort: opts.relaunchPort } : {});
-  return { evidence, plan };
+  // One lookup: the registry seed (if the entry names a framework) first, the cookbook's folder/window-class signatures after it.
+  const looked = lookupFramework(evidence.frameworks, opts.seed);
+  const merged: DesktopEvidence = { ...evidence, frameworks: looked.frameworks };
+  const plan = planDesktop(merged, opts.relaunchPort !== undefined ? { relaunchPort: opts.relaunchPort } : {});
+  return { evidence: merged, plan, files: [...listInstallFiles(target.exePath, deps)], decidedBy: looked.decidedBy };
 }
 
 export type ProductDesktopWay = "electron-cdp" | "uia";

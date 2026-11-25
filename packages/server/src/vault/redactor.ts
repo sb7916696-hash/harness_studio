@@ -3,16 +3,8 @@
  * shapes from logs, SSE payloads, error responses and persisted error columns.
  */
 import crypto from "node:crypto";
+import { redactSecretShapes } from "./secret-patterns.js";
 
-const SECRET_PATTERNS: RegExp[] = [
-  /sk-ant-[A-Za-z0-9_-]{20,}/g, // Anthropic
-  /sk-(?:proj-)?[A-Za-z0-9_-]{20,}/g, // OpenAI-style
-  /AIza[A-Za-z0-9_-]{20,}/g, // Google API keys
-  /Bearer\s+[A-Za-z0-9._~+/=-]{16,}/gi, // Authorization headers
-  /gh[pousr]_[A-Za-z0-9]{30,}/g, // GitHub tokens
-  /glpat-[A-Za-z0-9_-]{16,}/g, // GitLab tokens
-  /xox[baprs]-[A-Za-z0-9-]{10,}/g, // Slack tokens
-];
 
 const MAX_DEPTH = 12;
 
@@ -40,24 +32,33 @@ export class Redactor {
   }
 
   redact(text: string): string {
+    return this.scrub(text, true);
+  }
+
+  /** Like `redact`, but leaves bare hex strings alone: for persisted state that stores its own hashes. */
+  redactKeepingHex(text: string): string {
+    return this.scrub(text, false);
+  }
+
+  private scrub(text: string, hex: boolean): string {
     if (typeof text !== "string" || text.length === 0) return text;
     let out = text;
     for (const secret of this.sorted) {
       if (out.includes(secret)) out = out.split(secret).join("[REDACTED]");
     }
-    for (const re of SECRET_PATTERNS) out = out.replace(re, "[REDACTED]");
-    return out;
+    return redactSecretShapes(out, "[REDACTED]", { hex });
   }
 
-  redactObject<T>(value: T, depth = 0): T {
+  /** Deep copy with every string scrubbed; bare hex is kept when `keepHex` (persisted state with its own hashes). */
+  redactObject<T>(value: T, depth = 0, keepHex = false): T {
     if (value === null || value === undefined) return value;
-    if (typeof value === "string") return this.redact(value) as unknown as T;
+    if (typeof value === "string") return (keepHex ? this.redactKeepingHex(value) : this.redact(value)) as unknown as T;
     if (depth >= MAX_DEPTH) return value;
-    if (Array.isArray(value)) return value.map((v) => this.redactObject(v, depth + 1)) as unknown as T;
+    if (Array.isArray(value)) return value.map((v) => this.redactObject(v, depth + 1, keepHex)) as unknown as T;
     if (typeof value === "object") {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        out[k] = this.redactObject(v, depth + 1);
+        out[k] = this.redactObject(v, depth + 1, keepHex);
       }
       return out as unknown as T;
     }

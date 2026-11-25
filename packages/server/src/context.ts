@@ -259,6 +259,11 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     ...(process.env.VITEST === undefined ? { unknownCli: { target: (a: { id: string; command?: string }, d: { commands: string[] } | undefined) => (a.command !== undefined ? { command: a.command } : d?.commands[0] !== undefined ? { command: d.commands[0] } : null), profiles: profileStoreAt(dataDir) } } : {}),
   });
   modelRouter.setConnections(connections);
+  // Approval flags: the options come from each agent's own help; medium/high need the user's saved consent (default off). Applied only through approval-gate.ts.
+  modelRouter.approvalOptions = (agentId) => connections.approvalOptionsFor(agentId);
+  Object.defineProperty(modelRouter, "consentHighRiskApproval", { get: () => routerSettings.highRiskApprovalConsent, set: () => undefined, configurable: true, enumerable: true });
+  // CLIs the user added by command are re-added (re-probed in the background) so they survive a restart.
+  if (process.env.VITEST === undefined) for (const cmd of loadUserCommands(dataDir)) void connections.addCommand(cmd).catch(() => undefined);
   // Desktop apps: built here, started by nothing. The driver process starts on a Connect or a routed prompt, never at start-up.
   const desktop = createDesktopManager({ dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
   modelRouter.setDesktop(desktop);
@@ -373,4 +378,26 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     userHome,
     log,
   };
+}
+
+const USER_COMMANDS_FILE = "user-commands.json";
+
+/** The commands the user added by hand (POST /api/router/connections/command), kept under the data dir. */
+export function loadUserCommands(dataDir: string): string[] {
+  try {
+    const v: unknown = JSON.parse(fs.readFileSync(path.join(dataDir, USER_COMMANDS_FILE), "utf8"));
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 260) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberUserCommand(dataDir: string, command: string): void {
+  if (process.env.VITEST !== undefined) return;
+  try {
+    const all = loadUserCommands(dataDir);
+    if (all.includes(command)) return;
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, USER_COMMANDS_FILE), JSON.stringify([...all, command], null, 2));
+  } catch { /* kept in memory only */ }
 }

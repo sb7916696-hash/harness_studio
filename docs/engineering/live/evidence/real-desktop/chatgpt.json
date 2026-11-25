@@ -1,0 +1,181 @@
+{
+  "app": "ChatGPT Desktop",
+  "key": "chatgpt",
+  "startedAt": "2026-11-25T14:02:45.227Z",
+  "exe": "ChatGPT.exe",
+  "foregroundBefore": {
+    "hwnd": 3933292,
+    "exe": "chrome",
+    "pid": 17360
+  },
+  "alreadyRunning": false,
+  "frameworks": [
+    "electron:5"
+  ],
+  "plan": [
+    {
+      "mechanism": "electron-cdp",
+      "ready": "needs-relaunch",
+      "label": "relaunch with --remote-debugging-port=56253"
+    },
+    {
+      "mechanism": "clipboard-sendinput",
+      "ready": "unverified",
+      "label": "clipboard + SendInput (last resort)"
+    },
+    {
+      "mechanism": "ocr-vision",
+      "ready": "unverified",
+      "label": "OCR / vision on screenshots"
+    },
+    {
+      "mechanism": "human-like",
+      "ready": "unverified",
+      "label": "operate the window like a person (last resort)"
+    }
+  ],
+  "planUnconnectable": null,
+  "hybridOrder": [
+    "electron-cdp",
+    "uia"
+  ],
+  "startAttempt": "not running; starting it",
+  "launch": {
+    "ok": true,
+    "status": "launched",
+    "port": 49405,
+    "pid": 716,
+    "reason": "started ChatGPT.exe with a DevTools port on 127.0.0.1:49405"
+  },
+  "relaunchNeeded": true,
+  "window": {
+    "title": "ChatGPT",
+    "pid": 716,
+    "hwnd": 7000000000001,
+    "way": "electron-cdp"
+  },
+  "inspection": {
+    "connectability": "CONNECTABLE",
+    "authState": "signed-in",
+    "controls": {
+      "messageBox": true,
+      "sendControl": true,
+      "modelPicker": false,
+      "effortControl": false
+    },
+    "controlCount": 33,
+    "reason": "A message box and a send control are visible and the window text is readable; press Connect to prove it with one test message."
+  },
+  "visibleTextCount": 33,
+  "visibleTextSample": [
+    "ChatGPT",
+    "Skip to content",
+    "Hide sidebar",
+    "Back",
+    "Forward",
+    "File",
+    "Edit",
+    "View",
+    "Help",
+    "Home",
+    "Scheduled",
+    "Plugins",
+    "Explore",
+    "Open profile menu",
+    "Switch mode, current mode: ChatGPT Work",
+    "View activity",
+    "Search",
+    "New chat",
+    "Projects",
+    "Project sidebar options",
+    "Add new project",
+    "No projects",
+    "Recents",
+    "Chat sidebar options",
+    "New chat",
+    "No chats",
+    "What should we work on?",
+    "Work with ChatGPT",
+    "Add files and more",
+    "Loading model…",
+    "Send",
+    "Choose project",
+    "Plugins"
+  ],
+  "shot": null,
+  "messageBoxHolds": "[our own earlier prompt]",
+  "ownDraftCleared": true,
+  "trace": [
+    "1.4s [\"No projects\",\"What should we work on?\"]",
+    "1.5s [\"No projects\",\"What should we work on?\"]",
+    "1.5s [\"No projects\",\"What should we work on?\"]",
+    "2.1s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Starting chat\\nStarting chat\"]",
+    "2.6s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Starting chat\\nStarting chat\"]",
+    "3.3s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Starting chat\\nStarting chat\"]",
+    "3.9s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Starting chat\\nStarting chat\"] BUSY",
+    "4.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Starting chat\\nStarting chat\"] BUSY",
+    "5.0s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "5.5s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "6.0s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "6.5s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "7.1s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "7.6s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "8.2s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "8.7s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "9.2s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "9.7s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "10.2s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "10.7s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "11.2s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "11.7s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "12.2s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "12.8s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "13.3s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "13.8s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "14.3s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "14.8s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "15.3s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "15.8s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "16.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "16.9s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "17.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "17.9s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "18.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"Thinking\\nThinking\"] BUSY",
+    "18.9s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"ChatGPT said:\",\"ok\"] BUSY",
+    "19.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"ChatGPT said:\",\"ok\"] BUSY",
+    "19.9s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"ChatGPT said:\",\"ok\"]",
+    "20.4s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"ChatGPT said:\",\"ok\"]",
+    "21.0s [\"No projects\",\"Reply with the single word ok\",\"You said:\",\"Reply with the single word ok\",\"ChatGPT said:\",\"ok\"]"
+  ],
+  "humanLike": {
+    "ok": true,
+    "mode": "background",
+    "detail": "no key pressed, foreground unchanged (UIA value + invoke)",
+    "readVia": "uia",
+    "foregroundRestored": null,
+    "clipboardRestored": true,
+    "verifiedNew": true,
+    "ms": 20052,
+    "stages": [
+      "{\"stage\":\"snapshot\",\"ok\":true,\"detail\":\"40 controls, 2 text lines\",\"ms\":7}",
+      "{\"stage\":\"input\",\"ok\":true,\"detail\":\"Edit \\\"Work with ChatGPT\\\"\",\"ms\":0}",
+      "{\"stage\":\"insert (value)\",\"ok\":true,\"detail\":\"value, clipboard restored\",\"ms\":40",
+      "{\"stage\":\"send (button: \\\"Send\\\")\",\"ok\":true,\"detail\":\"left the message box\",\"ms",
+      "{\"stage\":\"reply\",\"ok\":true,\"detail\":\"ChatGPT said: ok\",\"ms\":19326}"
+    ]
+  },
+  "answer": "ChatGPT said:\nok",
+  "status": "connected",
+  "statusReason": "answered through uia, mode background",
+  "closedPidsStartedHere": [
+    716
+  ],
+  "foregroundAfter": {
+    "hwnd": 3933292,
+    "exe": "chrome",
+    "pid": 17360
+  },
+  "foregroundSame": true,
+  "clipboardSame": true,
+  "finishedAt": "2026-11-25T14:03:29.319Z"
+}

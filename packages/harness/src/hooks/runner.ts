@@ -8,6 +8,8 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
+import net from "node:net";
+import { assertPublicUrl, SsrfError } from "../net/ssrf.js";
 import {
   HOOK_EVENTS,
   hookMatcherMatches,
@@ -69,16 +71,62 @@ async function runPromptHook(hook: HookConfig, payload: HookPayload, evaluate: H
   }
 }
 
+const SECRET_SHAPES: RegExp[] = [
+  /\bsk-[A-Za-z0-9_-]{16,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
+  /\bAIza[0-9A-Za-z_-]{30,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+  /\b(api[_-]?key|token|secret|password)(["']?\s*[:=]\s*["']?)[^\s"',;&]{6,}/gi,
+];
+
+/** Masks secret-shaped strings in everything sent to a hook's web address. */
+export function redactHookPayload<T>(value: T): T {
+  if (typeof value === "string") {
+    let out: string = value;
+    for (const re of SECRET_SHAPES) out = out.replace(re, (m, k?: string, sep?: string) => (typeof k === "string" && typeof sep === "string" ? k + sep + "[redacted]" : "[redacted]"));
+    return out as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => redactHookPayload(v)) as T;
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactHookPayload(v);
+    return out as T;
+  }
+  return value;
+}
+
+/** Loopback is the normal home of a local hook server; everything else must be public unless the hook says otherwise. */
+function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (h === "localhost") return true;
+  if (net.isIPv4(h)) return h.startsWith("127.");
+  return h === "::1";
+}
+
+/** Policy for a hook's web address: http(s) only, loopback allowed, private/link-local ranges refused unless `allowPrivate`. */
+export async function assertHookUrlAllowed(rawUrl: string, allowPrivate = false): Promise<void> {
+  let url: URL;
+  try { url = new URL(rawUrl); } catch { throw new SsrfError("Invalid hook URL"); }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new SsrfError("Hook URLs must be http or https");
+  if (url.username !== "" || url.password !== "") throw new SsrfError("Hook URLs with embedded credentials are refused");
+  if (isLoopbackHost(url.hostname) || allowPrivate) return;
+  await assertPublicUrl(rawUrl);
+}
+
 /** Runs hooks and kills the whole process tree on timeout. */
 export async function runHook(hook: HookConfig, payload: HookPayload, ctx: HookRunContext, evaluate?: HookEvaluator): Promise<HookRunResult> {
   const started = Date.now();
   if (hook.prompt !== undefined) return runPromptHook(hook, payload, evaluate);
   if (hook.url !== undefined) {
     try {
+      await assertHookUrlAllowed(hook.url, (hook as { allowPrivate?: boolean }).allowPrivate === true);
       const res = await fetch(hook.url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(stdinPayload(payload)),
+        body: JSON.stringify(redactHookPayload(stdinPayload(payload))),
+        redirect: "manual", // a redirect could point past the check above
         signal: AbortSignal.timeout(hook.timeout * 1000),
       });
       if (!res.ok) return { status: "error", message: "http hook returned " + res.status };
@@ -86,7 +134,7 @@ export async function runHook(hook: HookConfig, payload: HookPayload, ctx: HookR
     } catch (e) {
       return (e as Error).name === "TimeoutError"
         ? { status: "timeout", durationMs: Date.now() - started }
-        : { status: "error", message: "http hook failed: " + (e as Error).message };
+        : { status: "error", message: e instanceof SsrfError ? "http hook refused: " + e.message : "http hook failed: " + (e as Error).message };
     }
   }
   const isWindows = os.platform() === "win32";

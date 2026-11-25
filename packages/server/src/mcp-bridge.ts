@@ -9,6 +9,7 @@
  * THE-VEL app running on this machine, which must be open.
  */
 import readline from "node:readline";
+import { readApiTokenFile } from "./middleware/api-token.js";
 
 const portArg = process.argv.indexOf("--port");
 const PORT = portArg > 0 ? Number(process.argv[portArg + 1]) : Number(process.env.HARNESS_PORT ?? 4747);
@@ -68,7 +69,13 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
   if (route === undefined) throw new Error("Unknown tool: " + name);
   let res: Response;
   try {
-    res = await fetch(BASE + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+    // The API needs the credential of the running server; it is read fresh each call (a restart makes a new one).
+    const token = process.env.HARNESS_API_TOKEN ?? readApiTokenFile();
+    res = await fetch(BASE + route, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token !== undefined ? { authorization: "Bearer " + token } : {}) },
+      body: JSON.stringify(args),
+    });
   } catch {
     return "THE-VEL isn't running on port " + PORT + ". Start it with npm start, then try again.";
   }

@@ -1,0 +1,118 @@
+{
+  "app": "OpenCode (desktop)",
+  "key": "opencode",
+  "startedAt": "2026-11-25T14:22:04.583Z",
+  "exe": "OpenCode.exe",
+  "foregroundBefore": {
+    "hwnd": 132618,
+    "exe": "claude",
+    "pid": 10096
+  },
+  "alreadyRunning": false,
+  "frameworks": [
+    "electron:5"
+  ],
+  "plan": [
+    {
+      "mechanism": "electron-cdp",
+      "ready": "needs-relaunch",
+      "label": "relaunch with --remote-debugging-port=50083"
+    },
+    {
+      "mechanism": "clipboard-sendinput",
+      "ready": "unverified",
+      "label": "clipboard + SendInput (last resort)"
+    },
+    {
+      "mechanism": "ocr-vision",
+      "ready": "unverified",
+      "label": "OCR / vision on screenshots"
+    },
+    {
+      "mechanism": "human-like",
+      "ready": "unverified",
+      "label": "operate the window like a person (last resort)"
+    }
+  ],
+  "planUnconnectable": null,
+  "hybridOrder": [
+    "electron-cdp",
+    "uia"
+  ],
+  "startAttempt": "not running; starting it",
+  "launch": {
+    "ok": true,
+    "status": "launched",
+    "port": 52559,
+    "pid": 4072,
+    "reason": "started OpenCode.exe with a DevTools port on 127.0.0.1:52559"
+  },
+  "relaunchNeeded": true,
+  "window": {
+    "title": "OpenCode",
+    "pid": 4072,
+    "hwnd": 7000000000001,
+    "way": "electron-cdp"
+  },
+  "inspection": {
+    "connectability": "UNCONNECTABLE",
+    "authState": "unknown",
+    "controls": {
+      "messageBox": false,
+      "sendControl": false,
+      "modelPicker": false,
+      "effortControl": false
+    },
+    "controlCount": 7,
+    "reason": "UI Automation shows no text and no message box in this window (7 controls): it draws its own interface or hides it from accessibility tools, so nothing could be typed or read."
+  },
+  "visibleTextCount": 7,
+  "visibleTextSample": [
+    "OpenCode",
+    "OpenCode menu",
+    "Toggle sidebar",
+    "Home",
+    "Search sessions",
+    "New session",
+    "Install and restart"
+  ],
+  "shot": null,
+  "trace": [
+    "1.0s [\"Greeting\",\"Ask anything, / for commands, @ for context…\"]",
+    "1.1s [\"Greeting\"]",
+    "1.1s [\"Greeting\"]",
+    "1.7s [\"You've used today's free messages. They reset at Nov 20, 202\",\"Reply with the single word ok\",\"Build\",\"deepseek-v4.1-flash-free\",\"Pending\",\"Ask anything, / for commands, @ for context…\"]",
+    "2.3s [\"You've used today's free messages. They reset at Nov 20, 202\",\"Reply with the single word ok\",\"Build\",\"deepseek-v4.1-flash-free\",\"Pending\",\"Ask anything, / for commands, @ for context…\"]"
+  ],
+  "humanLike": {
+    "ok": false,
+    "mode": "background",
+    "failure": "limit-reached",
+    "detail": "the app refused to answer: its window says \"You've used today's free messages. They reset at Nov 20, 2026, 6:02 AM.\" (a limit or payment is needed; nothing more was sent)",
+    "readVia": null,
+    "foregroundRestored": null,
+    "clipboardRestored": true,
+    "verifiedNew": false,
+    "ms": 1242,
+    "stages": [
+      "{\"stage\":\"snapshot\",\"ok\":true,\"detail\":\"13 controls, 2 text lines\",\"ms\":12}",
+      "{\"stage\":\"input\",\"ok\":true,\"detail\":\"Edit \\\"Prompt\\\"\",\"ms\":0}",
+      "{\"stage\":\"insert (value)\",\"ok\":true,\"detail\":\"value, clipboard restored\",\"ms\":84",
+      "{\"stage\":\"send (button: \\\"Send\\\")\",\"ok\":true,\"detail\":\"left the message box\",\"ms"
+    ]
+  },
+  "answer": "",
+  "status": "limit-reached",
+  "statusReason": "the app refused to answer: its window says \"You've used today's free messages. They reset at Nov 20, 2026, 6:02 AM.\" (a limit or payment is needed; nothing more was sent)",
+  "closedPidsStartedHere": [
+    4072
+  ],
+  "foregroundAfter": {
+    "hwnd": 132618,
+    "exe": "claude",
+    "pid": 10096
+  },
+  "foregroundSame": true,
+  "clipboardSame": true,
+  "finishedAt": "2026-11-25T14:22:22.723Z"
+}

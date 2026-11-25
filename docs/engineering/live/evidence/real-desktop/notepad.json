@@ -1,0 +1,66 @@
+{
+  "app": "Notepad",
+  "key": "notepad",
+  "startedAt": "2026-11-25T13:48:56.520Z",
+  "exe": "Notepad.exe",
+  "foregroundBefore": {
+    "hwnd": 1837182,
+    "exe": "recomplauncher",
+    "pid": 21692
+  },
+  "alreadyRunning": false,
+  "startAttempt": "not running; starting it",
+  "relaunchNeeded": false,
+  "window": {
+    "title": "Notepad",
+    "pid": 12308,
+    "hwnd": 198526,
+    "way": "uia"
+  },
+  "inspection": {
+    "connectability": "CONNECTABLE",
+    "authState": "signed-in",
+    "controls": {
+      "messageBox": true,
+      "sendControl": false,
+      "modelPicker": false,
+      "effortControl": false
+    },
+    "controlCount": 85,
+    "reason": "A message box is visible and the window text is readable; press Connect to prove it with one test message."
+  },
+  "visibleText": "[redacted: Notepad restored the owner's own tabs; 60 strings omitted]",
+  "shot": null,
+  "humanLike": {
+    "ok": false,
+    "mode": "brief-foreground",
+    "failure": "error",
+    "detail": "background try failed (NOT_EMPTY: the message box already holds text; it is not overwritten); the message box already holds text; it is not overwritten",
+    "readVia": null,
+    "foregroundRestored": null,
+    "clipboardRestored": true,
+    "verifiedNew": false,
+    "ms": 1321,
+    "stages": [
+      "{\"stage\":\"snapshot\",\"ok\":true,\"detail\":\"85 controls, 14 text lines\",\"ms\":128}",
+      "{\"stage\":\"input\",\"ok\":true,\"detail\":\"Document \\\"Text editor\\\"\",\"ms\":0}",
+      "{\"stage\":\"insert (value)\",\"ok\":false,\"detail\":\"the message box already holds tex",
+      "{\"stage\":\"foreground\",\"ok\":true,\"detail\":\"the app's window is in front\",\"ms\":258",
+      "{\"stage\":\"snapshot\",\"ok\":true,\"detail\":\"85 controls, 14 text lines\",\"ms\":155}",
+      "{\"stage\":\"input\",\"ok\":true,\"detail\":\"Document \\\"Text editor\\\"\",\"ms\":0}",
+      "{\"stage\":\"insert (value)\",\"ok\":false,\"detail\":\"the message box already holds tex"
+    ]
+  },
+  "answer": "",
+  "status": "error",
+  "statusReason": "background try failed (NOT_EMPTY: the message box already holds text; it is not overwritten); the message box already holds text; it is not overwritten",
+  "closedPidsStartedHere": [],
+  "foregroundAfter": {
+    "hwnd": 1837182,
+    "exe": "recomplauncher",
+    "pid": 21692
+  },
+  "foregroundSame": true,
+  "clipboardSame": true,
+  "finishedAt": "2026-11-25T13:49:05.371Z"
+}

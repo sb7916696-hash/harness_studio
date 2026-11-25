@@ -5,15 +5,20 @@
  *
  * Rules:
  * - `Host` must be loopback whenever the socket is loopback-bound.
- * - `Origin`, when present, must be loopback or explicitly allowlisted.
- * - When a token is configured, every `/api/*` route except `/api/health`
- *   requires `Authorization: Bearer <token>` (compared in constant time).
+ * - `Origin`, when present, must be loopback or explicitly allowlisted. With a token
+ *   (strict mode) it must be exactly the server's own origin (the request's Host) or
+ *   an allowlisted one, never just any loopback port; `Sec-Fetch-Site: cross-site|
+ *   same-site` without an Origin is refused.
+ * - When a token is configured (`start.ts` always sets one), every route except
+ *   `/api/health` and the static UI requires `Authorization: Bearer <token>` or the
+ *   UI's `thevel_session` cookie (compared in constant time).
  * - `OPTIONS` preflights are exempt from the token check (they carry no body).
  * - Repeated token failures from one address are rate-limited.
  */
 import crypto from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { forbidden, unauthorized } from "../errors.js";
+import { ApiError, forbidden, unauthorized } from "../errors.js";
+import { SESSION_COOKIE, cookieValue } from "./api-token.js";
 
 export interface AuthConfig {
   /** Bearer token; required whenever the server binds a non-loopback host. */
@@ -28,6 +33,44 @@ export interface AuthConfig {
   windowMs?: number;
   /** Injectable clock for tests. */
   now?: () => number;
+  /**
+   * Only the server's own origin (the request's `Host`) and `allowedOrigins` pass the
+   * Origin check, instead of any loopback port. Defaults to on whenever a token is set.
+   */
+  strictOrigin?: boolean;
+}
+
+/** Fastify decorator name set on apps that run with a credential (see `isHardened`). */
+export const HARDENED_DECORATOR = "hardenedApi";
+
+/** True when the app was built with an API token: the credential, strict origin and confirm rules apply. */
+export function isHardened(app: { hasDecorator(name: string): boolean }): boolean {
+  return app.hasDecorator(HARDENED_DECORATOR);
+}
+
+/** What a caller must send in `X-Harness-Confirm` to approve a dangerous setting change. */
+export function confirmFingerprint(kind: string, subject: string): string {
+  return crypto.createHash("sha256").update(kind + "\n" + subject, "utf8").digest("hex").slice(0, 16);
+}
+
+/**
+ * Dangerous settings (sending keys or the gateway token to another host) need a second,
+ * explicit confirmation on top of the credential. The UI shows a dialog on the
+ * `auth.confirm_required` answer and repeats the call with the header. Not enforced on a
+ * token-less (in-process) app.
+ */
+export function assertConfirmed(
+  app: { hasDecorator(name: string): boolean },
+  request: FastifyRequest,
+  kind: string,
+  subject: string,
+  message: string,
+): void {
+  if (!isHardened(app)) return;
+  const fingerprint = confirmFingerprint(kind, subject);
+  const given = request.headers["x-harness-confirm"];
+  if (typeof given === "string" && constantTimeEqual(given, fingerprint)) return;
+  throw new ApiError(403, "auth.confirm_required", message, { fingerprint });
 }
 
 // Wildcard binds (0.0.0.0 / ::) are deliberately excluded: they expose the
@@ -64,6 +107,17 @@ function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
+/** True when `origin` is exactly the address this request was sent to (scheme http, same host and port). */
+function sameOriginAsHost(origin: string, hostHeader: string | undefined): boolean {
+  if (hostHeader === undefined || hostHeader === "") return false;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" && url.host.toLowerCase() === hostHeader.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function constantTimeEqual(left: string, right: string): boolean {
   // Hash first: timingSafeEqual requires equal lengths.
   const a = crypto.createHash("sha256").update(left, "utf8").digest();
@@ -83,10 +137,12 @@ export class AuthGuard {
   private readonly maxFailures: number;
   private readonly windowMs: number;
   private readonly now: () => number;
+  private readonly strictOrigin: boolean;
   private readonly failures = new Map<string, FailureRecord>();
 
   constructor(config: AuthConfig = {}) {
     this.token = config.token;
+    this.strictOrigin = config.strictOrigin ?? config.token !== undefined;
     this.allowedOrigins = new Set(config.allowedOrigins ?? []);
     this.loopbackOnly = config.loopbackOnly ?? true;
     this.maxFailures = config.maxFailures ?? 10;
@@ -106,17 +162,35 @@ export class AuthGuard {
       throw forbidden(`Host ${host ?? "(none)"} is not a loopback address`);
     }
     if (origin !== undefined) {
-      if (!isLoopbackOrigin(origin) && !this.allowedOrigins.has(origin)) {
-        throw forbidden(`Origin ${origin} is not allowed`);
-      }
+      const allowed = this.strictOrigin
+        ? this.allowedOrigins.has(origin) || sameOriginAsHost(origin, host)
+        : isLoopbackOrigin(origin) || this.allowedOrigins.has(origin);
+      if (!allowed) throw forbidden(`Origin ${origin} is not allowed`);
     }
 
     if (this.token === undefined) return;
+    // The built UI (index.html, assets) is public on loopback: it carries no data, and
+    // serving it is how the browser receives its session cookie (a link from another
+    // app is a legitimate cross-site navigation). Every other route, including a 404,
+    // needs the credential. `routeOptions` is absent on test doubles.
+    if (request.routeOptions?.url === "/*") return;
+    // Fetch metadata: a request another site or another port of this machine made
+    // without an Origin (a plain GET, an <img>) never reaches the API.
+    if (this.strictOrigin && origin === undefined) {
+      const site = request.headers["sec-fetch-site"];
+      if (site === "cross-site" || site === "same-site") {
+        throw forbidden(`Cross-site request refused (Sec-Fetch-Site: ${site})`);
+      }
+    }
     if (request.method === "OPTIONS") return;
     if (request.url === "/api/health" || request.url.startsWith("/api/health?")) return;
     // A service redirects the browser here, which can't carry the token. The one-time
     // `state` value proves the sign-in was started from this app.
     if (request.url.startsWith("/api/mcp/oauth/callback?")) return;
+    // The UI's session cookie. A stale cookie (after a restart) is not a guess, so it
+    // does not count toward the lockout.
+    const cookie = cookieValue(request.headers.cookie, SESSION_COOKIE);
+    if (cookie !== undefined && constantTimeEqual(cookie, this.token)) return;
 
     const ip = request.ip ?? "unknown";
     this.assertNotLocked(ip);
@@ -124,7 +198,6 @@ export class AuthGuard {
     const header = request.headers.authorization;
     const provided = header !== undefined && header.startsWith("Bearer ") ? header.slice(7) : null;
     if (provided === null) {
-      this.recordFailure(ip);
       throw unauthorized("Missing bearer token");
     }
     if (!constantTimeEqual(provided, this.token)) {

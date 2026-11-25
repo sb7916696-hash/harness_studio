@@ -1,0 +1,32 @@
+(node:24036) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "needs sign-in",
+ "transport": null,
+ "model": null,
+ "wallMs": 11270,
+ "note": "Needs sign-in: Could not start gemini-cli over ACP: Gemini API key is missing or not configured.",
+ "tried": [
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": false,
+   "ms": 5189,
+   "e": "Could not start gemini-cli over ACP: Gemini API key is missing or not configured."
+  },
+  {
+   "w": "--approval-mode default · <tool_call> text · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 1569,
+   "e": "Please set an Auth method in your C:\\Users\\sb791\\.gemini\\settings.json or specify one of the following environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE"
+  },
+  {
+   "w": "--approval-mode default · <tool_call> text · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 2018,
+   "e": "Please set an Auth method in your C:\\Users\\sb791\\.gemini\\settings.json or specify one of the following environment variables before running: GEMINI_API_KEY, GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_GENAI_USE"
+  }
+ ]
+}

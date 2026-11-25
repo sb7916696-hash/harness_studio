@@ -1,0 +1,19 @@
+(node:23484) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "not signed in",
+ "transport": "CLI-HEADLESS",
+ "way": "--permission-mode plan · JSON shape · prompt inline",
+ "model": null,
+ "wallMs": 7569,
+ "note": "Claude Code: account not signed in or refused; checked again at 8:08:53 pm.",
+ "tried": [
+  {
+   "w": "--permission-mode plan · JSON shape · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 5737,
+   "e": "Not logged in · Please run /login"
+  }
+ ]
+}

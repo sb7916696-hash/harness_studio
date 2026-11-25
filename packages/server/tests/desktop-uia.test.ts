@@ -18,6 +18,21 @@ const REAL = process.env.HARNESS_DESKTOP_REAL === "1" && process.platform === "w
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ps = (script: string) => execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), ["-STA", "-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true }).trim();
 
+/** The process ids of one fixture window: every process whose command line carries that window's own throwaway profile folder (the fixture no longer offers `pids()`). Cached for 2 s. */
+const pidCache = new Map<string, { at: number; pids: number[] }>();
+function pidsOf(edge: EdgeWindow): number[] {
+  const hit = pidCache.get(edge.dir);
+  if (hit !== undefined && Date.now() - hit.at < 2000) return hit.pids;
+  let pids: number[] = [edge.pid];
+  try {
+    const out = ps("(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('" + edge.dir.replace(/'/g, "''") + "') } | ForEach-Object { $_.ProcessId }) -join ','");
+    const found = out.split(",").map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0);
+    if (found.length > 0) pids = found;
+  } catch { /* the root process only */ }
+  pidCache.set(edge.dir, { at: Date.now(), pids });
+  return pids;
+}
+
 interface Rig {
   edge: EdgeWindow;
   driver: UiaDriver;
@@ -36,7 +51,7 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
 
   async function windowOf(edge: EdgeWindow, title: string, driver: UiaDriver): Promise<DesktopWindow> {
     for (let i = 0; i < 40; i++) {
-      const w = (await driver.listWindows({ pids: edge.pids() })).find((x) => x.title === title && x.visible);
+      const w = (await driver.listWindows({ pids: pidsOf(edge) })).find((x) => x.title === title && x.visible);
       if (w !== undefined) return w;
       await sleep(500);
     }
@@ -59,7 +74,7 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
       grants: { allowed: (id) => allowed.has(id), set: (id, on) => void (on ? allowed.add(id) : allowed.delete(id)) },
       apps: () => [{ id: "fixture-chat", name: "Fixture Chat", exe: "msedge.exe", installed: true, running: true, desktop: {} }],
       // The fixture is the only Edge window ever picked: never one of the user's own.
-      pickWindow: (ws) => ws.find((w) => edge.pids().includes(w.pid) && w.title === "Fixture Chat" && w.visible) ?? null,
+      pickWindow: (ws) => ws.find((w) => pidsOf(edge).includes(w.pid) && w.title === "Fixture Chat" && w.visible) ?? null,
       unsafeAllowExes: ["msedge"],
       ...(opts.hostChain !== undefined ? { hostChain: opts.hostChain } : {}),
     });
@@ -172,7 +187,7 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
       profiles: new ProfileStore(null),
       grants: { allowed: () => true, set: () => undefined },
       apps: () => [{ id: "blank", name: "Blank", exe: "msedge.exe", installed: true, running: true, desktop: {} }],
-      pickWindow: (ws) => ws.find((w) => blankEdge.pids().includes(w.pid) && w.title === "Fixture Blank") ?? null,
+      pickWindow: (ws) => ws.find((w) => pidsOf(blankEdge).includes(w.pid) && w.title === "Fixture Blank") ?? null,
       unsafeAllowExes: ["msedge"],
     });
     const result = await manager.connect("blank");
@@ -183,7 +198,7 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
   }, 120_000);
 
   it("refuses a window of the process chain that runs THE-VEL, and asks the real chain from the OS", async () => {
-    const r = await rig("", { hostChain: async () => [{ pid: process.pid, exe: "node.exe" }, { pid: main.edge.pids()[0]!, exe: "somehost.exe" }] });
+    const r = await rig("", { hostChain: async () => [{ pid: process.pid, exe: "node.exe" }, { pid: pidsOf(main.edge)[0]!, exe: "somehost.exe" }] });
     r.manager.setAllowed("fixture-chat", true);
     const before = fx.events.length;
     const result = await r.manager.connect("fixture-chat");

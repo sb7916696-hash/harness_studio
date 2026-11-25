@@ -242,7 +242,7 @@ export const CliRouterViewSchema = z.object({
     agentId: z.string(),
     name: z.string(),
     agentVersion: z.string(),
-    state: z.enum(["connected", "testing", "quota exhausted", "rate limited", "busy", "not signed in", "needs sign-in", "uses an API key", "no way found", "interactive only"]),
+    state: z.enum(["connected", "testing", "not tested", "quota exhausted", "rate limited", "busy", "not signed in", "needs sign-in", "uses an API key", "no way found", "interactive only"]),
     /** How it is reached: CLI-ACP, LOCAL-HTTP, CLI-HEADLESS, MCP-WORKER, API-KEY or INTERACTIVE-ONLY. */
     transport: z.string().nullable(),
     way: z.string().nullable(),

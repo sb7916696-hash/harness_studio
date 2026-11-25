@@ -5,9 +5,11 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import type { ConnectorDeps, ExecOptions, ExecResult, HttpResult, LineSession, PtySession, SpawnOptions } from "./types.js";
 
-/** Arguments that cmd.exe would interpret; a prompt containing them must not be passed inline to a .cmd shim. */
-const CMD_META = /[\r\n%^&|<>"!]/;
-export const isCmdSafeArg = (a: string): boolean => !CMD_META.test(a);
+import { filteredEnv } from "./agent-env.js";
+import { cmdJoin, hasControlChar, isCmdSafeArg } from "./cmd-args.js";
+
+/** Arguments that cmd.exe would interpret; a prompt containing them must not be passed inline to a .cmd shim (cmd-args.ts, security plan F9). */
+export { isCmdSafeArg };
 
 interface Launch {
   cmd: string;
@@ -18,10 +20,11 @@ interface Launch {
 /** Node refuses to spawn .cmd/.bat directly (EINVAL since the 2024 CVE fix), so they go through cmd.exe /c. */
 export function launchSpec(command: string, args: string[], platform: NodeJS.Platform = process.platform): Launch {
   if (platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
-    const q = (s: string) => (/[\s&()]/.test(s) || s === "" ? '"' + s + '"' : s);
-    return { cmd: process.env["ComSpec"] ?? "cmd.exe", args: ["/d", "/s", "/c", '"' + [command, ...args].map(q).join(" ") + '"'], verbatim: true };
+    // Every argument goes through cmdQuote: one with | & ^ < > % ! " or a line break is refused (throws), the rest is quoted when needed.
+    return { cmd: process.env["ComSpec"] ?? "cmd.exe", args: ["/d", "/s", "/c", '"' + cmdJoin(command, args) + '"'], verbatim: true };
   }
   if (platform === "win32" && /\.ps1$/i.test(command)) {
+    if (args.some(hasControlChar)) throw new Error("Refusing an argument with a line break or NUL for a .ps1 script");
     return { cmd: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", command, ...args], verbatim: false };
   }
   return { cmd: command, args, verbatim: false };
@@ -43,23 +46,24 @@ export function killTreeSync(pid: number | undefined): void {
   }
 }
 
-function mergedEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+function mergedEnv(extra?: Record<string, string>, command?: string): NodeJS.ProcessEnv {
   // No program the connector layer starts may open the user's browser (Aider opened aider.chat/docs/llms/warnings.html on every run
   // with a model name it did not know). BROWSER is the standard setting; a command that succeeds and does nothing is used, and
   // a caller that sets BROWSER itself keeps its value.
   const noBrowser = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem" : "true";
-  return { ...process.env, BROWSER: noBrowser, ...extra };
+  // Not the whole environment: the program's base variables plus its vendor's own (agent-env.ts, security plan F10).
+  return { ...filteredEnv(process.env, command), BROWSER: noBrowser, ...extra };
 }
 
 export function realExec(command: string, args: string[], opts: ExecOptions): Promise<ExecResult> {
   const started = Date.now();
   return new Promise((resolve) => {
-    const l = launchSpec(command, args);
     let child;
     try {
+      const l = launchSpec(command, args);
       child = spawn(l.cmd, l.args, {
         cwd: opts.cwd,
-        env: mergedEnv(opts.env),
+        env: mergedEnv(opts.env, command),
         windowsHide: true,
         windowsVerbatimArguments: l.verbatim,
         stdio: ["pipe", "pipe", "pipe"],
@@ -102,12 +106,12 @@ export function realExec(command: string, args: string[], opts: ExecOptions): Pr
 }
 
 export function realSession(command: string, args: string[], opts: SpawnOptions = {}): LineSession | null {
-  const l = launchSpec(command, args);
   let child;
   try {
+    const l = launchSpec(command, args);
     child = spawn(l.cmd, l.args, {
       cwd: opts.cwd,
-      env: mergedEnv(opts.env),
+      env: mergedEnv(opts.env, command),
       windowsHide: true,
       windowsVerbatimArguments: l.verbatim,
       stdio: ["pipe", "pipe", "pipe"],
@@ -190,7 +194,7 @@ export async function realPty(command: string, args: string[], opts: SpawnOption
     const require = createRequire(import.meta.url);
     const pty = require("node-pty") as PtyModule;
     const l = launchSpec(command, args);
-    const p = pty.spawn(l.cmd, l.args, { name: "xterm-256color", cols: opts.cols ?? 100, rows: opts.rows ?? 30, cwd: opts.cwd ?? process.cwd(), env: mergedEnv(opts.env) });
+    const p = pty.spawn(l.cmd, l.args, { name: "xterm-256color", cols: opts.cols ?? 100, rows: opts.rows ?? 30, cwd: opts.cwd ?? process.cwd(), env: mergedEnv(opts.env, command) });
     let gone = false;
     p.onExit(() => {
       gone = true;

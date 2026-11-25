@@ -26,6 +26,9 @@ import { tieBreakByReliability } from "../outcomes/tiebreak.js";
 import { cliTextStream, type CliLaunch, type Way } from "./cli-text.js";
 import { connectorHttpStream } from "./connector-streams.js";
 import { guardIntentOnly } from "./intent-guard.js";
+import { gateApproval } from "./approval-gate.js";
+import { DEFAULT_REPAIR_ROUNDS, withRepair, type RepairHooks, type RepairRound } from "./repair.js";
+import type { ApprovalPattern } from "../connectors/cookbook.js";
 import { supplyContext, taskNeedsOf } from "./bridge.js";
 import type { ControlHub } from "./controls.js";
 import type { DesktopManager } from "./desktop/desktop-agent.js";
@@ -146,6 +149,8 @@ export interface RouteLive {
   resumeContinuity?(): { text: string; hash: string } | null;
   /** Remaining work the harness itself knows (e.g. the verification failure text). */
   extraRemaining?(): string[];
+  /** A same-agent repair round is starting for the current attempt (router/repair.ts): recorded on the task, never hidden. */
+  repairRound?(r: RepairRound & { key: string; appId: string; modelId: string | null }): void;
 }
 
 export interface RouteState {
@@ -248,6 +253,13 @@ export class ModelRouter {
   private quota: QuotaLedger | null = null;
 
   constructor(private readonly router: Router) {}
+
+  /** Same-agent repair rounds a step gets (intent-only or empty reply) before the next model takes it. 0 switches repair off. */
+  repairRounds = DEFAULT_REPAIR_ROUNDS;
+  /** The user's explicit consent to `high` risk approval flags (never set by anything but the user's own setting). */
+  consentHighRiskApproval = false;
+  /** The cookbook approval flags known to exist for an agent (from its help); none by default, so no approval flag is applied unless a source says so. */
+  approvalOptions: ((agentId: string) => readonly ApprovalPattern[]) | null = null;
 
   /** Why each model was left out of the last ranking, by reason. */
   private rejections = new Map<string, string[]>();
@@ -721,7 +733,7 @@ export class ModelRouter {
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
-        for await (const event of this.open(opened, withBrief, cwd, signal, state.resolve, guard, state.key, prep?.launch)) {
+        for await (const event of this.open(opened, withBrief, cwd, signal, state.resolve, guard, state.key, prep?.launch, this.repairHooks(state, c, who))) {
           if (!emitted && event.type === "error") {
             // From the error's status, structured kind and documented wording only.
             const u = classifyUnavailable(event.error, Date.now(), c.kind === "direct" ? c.model.providerId : undefined);
@@ -956,7 +968,35 @@ export class ModelRouter {
     }
   }
 
-  private open(c: ModelCandidate, req: HarnessModelRequest, cwd: string, signal: AbortSignal, resolve: Resolve, guard: GuardRef = {}, sessionKey = "default", launch?: CliLaunch): AsyncIterable<ProviderEvent> {
+  /** The policy and the record for same-agent repair rounds of one step: quota, rests and the user's limits are checked before each round. */
+  private repairHooks(state: RouteState, c: ModelCandidate, who: { appId: string; modelId: string | null }): RepairHooks {
+    return {
+      allow: () => {
+        if (state.conversation === true) return "small talk is never repaired";
+        if (this.router.restOf(c.key) !== undefined) return c.label + " is resting";
+        const stop = this.spendLimitReached(state);
+        if (stop !== null) return "the user's token limit is reached";
+        if (state.analysis !== undefined) {
+          const fit = this.fitOf(c, estimateUsage(state.analysis.complexity))?.fit;
+          if (fit !== undefined && fit.fit === "no") return "its known quota cannot hold another request (" + fit.blockers.slice(0, 2).join("; ") + ")";
+        }
+        return null;
+      },
+      onRound: (r) => {
+        // A repair round is one more real request on this model and application: counted like any other call.
+        if (this.quota !== null) {
+          this.quota.record("model", c.key, Date.now(), { requests: 1, tokens: 0 });
+          this.quota.record("application", who.appId, Date.now(), { requests: 1, tokens: 0 });
+          this.quota.record("account", USER_LIMITS_SUBJECT, Date.now(), { requests: 1, tokens: 0 });
+        }
+        try {
+          state.live?.()?.repairRound?.({ ...r, key: c.key, appId: who.appId, modelId: who.modelId });
+        } catch { /* bookkeeping only */ }
+      },
+    };
+  }
+
+  private open(c: ModelCandidate, req: HarnessModelRequest, cwd: string, signal: AbortSignal, resolve: Resolve, guard: GuardRef = {}, sessionKey = "default", launch?: CliLaunch, repair?: RepairHooks): AsyncIterable<ProviderEvent> {
     if (c.kind === "direct") {
       const quota = this.quota;
       return (async function* () {
@@ -973,24 +1013,31 @@ export class ModelRouter {
     }
     if (c.kind === "cli-text") {
       const way = c.acts ? { ...c.way, mayAct: true } : c.way;
-      const stream = () =>
+      // An approval flag is applied only through wayMayAct + the user's file-access policy + the consent rule for high risk (approval-gate.ts).
+      const gated: CliLaunch = {
+        ...(launch ?? {}),
+        approvalGate: () => gateApproval({ way: c.way, mayActDirectly: this.policy.mayActDirectly(c.agentId), consentHighRisk: this.consentHighRiskApproval, options: this.approvalOptions?.(c.agentId) ?? [] }),
+      };
+      const stream = (rq: HarnessModelRequest = req) =>
         this.cliRun !== undefined
-          ? cliTextStream(c.agentId, c.modelId, req, cwd, signal, this.cliRun, way, launch)
+          ? cliTextStream(c.agentId, c.modelId, rq, cwd, signal, this.cliRun, way, gated)
           : way.transport === "LOCAL-HTTP" && way.connector !== undefined
-            ? connectorHttpStream(c.agentId, way, req, cwd, signal)
+            ? connectorHttpStream(c.agentId, way, rq, cwd, signal)
             : way.transport === "LOCAL-HTTP"
-            ? openCodeServerStream(c.modelId ?? "big-pickle", req, cwd, signal, way.structured)
+            ? openCodeServerStream(c.modelId ?? "big-pickle", rq, cwd, signal, way.structured)
             : way.transport === "CLI-ACP"
-              ? acpBrainStream(sessionKey, c.agentId, c.modelId, req, cwd, signal)
+              ? acpBrainStream(sessionKey, c.agentId, c.modelId, rq, cwd, signal)
               : way.transport === "MCP-SERVER" && way.file !== undefined
-                ? mcpAgentStream(c.agentId, { file: way.file, args: way.args }, agentEnv(c.agentId, cwd), req, cwd, signal)
+                ? mcpAgentStream(c.agentId, { file: way.file, args: way.args }, agentEnv(c.agentId, cwd), rq, cwd, signal)
                 : way.transport === "PTY" && way.file !== undefined
-                  ? ptyAgentStream(c.agentId, { file: way.file, args: way.args }, agentEnv(c.agentId, cwd), req, cwd, signal)
-                  : cliTextStream(c.agentId, c.modelId, req, cwd, signal, this.cliRun, way, launch);
+                  ? ptyAgentStream(c.agentId, { file: way.file, args: way.args }, agentEnv(c.agentId, cwd), rq, cwd, signal)
+                  : cliTextStream(c.agentId, c.modelId, rq, cwd, signal, this.cliRun, way, gated);
       // c.acts: the user allowed this agent direct file access, so a snapshot comes first. An agent that may not edit files itself
       // must answer with commands: a reply that only says what it will do is a failed step (defect D-1), so the next model takes it.
       // (An agent that may edit is judged by the real diff instead.)
-      return c.acts ? guarded(stream, cwd, c.label, guard) : guardIntentOnly(stream(), req);
+      return c.acts
+        ? guarded(() => stream(), cwd, c.label, guard)
+        : withRepair((rq, said) => guardIntentOnly(stream(rq), rq, said), req, { max: this.repairRounds, ...(repair !== undefined ? { hooks: repair } : {}) });
     }
     // The whole task, done by the agent itself: snapshot first, the real diff after.
     return guarded(() => this.router.route(req.messages, cwd, "edit", signal), cwd, c.label, guard);

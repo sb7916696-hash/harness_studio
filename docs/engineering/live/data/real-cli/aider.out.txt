@@ -1,0 +1,38 @@
+(node:13476) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "connected",
+ "transport": "CLI-HEADLESS",
+ "way": "no read-only mode · <tool_call> text · prompt inline",
+ "model": "qwen3.5-4b",
+ "wallMs": 109426,
+ "note": "Its other ways failed; pointed at the local endpoint http://127.0.0.1:8089/v1 a real task was answered in 69s and the endpoint's request counter moved (1): it uses the local model. THE-VEL runs its commands.",
+ "tried": [
+  {
+   "w": "no read-only mode · <tool_call> text · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 20222,
+   "e": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin"
+  },
+  {
+   "w": "no read-only mode · <tool_call> text · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 12303,
+   "e": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin"
+  },
+  {
+   "w": "no read-only mode · <tool_call> text · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+   "t": "CLI-HEADLESS",
+   "ok": true,
+   "ms": 69108,
+   "e": ""
+  }
+ ],
+ "localModel": {
+  "state": "uses local model",
+  "endpoint": "http://127.0.0.1:8089/v1",
+  "note": "the local endpoint served 1 request(s) during the proof (flag, documented)"
+ }
+}

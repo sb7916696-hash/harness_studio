@@ -1,0 +1,19 @@
+(node:17156) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "not signed in",
+ "transport": "CLI-ACP",
+ "way": "ACP · live session · own changes refused · <tool_call> text",
+ "model": null,
+ "wallMs": 5037,
+ "note": "iflow (found by its --help): account not signed in or refused; checked again at 7:53:18 pm.",
+ "tried": [
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": false,
+   "ms": 3426,
+   "e": "Could not start auto-iflow over ACP: Authentication required"
+  }
+ ]
+}

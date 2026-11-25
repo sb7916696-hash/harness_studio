@@ -3,7 +3,8 @@
  *
  * 1. `@fastify/cors` — loopback dev servers live on a different port.
  * 2. `AuthGuard` as an `onRequest` hook — Host/Origin verification plus the
- *    optional bearer token, before any body is parsed.
+ *    credential (bearer token or the UI's session cookie) when `authToken` is
+ *    set, before any body is parsed. `start.ts` always sets one.
  * 3. Routes, then the error renderer and the 404 handler.
  * 4. `onClose` teardown so SIGINT never leaves a child MCP process or an open
  *    SQLite handle behind.
@@ -14,7 +15,7 @@ import { shutdownBackgroundShells } from "@harness-studio/harness";
 import { ApiError, type ApiErrorBody } from "./errors.js";
 import { createContext, type ContextOptions, type ServerContext } from "./context.js";
 import { registerRoutes } from "./routes/index.js";
-import { AuthGuard, isLoopbackAddress } from "./middleware/auth.js";
+import { AuthGuard, HARDENED_DECORATOR, isLoopbackAddress } from "./middleware/auth.js";
 import { registerStaticUi } from "./static.js";
 import { MAX_UPLOAD_BYTES } from "./uploads.js";
 import { globalRedactor } from "./vault/redactor.js";
@@ -58,10 +59,13 @@ export function buildApp(opts: BuildAppOptions): BuiltApp {
     (_request, body, done) => done(null, body),
   );
 
+  // With a credential the UI is same-origin and needs no CORS; only configured
+  // origins (a Vite dev server) may read cross-origin answers.
+  const hardened = opts.authToken !== undefined;
   void app.register(cors, {
-    origin: true,
+    origin: hardened ? (opts.allowedOrigins ?? []) : true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "Last-Event-ID"],
+    allowedHeaders: ["Content-Type", "Authorization", "Last-Event-ID", "X-Harness-Confirm"],
     exposedHeaders: [],
     maxAge: 600,
   });
@@ -71,14 +75,16 @@ export function buildApp(opts: BuildAppOptions): BuiltApp {
     ...(opts.allowedOrigins !== undefined ? { allowedOrigins: opts.allowedOrigins } : {}),
     loopbackOnly: isLoopbackAddress(opts.host),
   });
+  if (hardened) app.decorate(HARDENED_DECORATOR, true);
   app.addHook("onRequest", guard.hook);
 
   registerRoutes(app, ctx);
 
   // Phase 9: serve the built UI from the same origin. API routes were
   // registered first, so their exact paths still win over this wildcard.
+  // The page hands the browser its session cookie (security plan F5).
   if (opts.uiDir !== undefined) {
-    registerStaticUi(app, { root: opts.uiDir });
+    registerStaticUi(app, { root: opts.uiDir, ...(opts.authToken !== undefined ? { sessionToken: opts.authToken } : {}) });
   }
 
   app.setErrorHandler((error: unknown, request, reply) => {

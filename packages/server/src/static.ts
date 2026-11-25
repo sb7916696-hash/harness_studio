@@ -17,6 +17,8 @@ import fs from "node:fs";
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { sessionCookie } from "./middleware/api-token.js";
+import { isLoopbackAddress } from "./middleware/auth.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -69,6 +71,11 @@ export interface StaticUiOptions {
   root: string;
   /** Serve `index.html` for extension-less unknown paths (default true). */
   spaFallback?: boolean;
+  /**
+   * The API credential. When set, the HTML page is answered with it as an HttpOnly,
+   * SameSite=Strict cookie, but only for a loopback `Host` (never a rebound name).
+   */
+  sessionToken?: string;
 }
 
 interface ResolvedFile {
@@ -190,6 +197,9 @@ export function createStaticHandler(
     }
 
     applyStaticSecurityHeaders(reply);
+    if (options.sessionToken !== undefined && (resolved.index || pathname === "/") && isLoopbackAddress(request.headers.host)) {
+      void reply.header("Set-Cookie", sessionCookie(options.sessionToken));
+    }
     void reply
       .code(200)
       .type(contentTypeFor(resolved.path))

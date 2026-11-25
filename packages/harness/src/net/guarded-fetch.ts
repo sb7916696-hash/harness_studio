@@ -84,7 +84,7 @@ async function checkHop(raw: string, opts: GuardedOptions): Promise<URL> {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new SsrfError("Only http and https URLs can be fetched (got " + url.protocol + ")");
   if (url.username !== "" || url.password !== "") throw new SsrfError("URLs with embedded credentials are refused");
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (ALWAYS_BLOCKED_HOSTS.has(host)) throw new SsrfError("Refusing to fetch a metadata address: " + host);
   const addresses = net.isIP(host) !== 0 ? [host] : await (opts.lookup ?? defaultLookup)(host).catch(() => []);
   if (addresses.length === 0) throw new SsrfError("DNS lookup failed for " + host);
@@ -226,7 +226,11 @@ export async function guardedGet(raw: string, opts: GuardedOptions = {}): Promis
     }
     if (result.location !== undefined) {
       visited.push(current);
-      current = new URL(result.location, url).toString();
+      try {
+        current = new URL(result.location, url).toString();
+      } catch {
+        throw new WebFetchError("redirect to an invalid address", "redirects");
+      }
       continue;
     }
     return { url: current, status: result.status, contentType: result.contentType, headers: result.headers, body: result.body, truncated: result.truncated, redirects: visited };

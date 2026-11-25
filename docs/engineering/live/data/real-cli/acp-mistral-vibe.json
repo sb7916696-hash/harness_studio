@@ -1,0 +1,33 @@
+{
+  "agentId": "acp-mistral-vibe",
+  "name": "Mistral Vibe",
+  "file": "C:\\Users\\sb791\\.local\\bin\\vibe-acp.exe",
+  "wallMs": 19463,
+  "at": "2026-11-25T14:00:33.194Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "acp-mistral-vibe",
+    "name": "Mistral Vibe",
+    "agentVersion": "?",
+    "at": 1795615233194,
+    "finder": 10,
+    "state": "no way found",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "The one way its help allows gave no correct answer.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "vibe-acp.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 16846,
+        "error": "empty answer over ACP",
+        "answeredModel": "zai-glm-5-3-flash"
+      }
+    ]
+  }
+}

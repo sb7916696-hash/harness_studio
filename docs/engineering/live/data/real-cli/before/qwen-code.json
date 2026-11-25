@@ -1,0 +1,83 @@
+{
+  "agentId": "qwen-code",
+  "name": "Qwen Code",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\qwen.cmd",
+  "wallMs": 43192,
+  "at": "2026-11-25T13:56:56.287Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "qwen-code",
+    "name": "Qwen Code",
+    "agentVersion": "?",
+    "at": 1795615016287,
+    "finder": 10,
+    "state": "no way found",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "None of the 6 ways its help allows gave a correct answer.",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "qwen.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 7471,
+        "error": "Internal error",
+        "answeredModel": "z-ai/glm-4.5-air:free(openai)"
+      },
+      {
+        "way": "--approval-mode default · JSON shape · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "qwen.cmd -p <prompt> --approval-mode default --output-format json --json-schema <schema JSON>",
+        "ok": false,
+        "ms": 12016,
+        "error": "uration_ms\":4091,\"duration_api_ms\":0,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0},\"permission_denials\":[],\"error\":{\"message\":\"[API Error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air]\"}}]",
+        "answeredModel": null
+      },
+      {
+        "way": "--approval-mode default · JSON shape (file) · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "qwen.cmd -p <prompt> --approval-mode default --output-format json --json-schema <schema file>",
+        "ok": false,
+        "ms": 2960,
+        "error": "--json-schema is not valid JSON: Unexpected token 'C', \"C:\\Users\\s\"... is not valid JSON",
+        "answeredModel": null
+      },
+      {
+        "way": "--approval-mode default · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "qwen.cmd -p <prompt> --approval-mode default",
+        "ok": false,
+        "ms": 8483,
+        "error": "[API Error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air]",
+        "answeredModel": null
+      },
+      {
+        "way": "--approval-mode default · JSON shape (file) · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "qwen.cmd -p <prompt> --approval-mode default --output-format json --json-schema <schema file>",
+        "ok": false,
+        "ms": 3192,
+        "error": "--json-schema is not valid JSON: Unexpected token 'C', \"C:\\Users\\s\"... is not valid JSON",
+        "answeredModel": null
+      },
+      {
+        "way": "--approval-mode default · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "qwen.cmd -p <prompt> --approval-mode default",
+        "ok": false,
+        "ms": 8820,
+        "error": "[API Error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air]",
+        "answeredModel": null
+      }
+    ],
+    "localModel": {
+      "state": "no local endpoint",
+      "endpoint": null,
+      "note": "no local endpoint: nothing answers on http://127.0.0.1:8089/v1 (no answer); http://127.0.0.1:8089/v1 (no answer). The harness's llama-server is not running (it is started by the stack, not by this check)."
+    }
+  }
+}

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runAcpAgent } from "../src/acp.js";
+import { acpPermissionChecker, runAcpAgent } from "../src/acp.js";
 
 const AGENT = `
 import readline from "node:readline";
@@ -58,6 +58,7 @@ async function run(access: "read" | "edit", probes: (outside: string) => Probe[]
     cwd,
     task: "go",
     access,
+    checkPermission: acpPermissionChecker(cwd, access),
     signal: new AbortController().signal,
     env: { ...process.env, GUARD_LOG: log, ...extraEnv, GUARD_PROBES: JSON.stringify(probes(outside)) },
   });
@@ -92,7 +93,7 @@ describe("ACP client: workspace containment and access levels", () => {
   }, 60_000);
 
   it("a read-only session refuses every write, even inside the workspace, and refuses tool kinds above read", async () => {
-    const perm = (kind: string, title: string): Probe => ({ name: "perm-" + kind, method: "session/request_permission", params: { sessionId: "s1", toolCall: { title, kind, rawInput: {} }, options: [allow, reject] } });
+    const perm = (kind: string, title: string): Probe => ({ name: "perm-" + kind, method: "session/request_permission", params: { sessionId: "s1", toolCall: { title, kind, rawInput: { path: "inside.txt" } }, options: [allow, reject] } });
     const r = await run("read", () => [
       { name: "write-inside", method: "fs/write_text_file", params: { sessionId: "s1", path: "inside2.txt", content: "x" } },
       perm("read", "read a file"),
@@ -109,7 +110,7 @@ describe("ACP client: workspace containment and access levels", () => {
   }, 60_000);
 
   it("an edit session still refuses execute, delete and other kinds", async () => {
-    const perm = (kind: string): Probe => ({ name: "perm-" + kind, method: "session/request_permission", params: { sessionId: "s1", toolCall: { title: kind, kind, rawInput: {} }, options: [allow, reject] } });
+    const perm = (kind: string): Probe => ({ name: "perm-" + kind, method: "session/request_permission", params: { sessionId: "s1", toolCall: { title: kind, kind, rawInput: { path: "inside.txt" } }, options: [allow, reject] } });
     const r = await run("edit", () => [perm("edit"), perm("execute"), perm("delete"), perm("other")]);
     expect(r.byName.get("perm-edit")?.outcome).toBe("yes");
     for (const k of ["execute", "delete", "other"]) expect(r.byName.get("perm-" + k)?.outcome, k).toBe("no");

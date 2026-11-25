@@ -1,0 +1,64 @@
+{
+  "app": "Codex (desktop)",
+  "key": "codex",
+  "startedAt": "2026-11-25T14:04:23.262Z",
+  "exe": "Codex.exe",
+  "foregroundBefore": {
+    "hwnd": 3933292,
+    "exe": "chrome",
+    "pid": 17360
+  },
+  "alreadyRunning": false,
+  "frameworks": [
+    "electron:5"
+  ],
+  "plan": [
+    {
+      "mechanism": "electron-cdp",
+      "ready": "needs-relaunch",
+      "label": "relaunch with --remote-debugging-port=52704"
+    },
+    {
+      "mechanism": "clipboard-sendinput",
+      "ready": "unverified",
+      "label": "clipboard + SendInput (last resort)"
+    },
+    {
+      "mechanism": "ocr-vision",
+      "ready": "unverified",
+      "label": "OCR / vision on screenshots"
+    },
+    {
+      "mechanism": "human-like",
+      "ready": "unverified",
+      "label": "operate the window like a person (last resort)"
+    }
+  ],
+  "planUnconnectable": null,
+  "hybridOrder": [
+    "electron-cdp",
+    "uia"
+  ],
+  "startAttempt": "not running; starting it",
+  "launch": {
+    "ok": false,
+    "status": "NOT_DEBUGGABLE",
+    "port": 52707,
+    "reason": "Codex.exe did not open a DevTools port within 20 s (it may not be an Electron/Chromium app, or it ignores the flag)."
+  },
+  "launchFallback": "plain start through shell:AppsFolder (no debug port)",
+  "relaunchNeeded": false,
+  "status": "unconnectable",
+  "statusReason": "no visible window appeared",
+  "closedPidsStartedHere": [
+    29496
+  ],
+  "foregroundAfter": {
+    "hwnd": 3933292,
+    "exe": "chrome",
+    "pid": 17360
+  },
+  "foregroundSame": true,
+  "clipboardSame": true,
+  "finishedAt": "2026-11-25T14:05:43.692Z"
+}

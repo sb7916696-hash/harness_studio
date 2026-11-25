@@ -1,0 +1,86 @@
+{
+  "agentId": "codex",
+  "name": "Codex CLI",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\codex.cmd",
+  "wallMs": 320131,
+  "at": "2026-11-25T14:08:41.502Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "codex",
+    "name": "Codex CLI",
+    "agentVersion": "?",
+    "at": 1795615721502,
+    "finder": 10,
+    "state": "rate limited",
+    "transport": "CLI-HEADLESS",
+    "way": {
+      "id": "--sandbox read-only · JSON shape (file) · prompt in a file",
+      "args": [
+        "exec",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "read-only",
+        "{prompt}",
+        "--ephemeral",
+        "--output-schema",
+        "{schema}"
+      ],
+      "inline": false,
+      "structured": true,
+      "transport": "CLI-HEADLESS"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "unavailable": {
+      "state": "RATE_LIMITED",
+      "until": 1795615781207,
+      "reason": "nrouter/free` not found. Defaulting to fallback metadata; this can degrade performance and cause issues. ERROR: exceeded retry limit, last status: 429 Too Many ",
+      "scope": "unknown",
+      "basis": "assumed"
+    },
+    "note": "Codex CLI: per-minute limit, back at 7:39:41 pm (assumed) (nrouter/free` not found. Defaulting to fallback metadata; this can degrade performance and cause issues. ERROR: exceeded retry limit, last status: 429 Too Many ). Its own settings send every prompt to openrouter (model openrouter/free), which runs on an API key: that provider is what answers.",
+    "tried": [
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral --output-schema <schema file>",
+        "ok": false,
+        "ms": 220761,
+        "error": "Answered without a command: I attempted to create `probe.txt` containing the word `ok`, but the sandbox environment denies write access to the target path (`C:\\Users\\sb791\\AppData\\Local\\Te",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral",
+        "ok": false,
+        "ms": 80231,
+        "error": "Answered without a command: I cannot create `probe.txt` — the filesystem in this environment is read-only, so write operations are denied. **What happened:** I attempted to create `probe.",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral --output-schema <schema file>",
+        "ok": false,
+        "ms": 18078,
+        "error": "nrouter/free` not found. Defaulting to fallback metadata; this can degrade performance and cause issues. ERROR: exceeded retry limit, last status: 429 Too Many Requests, request id: a60139f938e30522-BOM ERROR: exceeded retry limit, last status: 429 Too Many Requests, request id: a60139f938e30522-BOM",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+        "transport": "CLI-HEADLESS",
+        "command": "(injected: config, documented)",
+        "ok": false,
+        "ms": 208,
+        "error": "Error parsing -c overrides: Invalid override (missing '='): C:/Users/sb791/AppData/Local/Temp/realcli-7WVfH5/sandboxes/codex-endpoint-probe-c09649017b/inject/config.toml"
+      }
+    ],
+    "localModel": {
+      "state": "not used",
+      "endpoint": "http://127.0.0.1:8089/v1",
+      "note": "tried against the local endpoint: Error parsing -c overrides: Invalid override (missing '='): C:/Users/sb791/AppData/Local/Temp/realcli-7WVfH5/sandboxes/codex-endpoint-probe-c09649017b/inject/config.toml"
+    }
+  }
+}

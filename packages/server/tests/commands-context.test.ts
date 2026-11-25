@@ -223,3 +223,45 @@ describe("session-information commands show real content", () => {
     expect(JSON.stringify(provider.requests.at(-1))).toContain("Output style: Concise");
   });
 });
+
+describe("/export and /add-dir hardening (F14)", () => {
+  async function ask(app: TestApp, id: string, outputs: Array<Record<string, unknown>>, content: string): Promise<string> {
+    const before = outputs.length;
+    const res = await send(app, id, content);
+    expect(res.statusCode, content + ": " + res.body).toBe(202);
+    await waitFor(() => outputs.length, (n) => n > before, 5_000, content);
+    return String(outputs.at(-1)!.output);
+  }
+
+  it("/export refuses to overwrite without --force, and refuses protected folders and junctions", async () => {
+    const { app } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    await turn(app, id, "export me please");
+    await ask(app, id, outputs, "/export keep.md");
+    const again = await send(app, id, "/export keep.md");
+    expect(again.statusCode).toBe(400);
+    expect(await ask(app, id, outputs, "/export keep.md --force")).toContain(path.join(app.workspace, "keep.md"));
+
+    fs.writeFileSync(path.join(app.workspace, "package.json"), "{}");
+    await ask(app, id, outputs, "/export package.json");
+    expect(fs.readFileSync(path.join(app.workspace, "package.json"), "utf-8")).toBe("{}");
+
+    fs.mkdirSync(path.join(app.workspace, ".git", "hooks"), { recursive: true });
+    expect((await send(app, id, "/export .git/hooks/pre-commit")).statusCode).toBe(400);
+
+    const outside = freshDir();
+    fs.symlinkSync(outside, path.join(app.workspace, "jct"), "junction");
+    expect((await send(app, id, "/export jct/x.md")).statusCode).toBe(400);
+    expect(fs.existsSync(path.join(outside, "x.md"))).toBe(false);
+  });
+
+  it("/add-dir refuses the drive root and the home folder", async () => {
+    const { app } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    const os = await import("node:os");
+    expect(await ask(app, id, outputs, "/add-dir " + path.parse(app.workspace).root)).toMatch(/Refused/);
+    expect(await ask(app, id, outputs, "/add-dir " + os.homedir())).toMatch(/Refused/);
+  });
+});

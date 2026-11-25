@@ -153,9 +153,16 @@ export function sendButtons(nodes: UiaNode[], input: UiaNode): SendButton[] {
   return [...named, ...near];
 }
 
-/** The chat is still working: a visible Stop / Cancel-generating button. */
+/** A transient status line an app shows while it works ("Starting chat", "Thinking..."): it is progress, never the answer. */
+export const TRANSIENT_STATUS = /^(starting( chat| up)?|thinking|loading|connecting|generating( response)?|working|reasoning|preparing|waiting|searching|sending)[ .…]*$/i;
+const isTransient = (text: string): boolean => text.split(/\r?\n/).every((l) => TRANSIENT_STATUS.test(l.trim()));
+
+/** A line saying the app refuses to answer because a limit was used up ("You've used today's free messages", "rate limit reached"): the answer will never come, and what follows is interface text. */
+export const LIMIT_TEXT = /(used (up )?(all |your |today.?s )?(free )?(messages|requests|prompts|credits)|(daily|usage|rate|message|free|monthly) (limit|quota)|(reached|hit|exceeded|exhausted) (the |your )?(daily |usage |message |free |monthly )?(limit|quota)|out of (free )?(messages|credits)|run out of (free )?(messages|credits)|upgrade to (continue|keep)|too many requests|quota (exceeded|exhausted))/i;
+
+/** The chat is still working: a visible Stop / Cancel-generating button, or a transient status line ("Starting chat"). */
 export function looksBusy(nodes: UiaNode[]): boolean {
-  return nodes.some((n) => n.type === "Button" && n.enabled && !n.offscreen && /^(stop|stop (generating|streaming|response|answer|responding)|cancel (generation|response))$/i.test(n.name.trim()));
+  return nodes.some((n) => (n.type === "Button" && n.enabled && !n.offscreen && /^(stop|stop (generating|streaming|response|answer|responding)|cancel (generation|response))$/i.test(n.name.trim())) || (n.type === "Text" && !n.offscreen && isTransient(n.name)));
 }
 
 /** A prompt line as the app may echo it: a whole line of it, the whole prompt, or a long piece of it. */
@@ -199,6 +206,7 @@ export function extractReply(before: string[], after: string[], prompt: string, 
     if (!fresh[i] || i <= lastEcho) return;
     if (echoOf(promptNorm, promptLines, line)) return;
     if (chrome.has(norm(line))) return;
+    if (isTransient(line)) return;
     lines.push(line);
   });
   // A screen-reader announcement of a line that is also shown ("Response complete: PONG" beside "PONG") is not a second line.

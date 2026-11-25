@@ -1,0 +1,56 @@
+{
+  "agentId": "claude-code",
+  "name": "Claude Code",
+  "file": "C:\\REA-ClaudeCode\\node_modules\\.bin\\claude.cmd",
+  "wallMs": 7569,
+  "at": "2026-11-25T14:08:53.773Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "claude-code",
+    "name": "Claude Code",
+    "agentVersion": "?",
+    "at": 1795615733773,
+    "finder": 10,
+    "state": "not signed in",
+    "transport": "CLI-HEADLESS",
+    "way": {
+      "id": "--permission-mode plan · JSON shape · prompt inline",
+      "args": [
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        "--json-schema",
+        "{schemaJson}"
+      ],
+      "inline": true,
+      "structured": true,
+      "transport": "CLI-HEADLESS"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "unavailable": {
+      "state": "AUTH",
+      "until": 1795617533742,
+      "reason": "Not logged in · Please run /login",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Claude Code: account not signed in or refused; checked again at 8:08:53 pm.",
+    "tried": [
+      {
+        "way": "--permission-mode plan · JSON shape · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "claude.cmd -p <prompt> --permission-mode plan --no-session-persistence --output-format json --json-schema <schema JSON>",
+        "ok": false,
+        "ms": 5737,
+        "error": "Not logged in · Please run /login",
+        "answeredModel": null
+      }
+    ]
+  }
+}

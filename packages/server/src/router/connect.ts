@@ -38,11 +38,13 @@ import { cliTextStream, type Way } from "./cli-text.js";
 import { connectorHttpStream } from "./connector-streams.js";
 import { applyInjection, prepareInjection, startCountingProxy, type EndpointLookup } from "./local-endpoint.js";
 import { deriveEndpointInjection } from "../connectors/index.js";
+import { COOKBOOK, type ApprovalPattern } from "../connectors/cookbook.js";
 import { createRunSandbox, ephemeralArgs } from "./run-sandbox.js";
 import { openCodeHandshake, openCodeServerStream } from "./opencode-server.js";
 import { runHeadless, type Runner } from "./transports.js";
-import { profileKey } from "../connectors/index.js";
+import { findWslCli, profileKey, realDeps, targetKey, validateUserCommand, type Target } from "../connectors/index.js";
 import { discoverUnknown, explainPlan, notRunnable, recordProof, registerAgentDef, type UnknownCliHooks, type UnknownCliResult } from "./connector-bridge.js";
+import { notTestedNote, type ProbeConsent } from "./probe-consent.js";
 
 /**
  * Whether an agent reached this way could edit files with its own tools: it has no read-only
@@ -68,14 +70,14 @@ export interface WayOption extends Way {
 }
 
 /** Raised whenever the ways tried change, so results of an older finder are not kept. */
-export const FINDER_VERSION = 10;
+export const FINDER_VERSION = 11;
 /** How long a connection proved with a real answer is trusted across restarts. */
 export const KEEP_PROVED_MS = 6 * 60 * 60_000;
 
 /** The honest badge for how an agent is reached. */
 export type TransportBadge = "CLI-ACP" | "LOCAL-HTTP" | "CLI-HEADLESS" | "MCP-SERVER" | "PTY" | "MCP-WORKER" | "API-KEY" | "INTERACTIVE-ONLY" | "DESKTOP";
 
-export type ConnectionState = "connected" | "testing" | "quota exhausted" | "rate limited" | "busy" | "not signed in" | "needs sign-in" | "uses an API key" | "no way found" | "interactive only";
+export type ConnectionState = "connected" | "testing" | "not tested" | "quota exhausted" | "rate limited" | "busy" | "not signed in" | "needs sign-in" | "uses an API key" | "no way found" | "interactive only";
 
 export interface Connection {
   agentId: string;
@@ -119,6 +121,12 @@ export function blockedOf(c: Pick<Connection, "state" | "unavailable"> & { block
 interface ConnectionsFile {
   version: 1;
   agents: Record<string, Connection>;
+}
+
+/** The cookbook approval flags a help text lists (as whole flags; a flag with a value needs the value in the help too). */
+export function approvalOptionsFromHelp(help: string): ApprovalPattern[] {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return COOKBOOK.approval.filter((a) => new RegExp("(?:^|[\\s,|\\[=])" + esc(a.flag) + "(?![\\w-])").test(help) && (a.value === undefined || new RegExp("\\b" + esc(a.value) + "\\b", "i").test(help)));
 }
 
 /** The flags in a help text that keep an agent from changing anything itself. */
@@ -343,6 +351,11 @@ export interface ConnectHooks {
   localEndpoint?: () => Promise<EndpointLookup>;
   /** Where a proved injection keeps its generated files (a harness-owned folder per agent). Default: ~/.harness/local-endpoint/<agent>. */
   injectionDir?: (agentId: string) => string;
+  /**
+   * Which agents may get a REAL prompt without an explicit "Test connection" (default: none; free-local ones). With it, a connect of any
+   * other agent stays read-only (help, listings, handshakes) and ends in the state "not tested". Absent: every agent is tried (tests only).
+   */
+  consent?: ProbeConsent;
 }
 
 /** What a connect call knows about an agent. `command` names a program to probe when the table has no definition for it. */
@@ -352,6 +365,27 @@ export interface ConnectAgent {
   ready: boolean;
   version: string;
   command?: string;
+  /** The exact program to probe (a program inside WSL: `wsl.exe -d <distro> --exec <path>`); wins over the hook's lookup by command. */
+  target?: Target;
+}
+
+/** The id the model pool and the router use for a CLI named by its command: one id per agent (never `auto-opencode` next to `opencode`). */
+export function canonicalAgentId(command: string, table: readonly CliAgentDef[] = CLI_AGENTS): string {
+  const key = profileKey(command);
+  const defs = table.filter((d) => d.commands.some((c) => profileKey(c) === key));
+  return (defs.find((d) => !d.id.startsWith("auto-")) ?? defs[0])?.id ?? "auto-" + key;
+}
+
+/**
+ * Subcommand ways (`run`, `exec`) are the documented non-interactive form; a bare `--prompt` is, for such agents, the flag that
+ * pre-fills the interactive TUI (OpenCode: `opencode --prompt` "connected" after a 301 s run). Where the top-level help lists the
+ * subcommand, the TUI-flag ways are dropped, so the way finder never proves (or uses) a TUI flag.
+ */
+export function preferNonInteractive<T extends Way>(ways: T[], topHelp: string): T[] {
+  const lists = (sub: string) => new RegExp("^\s+\S*\s*" + sub + "\b", "m").test(topHelp);
+  const subcommand = ways.some((w) => w.transport === "CLI-HEADLESS" && (w.args[0] === "run" || w.args[0] === "exec") && lists(w.args[0]!));
+  if (!subcommand) return ways;
+  return ways.filter((w) => !(w.transport === "CLI-HEADLESS" && w.args[0] !== "run" && w.args[0] !== "exec" && w.args.includes("--prompt")));
 }
 
 /** An agent's error that is about its account, not about the way it was run. */
@@ -374,6 +408,7 @@ export class Connections {
   private readonly listeners = new Set<() => void>();
   /** CLIs the user added by command (agent id -> command): probed by the generic connector layer, kept across scans. */
   private readonly userCommands = new Map<string, string>();
+  private readonly approvalByAgent = new Map<string, ApprovalPattern[]>();
 
   constructor(private readonly file: string | null, private readonly hooks: ConnectHooks = {}) {
     this.data = { version: 1, agents: {} };
@@ -382,6 +417,15 @@ export class Connections {
         const loaded = JSON.parse(fs.readFileSync(file, "utf8")) as ConnectionsFile;
         if (loaded.version === 1 && typeof loaded.agents === "object") this.data = loaded;
       } catch { /* first run */ }
+    }
+    // One id per agent: a record an older build stored as `auto-<name>` for a CLI the table knows moves to the table's id.
+    for (const id of Object.keys(this.data.agents)) {
+      if (!id.startsWith("auto-")) continue;
+      const canon = canonicalAgentId(id.slice(5));
+      if (canon === id) continue;
+      const old = this.data.agents[id]!;
+      delete this.data.agents[id];
+      if (this.data.agents[canon] === undefined) this.data.agents[canon] = { ...old, agentId: canon, state: old.state === "connected" ? "testing" : old.state, hasUsableQuota: false };
     }
     // A connection proved with a real answer in the last few hours, by this finder, is kept on a
     // restart: proving every agent again on each start spent a real prompt of each one's
@@ -421,6 +465,19 @@ export class Connections {
     return c?.state === "connected" && c.hasUsableQuota ? c.way : null;
   }
 
+  /** The CLIs the user added by command, with their current connection state. */
+  /** The cookbook approval flags this agent's help lists (empty until it has been connected once). Feeds ModelRouter.approvalOptions. */
+  approvalOptionsFor(agentId: string): readonly ApprovalPattern[] {
+    return this.approvalByAgent.get(agentId) ?? [];
+  }
+
+  userAdded(): Array<{ id: string; name: string; state: string; transport: string | null }> {
+    return [...this.userCommands.keys()].map((id) => {
+      const c = this.data.agents[id];
+      return { id, name: c?.name ?? id, state: c?.state ?? "testing", transport: c?.transport ?? null };
+    });
+  }
+
   view(): Connection[] {
     return Object.values(this.data.agents).sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -448,14 +505,35 @@ export class Connections {
    * A CLI the user names by hand (a command on PATH or a path): probed read-only by the generic connector layer and connected like any
    * other agent, with its learned profile stored. Needs the `unknownCli` hook; without it nothing is probed.
    */
-  addCommand(command: string, opts: { force?: boolean } = {}): Promise<Connection> {
-    const id = "auto-" + profileKey(command);
-    this.userCommands.set(id, command);
-    return this.connect({ id, name: profileKey(command) + " (added by you)", ready: true, version: "?", command }, opts);
+  async addCommand(input: string, opts: { force?: boolean; allowPrompt?: boolean } = {}): Promise<Connection> {
+    const uh = this.hooks.unknownCli;
+    const deps = uh?.deps ?? realDeps();
+    const v = validateUserCommand(input, deps);
+    if (!v.ok) throw new Error(v.error);
+    if (v.kind === "wsl") {
+      const found = await findWslCli(v.wsl, deps, { ...(uh?.wsl !== undefined ? { wsl: uh.wsl } : {}), ...(uh?.timeoutMs !== undefined ? { timeoutMs: uh.timeoutMs } : {}) });
+      if (!found.found) {
+        // An honest state, never a made-up connection: wsl missing, no distro, or the program is not in it.
+        const id = "auto-wsl-" + profileKey(v.wsl.distro ?? "any") + "-" + profileKey(v.wsl.command);
+        this.userCommands.set(id, v.command);
+        const conn: Connection = { agentId: id, name: v.command + " (added by you)", agentVersion: "?", at: this.now(), finder: FINDER_VERSION, state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: found.reason, tried: [], explain: ["WSL: " + found.reason] };
+        this.data.agents[id] = conn;
+        this.save();
+        return conn;
+      }
+      const id = "auto-" + targetKey(found.target);
+      this.userCommands.set(id, v.command);
+      return this.connect({ id, name: v.command + " in WSL " + found.distro + " (added by you)", ready: true, version: "?", command: found.target.command, target: found.target }, opts);
+    }
+    // The pool's id for this program when the table knows it (OpenCode: `opencode`), else `auto-<name>`: one id per agent.
+    const id = canonicalAgentId(v.command);
+    this.userCommands.set(id, v.command);
+    const known = CLI_AGENTS.find((d) => d.id === id);
+    return this.connect({ id, name: known !== undefined ? known.name : profileKey(v.command) + " (added by you)", ready: true, version: "?", command: v.command }, opts);
   }
 
   /** Connects every agent given, side by side. */
-  async connectAll(agents: ConnectAgent[], opts: { force?: boolean } = {}): Promise<void> {
+  async connectAll(agents: ConnectAgent[], opts: { force?: boolean; allowPrompt?: boolean } = {}): Promise<void> {
     // An agent this scan didn't find (uninstalled, or found by an older rule) is no longer listed.
     const present = new Set(agents.map((a) => a.id));
     for (const id of Object.keys(this.data.agents)) if (!present.has(id) && !this.userCommands.has(id)) delete this.data.agents[id];
@@ -463,7 +541,7 @@ export class Connections {
     await Promise.all(agents.map((a) => this.connect(a, opts).catch(() => undefined)));
   }
 
-  connect(agent: ConnectAgent, opts: { force?: boolean } = {}): Promise<Connection> {
+  connect(agent: ConnectAgent, opts: { force?: boolean; allowPrompt?: boolean } = {}): Promise<Connection> {
     const running = this.running.get(agent.id);
     if (running !== undefined) return running;
     const job = this.work(agent, opts).finally(() => this.running.delete(agent.id));
@@ -471,7 +549,7 @@ export class Connections {
     return job;
   }
 
-  private async work(agent: ConnectAgent, opts: { force?: boolean }): Promise<Connection> {
+  private async work(agent: ConnectAgent, opts: { force?: boolean; allowPrompt?: boolean }): Promise<Connection> {
     const known = this.data.agents[agent.id];
     if (!opts.force && known?.state === "connected" && known.hasUsableQuota && known.agentVersion === agent.version && this.provedThisRun.has(agent.id)) return known;
     const explainNow: { v?: string[] } = {};
@@ -497,15 +575,15 @@ export class Connections {
     let probed: UnknownCliResult | null = null;
     // A remembered login/payment block of a CLI probed before is a state, reported without trying again (a forced connect clears it).
     if (uh !== undefined && opts.force !== true) {
-      const t = uh.target(agent, def);
-      const stored = t === null ? null : (uh.profiles?.load(profileKey(t.command)) ?? null);
+      const t = agent.target ?? uh.target(agent, def);
+      const stored = t === null ? null : (uh.profiles?.load(targetKey(t)) ?? null);
       if (stored?.blocked != null) {
         const pay = stored.blocked.outcome === "needs-payment";
         return record({ state: pay ? "quota exhausted" : "needs sign-in", transport: null, way: null, handshakeOk: true, hasUsableQuota: false, answeredModel: null, note: (pay ? "Needs payment or credits" : "Needs sign-in") + ": the last try ended '" + stored.blocked.outcome + "'. Sign in or pay in the app's own way, then connect again.", tried: [], blocked: stored.blocked.outcome, explain: ["last try ended '" + stored.blocked.outcome + "': sign in / pay in the app's own way, then retry"] });
       }
     }
     const probeFor = async (d: CliAgentDef | undefined): Promise<Connection | null> => {
-      const target = uh?.target(agent, d) ?? null;
+      const target = agent.target ?? uh?.target(agent, d) ?? null;
       if (uh === undefined || target === null) return null;
       probed = await discoverUnknown(uh, target, opts.force === true, d === undefined ? "auto" : "never").catch(() => null);
       if (probed?.blocked != null) {
@@ -514,7 +592,9 @@ export class Connections {
       }
       return null;
     };
-    if (def === undefined) {
+    // A command the user added is probed again on every connect, even when an earlier finding is registered: its version may have changed.
+    const reprobe = def !== undefined && uh !== undefined && this.userCommands.has(agent.id);
+    if (def === undefined || reprobe) {
       const blockedConn = await probeFor(undefined);
       if (blockedConn !== null) return blockedConn;
       const made = (probed as UnknownCliResult | null)?.def ?? null;
@@ -535,6 +615,8 @@ export class Connections {
     const readHelp = this.hooks.help ?? ((d: CliAgentDef, f: string, args: string[]) => textOf(f, args, 30_000).catch(() => ""));
     const help = await readHelp(def, file, def.helpArgs);
     const topHelp = def.helpArgs.length > 1 ? await readHelp(def, file, ["--help"]) : help;
+    // The approval flags its own help lists: what the router's gate (approval-gate.ts) may choose from; none is applied by this.
+    this.approvalByAgent.set(agent.id, approvalOptionsFromHelp(help + "\n" + topHelp));
     const shell = unwrapShim(file) === null && /\.(cmd|bat)$/i.test(file);
     const ways: WayOption[] = [];
     // Ladder step 1: its own server, when THE-VEL knows that server's API.
@@ -549,6 +631,11 @@ export class Connections {
     // Ladder step 2: one-shot ways from its help (and, for catalog agents, its documented form).
     if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS" || (w.transport === "LOCAL-HTTP" && w.connector !== undefined) || (w.transport === "MCP-SERVER" && !ways.some((x) => x.transport === "MCP-SERVER"))));
     else if (!interactiveOnly) ways.push(...waysFromHelp(def, help, shell));
+    // A table agent that is probed as well (added by command): its documented form (`run`) comes first, probed duplicates after it.
+    if (probed !== null && !def.id.startsWith("auto-") && !interactiveOnly) {
+      const documented = waysFromHelp(def, help, shell);
+      ways.splice(0, ways.length, ...documented, ...ways.filter((w) => !documented.some((d) => d.id === w.id)));
+    }
     // A catalog agent whose help shows no way at all gets the generic probes before it is left to the hidden terminal.
     if (ways.length === 0 && probed === null && uh !== undefined) {
       const blockedConn = await probeFor(def);
@@ -563,10 +650,16 @@ export class Connections {
     if (ways.length === 0) ways.push((probed as UnknownCliResult | null)?.ways.find((w) => w.transport === "PTY") ?? { id: "hidden terminal (PTY) · its own tools on · <tool_call> text", args: [], inline: true, structured: false, transport: "PTY", file, actsItself: true });
     const seen = probed === null ? [] : notRunnable((probed as UnknownCliResult).discovered.plan);
     const acpNote = seen.length > 0 ? " Also seen by the probes, not driven by the router: " + seen.join("; ") + "." : "";
-    if (probed !== null) explainNow.v = explainPlan((probed as UnknownCliResult).discovered.plan);
+    if (probed !== null) {
+      const dsc = (probed as UnknownCliResult).discovered;
+      // A changed CLI version (or moved program) is said, so the user sees why the old finding was not reused.
+      explainNow.v = [...(dsc.reprobed && dsc.staleReason !== null && dsc.staleReason !== "no stored profile" ? ["probed again: " + dsc.staleReason] : []), ...explainPlan(dsc.plan)];
+    }
     if (ways.length === 0) return record({ state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag and no server THE-VEL can drive." + acpNote, tried: [] });
     // A way that worked before is proved again first (one call), so "connected" is never stale.
     const previous = !opts.force && known?.way !== null && known?.way !== undefined && known.agentVersion === agent.version && known.finder === FINDER_VERSION ? known.way : null;
+    // Never a TUI flag where a documented non-interactive subcommand exists.
+    ways.splice(0, ways.length, ...preferNonInteractive(ways, topHelp));
     // Ways where the agent can't edit files come first (harness-owned writes): a previous way that
     // can is tried after them, not before, or OpenCode's own server (tools off) is never reached.
     const safe = ways.filter((w) => !wayMayAct(w));
@@ -576,6 +669,13 @@ export class Connections {
     // Nothing worked before and nothing new is possible: kept, until the agent changes.
     const triedBefore = new Set(known?.tried.map((t) => t.way) ?? []);
     if (!opts.force && known?.state === "no way found" && known.agentVersion === agent.version && known.finder === FINDER_VERSION && ways.every((w) => triedBefore.has(w.id))) return known;
+    // Read-only by default: a REAL prompt goes only to an agent the user allowed (or one proven free-local), or on an explicit test.
+    if (this.hooks.consent !== undefined && opts.allowPrompt !== true) {
+      const verdict = this.hooks.consent.verdict(agent.id, { freeLocal: known?.localModel?.state === "uses local model" });
+      if (!verdict.allowed) {
+        return record({ state: "not tested", transport: order[0]?.transport ?? null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: notTestedNote(agent.name, verdict.basis), tried: [], explain: [...(explainNow.v ?? []), "would try: " + order.map((w) => w.id).join(" | ")] });
+      }
+    }
     record({ state: "testing", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Trying " + (order.length === 1 ? "the one way" : order.length + " ways") + " its help allows, with a real small task", tried: [] });
     const tried: Connection["tried"] = [];
     let handshakeOk = false;

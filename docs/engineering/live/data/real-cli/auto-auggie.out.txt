@@ -1,0 +1,19 @@
+(node:2852) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "not signed in",
+ "transport": "CLI-ACP",
+ "way": "ACP · live session · own changes refused · <tool_call> text",
+ "model": null,
+ "wallMs": 14723,
+ "note": "auggie (found by its --help): account not signed in or refused; checked again at 7:53:09 pm.",
+ "tried": [
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": false,
+   "ms": 6616,
+   "e": "Could not start auto-auggie over ACP: Authentication required: Auggie does not currently support authenticating over ACP. Please run `auggie login` from your terminal then try again."
+  }
+ ]
+}

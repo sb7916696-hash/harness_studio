@@ -1,0 +1,58 @@
+(node:20728) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "no way found",
+ "transport": null,
+ "model": null,
+ "wallMs": 43192,
+ "note": "None of the 6 ways its help allows gave a correct answer.",
+ "tried": [
+  {
+   "w": "ACP · live session · own changes refused · <tool_call> text",
+   "t": "CLI-ACP",
+   "ok": false,
+   "ms": 7471,
+   "e": "Internal error"
+  },
+  {
+   "w": "--approval-mode default · JSON shape · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 12016,
+   "e": "uration_ms\":4091,\"duration_api_ms\":0,\"num_turns\":1,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"cache_read_input_tokens\":0},\"permission_denials\":[],\"error\":{\"message\":\"[API Error: 404 This model is un"
+  },
+  {
+   "w": "--approval-mode default · JSON shape (file) · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 2960,
+   "e": "--json-schema is not valid JSON: Unexpected token 'C', \"C:\\Users\\s\"... is not valid JSON"
+  },
+  {
+   "w": "--approval-mode default · <tool_call> text · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 8483,
+   "e": "[API Error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air]"
+  },
+  {
+   "w": "--approval-mode default · JSON shape (file) · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 3192,
+   "e": "--json-schema is not valid JSON: Unexpected token 'C', \"C:\\Users\\s\"... is not valid JSON"
+  },
+  {
+   "w": "--approval-mode default · <tool_call> text · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 8820,
+   "e": "[API Error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air]"
+  }
+ ],
+ "localModel": {
+  "state": "no local endpoint",
+  "endpoint": null,
+  "note": "no local endpoint: nothing answers on http://127.0.0.1:8089/v1 (no answer); http://127.0.0.1:8089/v1 (no answer). The harness's llama-server is not running (it is started by the stack, not by this check)."
+ }
+}

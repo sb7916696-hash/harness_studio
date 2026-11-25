@@ -1,5 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "rootDir": "../..", "types": ["node"] },
-  "include": ["tests/flow-*.test.ts", "tests/recovery-*.test.ts", "tests/fixtures/flow-kit.ts", "../../scripts/e2e-full-flow.ts"]
-}

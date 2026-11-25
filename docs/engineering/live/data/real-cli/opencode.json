@@ -1,0 +1,64 @@
+{
+  "agentId": "opencode",
+  "name": "OpenCode",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\opencode.cmd",
+  "wallMs": 297573,
+  "at": "2026-11-25T13:52:20.211Z",
+  "opencodeFreeModels": 9,
+  "conn": {
+    "agentId": "opencode",
+    "name": "OpenCode",
+    "agentVersion": "?",
+    "at": 1795614740210,
+    "finder": 10,
+    "state": "connected",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP",
+      "model": "opencode/deepseek-v4.1-flash-free"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": true,
+    "answeredModel": "opencode/deepseek-v4.1-flash-free",
+    "note": "A real model answered a real task in 241s (opencode/deepseek-v4.1-flash-free). THE-VEL runs its commands.",
+    "tried": [
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off) · model opencode/deepseek-v4.1-flash-free",
+        "ok": false,
+        "ms": 22930,
+        "error": "Free usage exceeded, subscribe to Go"
+      },
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off) · model opencode/beam-free",
+        "ok": false,
+        "ms": 13767,
+        "error": "Free usage exceeded, subscribe to Go"
+      },
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off)",
+        "ok": false,
+        "ms": 18274,
+        "error": "Free usage exceeded, subscribe to Go",
+        "answeredModel": "opencode/flint-40b-free"
+      },
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "opencode.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": true,
+        "ms": 240855,
+        "answeredModel": "opencode/deepseek-v4.1-flash-free"
+      }
+    ]
+  }
+}

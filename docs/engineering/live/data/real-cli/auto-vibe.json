@@ -1,0 +1,52 @@
+{
+  "agentId": "auto-vibe",
+  "name": "vibe (found by its --help)",
+  "file": "C:\\Users\\sb791\\.local\\bin\\vibe.exe",
+  "wallMs": 38454,
+  "at": "2026-11-25T14:01:15.380Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "auto-vibe",
+    "name": "vibe (found by its --help)",
+    "agentVersion": "?",
+    "at": 1795615275380,
+    "finder": 10,
+    "state": "connected",
+    "transport": "CLI-HEADLESS",
+    "way": {
+      "id": "no read-only mode · <tool_call> text · prompt in a file",
+      "args": [
+        "--prompt",
+        "{prompt}"
+      ],
+      "inline": false,
+      "structured": false,
+      "transport": "CLI-HEADLESS",
+      "model": null,
+      "actsItself": true
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": true,
+    "answeredModel": null,
+    "note": "A real model answered a real task in 25s (the agent doesn't report which model). It also edited files itself, so it runs only with direct file access allowed, between a snapshot and a diff.",
+    "tried": [
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "vibe.exe --prompt <prompt>",
+        "ok": false,
+        "ms": 11481,
+        "error": "Reading API keys from the system keyring (set them as environment variables to skip this)",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "vibe.exe --prompt <prompt>",
+        "ok": true,
+        "ms": 25417,
+        "answeredModel": null
+      }
+    ]
+  }
+}

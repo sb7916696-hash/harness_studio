@@ -1,0 +1,46 @@
+{
+  "agentId": "goose",
+  "name": "Goose",
+  "file": "C:\\Users\\sb791\\goose\\goose.exe",
+  "wallMs": 52127,
+  "at": "2026-11-25T13:58:30.589Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "goose",
+    "name": "Goose",
+    "agentVersion": "?",
+    "at": 1795615110589,
+    "finder": 10,
+    "state": "quota exhausted",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": "claude-haiku-5-5",
+    "unavailable": {
+      "state": "BILLING_REQUIRED",
+      "until": 1795636710564,
+      "reason": "Please add credits to your account, then resend your message to continue.",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Goose: no credit on the account; add credit or raise its limit, checked again 26/11/2026, 1:28:30 am (Please add credits to your account, then resend your message to continue.).",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "goose.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 51235,
+        "error": "Please add credits to your account, then resend your message to continue.",
+        "answeredModel": "claude-haiku-5-5"
+      }
+    ]
+  }
+}

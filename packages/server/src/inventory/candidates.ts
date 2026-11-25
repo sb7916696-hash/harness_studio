@@ -68,6 +68,12 @@ export interface CandidateDeps {
   workers?: () => Set<string>;
   /** Desktop apps the user allowed and connected (router/desktop): offered as `desktop` candidates. */
   desktop?: () => Array<{ id: string; name: string; way?: "electron-cdp" | "uia" }>;
+  /**
+   * CLIs the user added by command (Connections.userAdded()): they have no scanned install and no pool models, so they are listed from
+   * their connection. Their model is unknown, so they are never routable (an unknown tier is not read as strong): the state says what is
+   * missing ("no_models" once connected, "needs_login", "quota_exhausted", else "no_way_in").
+   */
+  userAdded?: () => Array<{ id: string; name: string; state: string; transport: string | null }>;
   /** The CLI agent id a desktop app is the same product as (the registry's `cli` link); absent: the registry is read. */
   cliOfDesktop?: (desktopId: string) => string | null;
 }
@@ -130,6 +136,13 @@ export async function buildCandidates(report: InventoryReport, deps: CandidateDe
     if (rest !== undefined) { c.rest = true; c.rest_min = Math.max(0, Math.ceil((rest.until - now) / 60_000)); c.restReason = rest.reason; }
     c.routable = state === "connected" && c.via !== null && c.tier !== null;
     out.push(c);
+  }
+
+  const USER_VIA: Record<string, string> = { "CLI-ACP": "cli_acp", "CLI-HEADLESS": "cli_headless", "LOCAL-HTTP": "local_http", "MCP-SERVER": "mcp_server", PTY: "pty" };
+  for (const u of deps.userAdded?.() ?? []) {
+    if (ids.includes(u.id)) continue;
+    const state = u.state === "connected" ? "no_models" : u.state === "needs sign-in" || u.state === "not signed in" ? "needs_login" : u.state === "quota exhausted" ? "quota_exhausted" : "no_way_in";
+    out.push({ app: u.id, appName: u.name, state, via: u.transport !== null ? (USER_VIA[u.transport] ?? null) : null, tier: null, level: null, source: "app", providers: [], modelCount: 0, usableModels: 0, effortLevels: [], routable: false });
   }
 
   // Chatbots and desktop apps driven through their windows: only those allowed and connected. Their model is whatever the app is set to.

@@ -15,6 +15,7 @@ import {
   parseRule,
   ruleMatchesSpecifier,
   ruleMatchesTool,
+  splitShellCommand,
   type Effect,
   type ParsedRule,
   type Rule,
@@ -83,11 +84,31 @@ export function projectionOf(toolName: string, input: unknown): RuleMatchInput {
   return { toolName };
 }
 
+/** Programs that run arbitrary code or reach out: a prefix rule for them would approve far more than the one call. */
+const LAUNCHER_COMMANDS = new Set([
+  "python", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php",
+  "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "wsl", "eval", "env", "xargs", "sudo",
+  "npm", "npx", "pnpm", "yarn", "curl", "wget", "ssh", "scp", "docker",
+]);
+
+/** True when a command's first word starts something that can run anything (or `git config`). */
+function isLauncherCommand(cmd: string): boolean {
+  const words = cmd.trim().split(/\s+/);
+  const first = (words[0] ?? "").split(/[\\/]/).pop()?.toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "") ?? "";
+  if (LAUNCHER_COMMANDS.has(first)) return true;
+  return first === "git" && (words[1] ?? "").toLowerCase() === "config";
+}
+
 /** Expected-mtime target path inference for the suggested rule builder. */
 function suggestedRuleFor(call: PermissionCall, workspaceRoot: string): string {
   const p = projectionOf(call.toolName, call.input);
   if (call.toolName === "Bash") {
     const cmd = (p.command ?? "").trim();
+    // Launchers, chains and substitutions: suggest only this exact command, never a prefix.
+    const parsed = splitShellCommand(cmd);
+    if (cmd.length > 0 && (isLauncherCommand(cmd) || parsed.unsafe || parsed.segments.length > 1)) {
+      return "Bash(" + cmd + ")";
+    }
     const words = cmd.split(/\s+/).slice(0, 2).join(" ");
     return "Bash(" + (words.length > 0 ? words : "*") + ":*)";
   }
@@ -134,9 +155,13 @@ function isSensitiveTarget(toolName: string, target: string | undefined): Effect
   return sensitivePathEffect(target);
 }
 
+/** Folders whose whole content is credentials or the harness's own state. */
+const PROTECTED_SEGMENTS = ["/.aws/", "/.ssh/", "/.kube/", "/.openclaw-harness-state/", "/.harness/data/"];
+
 /** The same name-level secret-file rules for any path (used by non-tool file access, e.g. the ACP client). "deny" = refuse. */
 export function sensitivePathEffect(target: string): Effect | null {
-  const base = path.basename(target.split("\\").join("/")).toLowerCase();
+  const norm = target.split("\\").join("/").toLowerCase();
+  const base = path.posix.basename(norm);
   // Templates are allow-listed by name BEFORE the `.env.*` deny rule so
   // `.env.example` stays readable (it is documentation, not a credential).
   if (ENV_TEMPLATES.has(base)) return "allow";
@@ -151,10 +176,18 @@ export function sensitivePathEffect(target: string): Effect | null {
     base === ".netrc" ||
     base === ".npmrc" ||
     base === ".pgpass" ||
-    base === ".git-credentials"
+    base === ".git-credentials" ||
+    base === ".pypirc" ||
+    base === ".gateway-token" ||
+    base === "kubeconfig" ||
+    base === "trusted-workspaces.json"
   ) {
     return "deny";
   }
+  if (/\.(token|secret)$/.test(base)) return "deny";
+  const dirs = "/" + norm.replace(/\/+$/, "") + "/";
+  if (PROTECTED_SEGMENTS.some((seg) => dirs.includes(seg))) return "deny";
+  if (base === "config.json" && dirs.includes("/.docker/")) return "deny";
   return null;
 }
 
@@ -168,6 +201,11 @@ const SHELL_SENSITIVE = [
   /[^\s"'|;&<>()]*\.(?:pem|key|p12|pfx|keystore)(?=$|[\s"'|;&<>()])/gi,
   /[^\s"'|;&<>()]*vault\.enc(?=$|[\s"'|;&<>()])/g,
   /(?:^|[^\w.-])id_(?:rsa|ed25519|ecdsa)(?=$|[^\w.-])/g,
+  /[^\s"'|;&<>()]*\.(?:token|secret)(?=$|[\s"'|;&<>()])/gi,
+  /[^\s"'|;&<>()]*(?:\.gateway-token|\.pypirc|\.netrc|\.npmrc|\.pgpass|\.git-credentials|kubeconfig|trusted-workspaces\.json)(?=$|[\s"'|;&<>()])/gi,
+  /(?:^|[\s"'=:\\/])\.(?:aws|ssh|kube|openclaw-harness-state)(?=$|[\\/\s"'|;&<>()])/gi,
+  /(?:^|[\s"'=:\\/])\.harness[\\/]+data(?=$|[\\/\s"'|;&<>()])/gi,
+  /(?:^|[\s"'=:\\/])\.docker[\\/]+config\.json(?=$|[\s"'|;&<>()])/gi,
 ];
 
 /** First protected file mentioned by a shell command, ignoring `.env.example`. */
@@ -211,6 +249,8 @@ export class PermissionEngine {
   private readonly pending = new Map<string, PendingAsk>();
   /** allow_session approvals: toolPattern string set (already-anchored) */
   private readonly sessionAllows = new Set<string>();
+  /** allow_once approvals: tool call ids, each good for exactly one evaluation */
+  private readonly onceAllows = new Set<string>();
   private _ruleWarns: string[] = [];
   private persistedLoaded = false;
   private loadPersistedRules: boolean;
@@ -287,7 +327,7 @@ export class PermissionEngine {
     this.mode = mode;
   }
 
-  /** Rules added this session (allow_session / allow_once-allowed have session temp rule too). */
+  /** Rules added this session by allow_session (allow_once never adds one). */
   sessionRulePatterns(): string[] {
     return [...this.sessionAllows];
   }
@@ -302,7 +342,8 @@ export class PermissionEngine {
     workspaceRoot: string,
   ): boolean {
     if (!ruleMatchesTool(rl, proj.toolName)) return false;
-    return ruleMatchesSpecifier(rl, proj, workspaceRoot);
+    // allow rules need every shell stage to match; deny and ask rules fire on any stage
+    return ruleMatchesSpecifier(rl, proj, workspaceRoot, rl.rule.effect === "allow" ? "allow" : "deny");
   }
 
   private firstRuleMatch(call: PermissionCall, effects: Effect[]): ParsedRule | null {
@@ -333,11 +374,13 @@ export class PermissionEngine {
       }
     }
 
-    // 1. session approvals (allow_session / allow_once — same effect for this engine's lifetime)
+    // 1. session approvals (allow_session only). They are applied further down, after the
+    // protected-file checks and deny rules, so an earlier approval never skips those.
     const proj0 = projectionOf(call.toolName, call.input);
+    let sessionAllowed = false;
     for (const pattern of this.sessionAllows) {
       const pr = parseRule({ toolPattern: pattern, effect: "allow", source: "session" });
-      if (pr && this.effectiveEffectFor(pr, proj0, workspaceRoot)) return { type: "allow" };
+      if (pr && this.effectiveEffectFor(pr, proj0, workspaceRoot)) { sessionAllowed = true; break; }
     }
 
     // 1. builtin sensitive targets — decidedly first
@@ -383,6 +426,9 @@ export class PermissionEngine {
       return { type: "deny", reason: "Denied by rule " + matched.rule.toolPattern };
     }
 
+    // 3a. "allow once": a single-use token for exactly this tool call (never a rule)
+    if (this.onceAllows.delete(call.toolCallId)) return { type: "allow" };
+
     // 3b. shell commands that mention protected files always ask (spec 15 §S6).
     // A shell can read anything a path tool can, so `cat .env` and
     // `curl -d @~/.ssh/id_rsa` must not slip past on a Bash allow rule. Bypass
@@ -396,6 +442,9 @@ export class PermissionEngine {
         );
       }
     }
+
+    // 3b'. session approvals, now that protected files and deny rules have had their say
+    if (sessionAllowed) return { type: "allow" };
 
     // 3c. remaining rule effects
     if (matched?.rule.effect === "ask") {
@@ -502,7 +551,9 @@ export class PermissionEngine {
 
     // persist anchored rule per decision level
     const pattern = pending.request.suggestedRule;
-    if (res.decision === "allow_once" || res.decision === "allow_session") {
+    if (res.decision === "allow_once") {
+      this.onceAllows.add(pending.request.toolCallId);
+    } else if (res.decision === "allow_session") {
       this.sessionAllows.add(pattern);
     }
     if (res.decision === "allow_project" && this.settingsLocalPath !== undefined) {

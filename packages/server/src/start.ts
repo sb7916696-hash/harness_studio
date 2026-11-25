@@ -1,17 +1,23 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * CLI entry point (`npm start --workspace @harness-studio/server`).
  *
  * Usage:
  *   harness-server [workspace] [--host=127.0.0.1] [--port=4747]
  *                  [--ui-dir=packages/web/dist] [--open]
- *                  [--auth-token=...] [--db=...] [--vault-passphrase=...]
+ *                  [--auth-token-file=...] [--db=...] [--vault-passphrase-file=...]
  *                  [--data-dir=...] [--allow-origin=https://...]...
  *
- * Binding a non-loopback host without `--auth-token` is refused by the auth
- * guard (spec 15 Â§S7).
+ * Secrets never belong on a command line (any process can read it): the API
+ * token comes from `--auth-token-file`, HARNESS_AUTH_TOKEN or is generated; the
+ * vault passphrase from `--vault-passphrase-file` or HARNESS_VAULT_PASSPHRASE.
+ * `--auth-token` / `--vault-passphrase` still work for one more release, with a
+ * warning. The API always requires the token (spec 15 Â§S7, security plan F5);
+ * the UI receives it as an HttpOnly cookie and local tools read
+ * `<data dir>/api-token`.
  */
 import process from "node:process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -23,9 +29,12 @@ import { connectMcpApp, MCP_APPS, mcpAppConnected } from "./agents.js";
 import { bridgeEntry, prepareAgents } from "./routes/router.js";
 import { closeWarmAcp } from "./acp.js";
 import { closeAllBrains, keepAgentsReady } from "./router/acp-brain.js";
+import { closeHttpServers } from "./router/connector-streams.js";
 import { initialWorkspace, rememberWorkspace } from "./workspace-state.js";
+import { generateApiToken, readTokenFromFile, writeApiTokenFile } from "./middleware/api-token.js";
+import { globalRedactor } from "./vault/redactor.js";
 
-interface CliOptions {
+export interface CliOptions {
   workspace: string;
   host: string;
   port: number;
@@ -36,15 +45,22 @@ interface CliOptions {
   allowedOrigins: string[];
   uiDir?: string;
   open: boolean;
+  /** Secret flags given on the command line (deprecated): named in a warning at start. */
+  deprecatedSecretFlags: string[];
 }
 
-function parseArgs(argv: string[]): CliOptions {
+/** Options that take a value; used to tell a workspace argument from an option's value. */
+const VALUE_OPTIONS = /^--(?:host|port|ui-dir|auth-token|auth-token-file|db|data-dir|vault-passphrase|vault-passphrase-file|allow-origin)$/;
+
+/** Exported for tests: parses the command line (reads token/passphrase files, never prints them). */
+export function parseArgs(argv: string[]): CliOptions {
   const options: CliOptions = {
     workspace: process.cwd(),
     host: BIND_HOST,
     port: DEFAULT_PORT,
     allowedOrigins: [],
     open: false,
+    deprecatedSecretFlags: [],
   };
   const positional: string[] = [];
 
@@ -84,7 +100,13 @@ function parseArgs(argv: string[]): CliOptions {
         if (value !== undefined) options.uiDir = path.resolve(value);
         break;
       case "auth-token":
-        if (value !== undefined) options.authToken = value;
+        if (value !== undefined) {
+          options.authToken = value;
+          options.deprecatedSecretFlags.push("--auth-token");
+        }
+        break;
+      case "auth-token-file":
+        if (value !== undefined) options.authToken = readTokenFromFile(path.resolve(value));
         break;
       case "db":
         if (value !== undefined) options.dbPath = path.resolve(value);
@@ -93,7 +115,13 @@ function parseArgs(argv: string[]): CliOptions {
         if (value !== undefined) options.dataDir = path.resolve(value);
         break;
       case "vault-passphrase":
-        if (value !== undefined) options.vaultPassphrase = value;
+        if (value !== undefined) {
+          options.vaultPassphrase = value;
+          options.deprecatedSecretFlags.push("--vault-passphrase");
+        }
+        break;
+      case "vault-passphrase-file":
+        if (value !== undefined) options.vaultPassphrase = readTokenFromFile(path.resolve(value));
         break;
       case "allow-origin":
         if (value !== undefined) options.allowedOrigins.push(value);
@@ -108,23 +136,34 @@ function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
+/** Exported for tests. The secret-on-the-command-line flags are deliberately not listed. */
+export function helpText(): string {
+  return helpBody();
+}
+
 function printHelp(): void {
-  console.log(`THE-VEL server ${VERSION}
+  console.log(helpBody());
+}
+
+function helpBody(): string {
+  return `THE-VEL server ${VERSION}
 
 Usage: harness-server [workspace] [options]
 
 Options:
-  --host=<addr>              Bind address (default ${BIND_HOST})
-  --port=<n>                 Port (default ${DEFAULT_PORT})
-  --ui-dir=<dir>             Serve the built UI (SPA) from this directory
-  --open                     Open the UI in the default browser
-  --no-open                  Do not open a browser (also HARNESS_NO_OPEN=1)
-  --auth-token=<token>       Bearer token; required for non-loopback hosts
-  --db=<file>                SQLite database path
-  --data-dir=<dir>           App data directory (vault, database)
-  --vault-passphrase=<pass>  Encrypted-file vault passphrase
-  --allow-origin=<origin>    Extra allowed CORS origin (repeatable)
-  --help                     Show this message`);
+  --host=<addr>                   Bind address (default ${BIND_HOST})
+  --port=<n>                      Port (default ${DEFAULT_PORT})
+  --ui-dir=<dir>                  Serve the built UI (SPA) from this directory
+  --open                          Open the UI in the default browser
+  --no-open                       Do not open a browser (also HARNESS_NO_OPEN=1)
+  --auth-token-file=<file>        File holding the API token (default: a random one per start,
+                                  also HARNESS_AUTH_TOKEN); written to <data dir>/api-token
+  --db=<file>                     SQLite database path
+  --data-dir=<dir>                App data directory (vault, database)
+  --vault-passphrase-file=<file>  File holding the encrypted-file vault passphrase
+                                  (also HARNESS_VAULT_PASSPHRASE)
+  --allow-origin=<origin>         Extra allowed CORS origin (repeatable)
+  --help                          Show this message`;
 }
 
 /** Launches the default browser; failures are warnings, never fatal. */
@@ -151,12 +190,27 @@ function openBrowser(url: string): void {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   // Named on the command line, it stands. Otherwise reopen where the user was working.
-  if (!process.argv.slice(2).some((arg, i, all) => !arg.startsWith("--") && !/^--(?:host|port|ui-dir|auth-token|db|data-dir|vault-passphrase|allow-origin)$/.test(all[i - 1] ?? ""))) {
+  if (!process.argv.slice(2).some((arg, i, all) => !arg.startsWith("--") && !VALUE_OPTIONS.test(all[i - 1] ?? ""))) {
     options.workspace = initialWorkspace(process.cwd(), os.homedir());
   }
+  if (options.deprecatedSecretFlags.length > 0) {
+    // A command line is readable by every process on the machine (security plan F6).
+    console.warn(
+      `WARNING: ${options.deprecatedSecretFlags.join(", ")} puts a secret on the command line where other processes can read it. ` +
+        "Use --auth-token-file / HARNESS_AUTH_TOKEN and --vault-passphrase-file / HARNESS_VAULT_PASSPHRASE instead; the flags will be removed.",
+    );
+  }
+  // Whatever the process list shows, it must not show the secret flags' values.
+  process.title = "THE-VEL server";
   if (options.vaultPassphrase !== undefined) {
     process.env.HARNESS_VAULT_PASSPHRASE = options.vaultPassphrase;
   }
+  // The API always needs a credential, also on loopback. Explicit file/flag first, then the
+  // environment, else a fresh random token for this run.
+  const apiToken = options.authToken ?? (process.env.HARNESS_AUTH_TOKEN !== undefined && process.env.HARNESS_AUTH_TOKEN !== "" ? process.env.HARNESS_AUTH_TOKEN : generateApiToken());
+  // Not inherited by the agents and tools this server starts.
+  delete process.env.HARNESS_AUTH_TOKEN;
+  globalRedactor.addSecret(apiToken);
   if (options.dataDir !== undefined) {
     process.env.HARNESS_DATA_DIR = options.dataDir;
   }
@@ -178,7 +232,7 @@ async function main(): Promise<void> {
     port: options.port,
     version: VERSION,
     allowedOrigins: options.allowedOrigins,
-    ...(options.authToken !== undefined ? { authToken: options.authToken } : {}),
+    authToken: apiToken,
     ...(options.dbPath !== undefined ? { dbPath: options.dbPath } : {}),
     ...(options.dataDir !== undefined ? { dataDir: options.dataDir } : {}),
     ...(options.uiDir !== undefined ? { uiDir: options.uiDir } : {}),
@@ -187,6 +241,8 @@ async function main(): Promise<void> {
 
   if (!ctx.workspace.path) throw new Error("No workspace resolved");
   rememberWorkspace(ctx.userHome, ctx.workspace.path);
+  // For local tools (scripts/stack.mjs, the MCP bridge). Never printed.
+  writeApiTokenFile(ctx.dataDir, apiToken);
   await app.listen({ host: options.host, port: options.port });
   const browserHost = options.host === "0.0.0.0" || options.host === "::" ? "127.0.0.1" : options.host;
   const url = `http://${browserHost.includes(":") ? `[${browserHost}]` : browserHost}:${options.port}`;
@@ -258,6 +314,8 @@ async function main(): Promise<void> {
       .catch(() => undefined)
       .then(() => closeAllBrains())
       .catch(() => undefined)
+      .then(() => closeHttpServers())
+      .catch(() => undefined)
       .then(() => app.close())
       .then(() => process.exit(0))
       .catch((e: unknown) => {
@@ -274,7 +332,21 @@ async function main(): Promise<void> {
   process.on("SIGHUP", () => shutdown("SIGHUP"));
 }
 
-main().catch((error: unknown) => {
-  console.error(`THE-VEL server failed to start: ${(error as Error).message}`);
-  process.exit(1);
-});
+/** False when a test imports this file for `parseArgs` (it must not start a server). */
+function isEntryPoint(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  try {
+    const norm = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+    return norm(fs.realpathSync(entry)) === norm(fs.realpathSync(fileURLToPath(import.meta.url)));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
+  main().catch((error: unknown) => {
+    console.error(`THE-VEL server failed to start: ${(error as Error).message}`);
+    process.exit(1);
+  });
+}

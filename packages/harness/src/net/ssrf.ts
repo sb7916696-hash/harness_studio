@@ -62,6 +62,10 @@ function expandV6(ip: string): number[] | null {
   return groups.map((g) => Number.parseInt(g === "" ? "0" : g, 16));
 }
 
+function embeddedV4(hi: number, lo: number): string {
+  return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join(".");
+}
+
 /** True when the address is not publicly routable unicast. */
 export function isBlockedAddress(address: string): boolean {
   const bare = address.replace(/^\[|\]$/g, "");
@@ -76,10 +80,17 @@ export function isBlockedAddress(address: string): boolean {
     const v4 = [v6[6]! >> 8, v6[6]! & 0xff, v6[7]! >> 8, v6[7]! & 0xff].join(".");
     if (net.isIPv4(v4)) return isBlockedAddress(v4);
   }
+  // IPv6 forms that embed an IPv4 address: judge the embedded address, so they cannot reach a private host.
+  if (v6[0] === 0x64 && v6[1] === 0xff9b && v6.slice(2, 6).every((g) => g === 0)) return isBlockedAddress(embeddedV4(v6[6]!, v6[7]!)); // 64:ff9b::/96 NAT64
+  if (v6[0] === 0x64 && v6[1] === 0xff9b && v6[2] === 1) return true; // 64:ff9b:1::/48 local-use NAT64
+  if (v6[0] === 0x2002) return isBlockedAddress(embeddedV4(v6[1]!, v6[2]!)); // 2002::/16 6to4
+  if (v6[0] === 0x2001 && v6[1] === 0) return true; // 2001::/32 Teredo (client address is obfuscated)
+  if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0xffff && v6[5] === 0) return isBlockedAddress(embeddedV4(v6[6]!, v6[7]!)); // ::ffff:0:a.b.c.d SIIT
   if (v6.every((g) => g === 0)) return true; // ::
   if (v6.slice(0, 7).every((g) => g === 0) && v6[7] === 1) return true; // ::1
   if ((v6[0]! & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
   if ((v6[0]! & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((v6[0]! & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
   if ((v6[0]! & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if (v6[0] === 0x2001 && v6[1] === 0x0db8) return true; // 2001:db8::/32 documentation
   return false;
@@ -131,11 +142,11 @@ export async function assertPublicUrl(raw: string, opts: UrlGuardOptions = {}): 
   if (url.username !== "" || url.password !== "") {
     throw new SsrfError("URLs with embedded credentials are refused");
   }
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (host === "") throw new SsrfError("URL has no hostname");
   const allowHosts = new Set((opts.allowHosts ?? []).map((h) => h.toLowerCase()));
   if (!allowHosts.has(host)) {
-    if (BLOCKED_HOSTNAMES.has(host) || host.endsWith(".localhost") || host.endsWith(".internal")) {
+    if (BLOCKED_HOSTNAMES.has(host) || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local") || host.endsWith(".localdomain") || host.endsWith(".home.arpa")) {
       throw new SsrfError("Refusing to fetch a local/loopback hostname: " + host);
     }
   }

@@ -4,6 +4,7 @@
  * makes the profile stale, so the app is re-probed instead of trusting old flags.
  */
 import path from "node:path";
+import { globalRedactor } from "../vault/redactor.js";
 import type { MechanismId, Outcome } from "./types.js";
 
 export const PROFILE_SCHEMA = 1;
@@ -52,11 +53,14 @@ export interface ProfileFs {
 
 export const profileKey = (command: string): string => path.basename(command).replace(/\.(exe|cmd|bat|ps1)$/i, "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
 
-export function newProfile(init: { command: string; resolvedPath: string | null; appVersion: string | null; now: number }): ConnectorProfile {
+/** The profile key of a target: its own `key`, else the program's name. */
+export const targetKey = (t: { command: string; key?: string }): string => (t.key !== undefined ? profileKey(t.key) : profileKey(t.command));
+
+export function newProfile(init: { command: string; key?: string; resolvedPath: string | null; appVersion: string | null; now: number }): ConnectorProfile {
   return {
     schema: PROFILE_SCHEMA,
     probeVersion: PROBE_VERSION,
-    key: profileKey(init.command),
+    key: init.key !== undefined ? profileKey(init.key) : profileKey(init.command),
     command: init.command,
     resolvedPath: init.resolvedPath,
     appVersion: init.appVersion,
@@ -112,6 +116,6 @@ export class ProfileStore {
   }
   save(p: ConnectorProfile): void {
     this.fs.mkdirp(this.dir);
-    this.fs.writeFile(this.file(p.key), JSON.stringify(p, null, 2));
+    this.fs.writeFile(this.file(p.key), JSON.stringify(globalRedactor.redactObject(p, 0, true), null, 2));
   }
 }

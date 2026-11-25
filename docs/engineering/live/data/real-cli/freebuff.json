@@ -1,0 +1,42 @@
+{
+  "agentId": "freebuff",
+  "name": "Freebuff",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\freebuff.cmd",
+  "wallMs": 3069,
+  "at": "2026-11-25T14:01:21.607Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "freebuff",
+    "name": "Freebuff",
+    "agentVersion": "?",
+    "at": 1795615281607,
+    "finder": 10,
+    "state": "no way found",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "None of the 2 ways its help allows gave a correct answer.",
+    "tried": [
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "freebuff.cmd --print <prompt>",
+        "ok": false,
+        "ms": 668,
+        "error": "error: unknown option '--print'",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "freebuff.cmd --print <prompt>",
+        "ok": false,
+        "ms": 705,
+        "error": "error: unknown option '--print'",
+        "answeredModel": null
+      }
+    ]
+  }
+}

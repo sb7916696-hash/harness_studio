@@ -1,0 +1,51 @@
+{
+  "agentId": "qwen-code",
+  "name": "Qwen Code",
+  "file": "C:\\Users\\sb791\\AppData\\Roaming\\npm\\qwen.cmd",
+  "wallMs": 15152,
+  "at": "2026-11-25T14:12:37.427Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "qwen-code",
+    "name": "Qwen Code",
+    "agentVersion": "?",
+    "at": 1795615957426,
+    "finder": 10,
+    "state": "quota exhausted",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": "z-ai/glm-4.5-air:free(openai)",
+    "unavailable": {
+      "state": "BILLING_REQUIRED",
+      "until": 1795637557373,
+      "reason": "Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Qwen Code: no credit on the account; add credit or raise its limit, checked again 26/11/2026, 1:42:37 am (Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air).",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "qwen.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 14929,
+        "error": "Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air",
+        "answeredModel": "z-ai/glm-4.5-air:free(openai)"
+      }
+    ],
+    "localModel": {
+      "state": "no local endpoint",
+      "endpoint": null,
+      "note": "no local endpoint: nothing answers on http://127.0.0.1:8089/v1 (no answer); http://127.0.0.1:8089/v1 (no answer). The harness's llama-server is not running (it is started by the stack, not by this check)."
+    }
+  }
+}

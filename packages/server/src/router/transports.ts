@@ -13,8 +13,33 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { killTree } from "@harness-studio/harness";
-import { runAcpAgent } from "../acp.js";
-import { acpCommand, agentEnv, agentFile, CLI_AGENTS, findCliAgents, unwrapShim, type AgentAccess, type FoundCliAgent } from "../agents.js";
+import { acpPermissionChecker, runAcpAgent } from "../acp.js";
+import { acpCommand, agentEnv, agentFile, cachedHelp, CLI_AGENTS, findCliAgents, unwrapShim, type AgentAccess, type FoundCliAgent } from "../agents.js";
+import { cmdJoin } from "../connectors/cmd-args.js";
+
+/** Arguments that switch an agent's approvals off, or let it run shell commands unasked (security plan F7). */
+const DANGEROUS_FLAGS = new Set(["--yolo", "--yes-always", "--force", "--allow-all-tools", "--allow-all", "--full-auto", "--auto-approve", "--approve-all", "--no-confirm", "bypassPermissions"]);
+
+/** The flags in `args` that skip approvals. `--yes-always` is exempt when the same line stops the agent suggesting shell commands (aider). */
+export function dangerousFlags(args: readonly string[]): string[] {
+  const noShell = args.includes("--no-suggest-shell-commands");
+  return args.filter((a, i) => {
+    if (a === "--yes-always" && noShell) return false;
+    if (DANGEROUS_FLAGS.has(a) || a.startsWith("--dangerously-")) return true;
+    if (/^--approval-mode=yolo$/i.test(a)) return true;
+    return args[i - 1] === "--approval-mode" && a.toLowerCase() === "yolo";
+  });
+}
+
+/**
+ * Throws when a command line would skip approvals but the access level is not `full`, or when `full` is asked for without the
+ * request's explicit `fullConsent` (security plan F7). The last line of defence for ways, extra arguments and model arguments.
+ */
+export function assertNoDangerousFlag(args: readonly string[], access: AgentAccess, fullConsent = false): void {
+  const bad = dangerousFlags(args);
+  if (access !== "full" && bad.length > 0) throw new Error("Refusing to run with " + bad.join(" ") + " at '" + access + "' access");
+  if (access === "full" && !fullConsent) throw new Error("Full access needs the request's explicit fullConsent");
+}
 
 export type Transport = "acp" | "headless" | "worker";
 
@@ -44,6 +69,8 @@ export interface RunRequest {
   extraArgs?: string[];
   /** Environment for this run on top of the agent's own (a harness-owned TEMP and config directory: run-sandbox.ts). */
   env?: Record<string, string>;
+  /** Set only by the user's own explicit choice: required for `access: "full"` (nothing in the router sets it). */
+  fullConsent?: boolean;
 }
 
 export type Runner = (req: RunRequest) => AsyncGenerator<Chunk>;
@@ -103,7 +130,7 @@ function channel<T>() {
 }
 
 /** Headless: one prompt, the agent's printed answer streamed back as it comes. */
-export const runHeadless: Runner = async function* ({ agentId, model, task, cwd, access, signal, way, schema, extraArgs, env }) {
+export const runHeadless: Runner = async function* ({ agentId, model, task, cwd, access, signal, way, schema, extraArgs, env, fullConsent }) {
   const def = CLI_AGENTS.find((d) => d.id === agentId);
   if (def === undefined) throw new Error("Unknown agent " + agentId);
   const file = await agentFile(def);
@@ -113,16 +140,23 @@ export const runHeadless: Runner = async function* ({ agentId, model, task, cwd,
   const shell = unwrapped === null && /\.(cmd|bat)$/i.test(file);
   // Windows caps a command line at 32k characters; a longer task goes in the file.
   const direct = way?.inline === true && !shell && task.length <= 28_000;
+  const prompt = direct ? task : POINTER("PENDING");
+  const fill = (a: string, p: string) => (a === "{prompt}" ? p : a === "{schema}" ? (schema?.file ?? "") : a === "{schemaJson}" ? (schema?.json ?? "") : a);
+  // The command line is built and checked BEFORE the task file is written, so a refusal leaves nothing behind.
+  const build = (p: string): string[] => {
+    const own = way !== undefined ? way.args.map((a) => fill(a, p)) : def.args(p, access, cachedHelp(def.id));
+    return [...own, ...(extraArgs ?? []), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : []), ...(def.dirArgs?.(cwd) ?? [])];
+  };
+  assertNoDangerousFlag(build(prompt), access, fullConsent === true);
   const { file: taskFile, relative } = taskFileFor(cwd, direct ? "" : task);
-  const prompt = direct ? task : POINTER(relative);
-  const fill = (a: string) => (a === "{prompt}" ? prompt : a === "{schema}" ? (schema?.file ?? "") : a === "{schemaJson}" ? (schema?.json ?? "") : a);
-  const own = way !== undefined ? way.args.map(fill) : def.args(prompt, access, "");
-  const args = [...own, ...(extraArgs ?? []), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : []), ...(def.dirArgs?.(cwd) ?? [])];
+  const args = build(direct ? task : POINTER(relative));
   // Through cmd, quotes and the like would be read as shell syntax; spawned directly they are not.
-  if ((shell || !direct) && args.some((a) => /["%&|<>^]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
-  const q = (a: string) => (/\s/.test(a) ? '"' + a + '"' : a);
+  if ((shell || !direct) && args.some((a) => /["%&|<>^!\r\n\0]/.test(a))) {
+    fs.rmSync(taskFile, { force: true });
+    throw new Error("Refusing to pass shell characters to " + def.name);
+  }
   const child = shell
-    ? spawn([file, ...args].map(q).join(" "), { cwd, env: { ...agentEnv(agentId, cwd), ...(env ?? {}) }, windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe", stdio: ["ignore", "pipe", "pipe"] })
+    ? spawn(cmdJoin(file, args), { cwd, env: { ...agentEnv(agentId, cwd), ...(env ?? {}) }, windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe", stdio: ["ignore", "pipe", "pipe"] })
     : spawn(unwrapped?.command ?? file, [...(unwrapped?.prefix ?? []), ...args], { cwd, env: { ...agentEnv(agentId, cwd), ...(env ?? {}) }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   const stop = () => {
     if (child.pid !== undefined) void killTree(child.pid).catch(() => child.kill());
@@ -166,6 +200,7 @@ export const runAcp: Runner = async function* ({ agentId, model, task, cwd, acce
     access,
     ...(model !== null ? { modelId: model } : {}),
     signal,
+    checkPermission: acpPermissionChecker(cwd, access),
     env: agentEnv(agentId, cwd),
     onProgress: (p) => {
       if (p.kind === "message") {

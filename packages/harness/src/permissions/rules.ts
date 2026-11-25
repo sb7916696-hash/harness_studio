@@ -2,8 +2,9 @@
  * Permission rule grammar (spec 3): `ToolName` or `ToolName(specifier)`.
  * Specifiers are matched against a tool-specific projection:
  *   - Bash(command-pattern): prefix `x:*` / fnmatch `*` / exact against the
- *     command and each `&&` / `;` / `||` segment (conservative — a chain needs
- *     every segment to match).
+ *     command's stages (split on `&&` `||` `;` `&` `|` and line breaks). Allow rules
+ *     need EVERY stage to match and never match substitutions/redirections; deny and
+ *     ask rules match when ANY stage does.
  *   - Path tools: multi-level glob against the (workspace-relative + absolute
  *     + basename) target; `**` crosses directories, `*` stays in a segment.
  *   - WebFetch(domain:...): hostname match (straight, `*.` prefix, `*` wildcard).
@@ -93,9 +94,63 @@ function pathGlobMatch(pattern: string, value: string): boolean {
 
 /* ---------------- bash specifier ---------------- */
 
-export function bashSpecMatches(spec: string, command: string): boolean {
+/**
+ * Splits a shell line into its simple commands. Operators `&&` `||` `;` `&` `|` and
+ * line breaks separate stages. `unsafe` is true when the text holds something this
+ * splitter cannot judge: command substitution (`$(`, backtick), process substitution,
+ * a redirection, or an unbalanced quote. Quotes protect operators; `$(` and a backtick
+ * stay live inside double quotes, as in a real shell.
+ */
+export function splitShellCommand(command: string): { segments: string[]; unsafe: boolean } {
+  const segments: string[] = [];
+  let cur = "";
+  let unsafe = false;
+  let quote: "'" | '"' | null = null;
+  const flush = (): void => {
+    const t = cur.trim();
+    if (t.length > 0) segments.push(t);
+    cur = "";
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command.charAt(i);
+    const next = command.charAt(i + 1);
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      cur += ch;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === "`" || (ch === "$" && next === "(")) unsafe = true;
+      cur += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; cur += ch; continue; }
+    if (ch === "`" || (ch === "$" && next === "(")) { unsafe = true; cur += ch; continue; }
+    if ((ch === "<" || ch === ">") && next === "(") { unsafe = true; cur += ch; continue; }
+    if (ch === "<" || ch === ">") { unsafe = true; cur += ch; continue; }
+    if (ch === "&" || ch === "|") {
+      if (next === ch) i++;
+      flush();
+      continue;
+    }
+    if (ch === ";" || ch === "\n" || ch === "\r") { flush(); continue; }
+    cur += ch;
+  }
+  if (quote !== null) unsafe = true;
+  flush();
+  return { segments, unsafe };
+}
+
+/**
+ * Does a Bash rule specifier match this command?
+ *  - "allow": EVERY stage must match, and a command the splitter cannot judge never matches (so it asks).
+ *  - "deny" (also used for ask rules): ANY stage matching is enough, and a command that cannot be judged
+ *    matches (so it is refused / asked rather than slipping past).
+ */
+export function bashSpecMatches(spec: string, command: string, mode: "allow" | "deny" = "allow"): boolean {
   const c = command.trim();
-  const segments = c.split(/\s*(?:&&|\|\||;)\s*/).map((s) => s.trim()).filter((s) => s.length > 0);
+  const { segments, unsafe } = splitShellCommand(c);
   const segs = segments.length > 0 ? segments : [c];
   const one = (candidate: string): boolean => {
     if (spec.endsWith(":*")) {
@@ -105,12 +160,13 @@ export function bashSpecMatches(spec: string, command: string): boolean {
     if (spec.includes("*") || spec.includes("?")) return fnmatch(spec, candidate);
     return spec === candidate;
   };
-  // every top-level AND segment must match; a pipe chain inside one segment
-  // matches if ANY pipe stage matches (e.g. `npm test | tee out.log`)
-  return segs.every((seg) => {
-    const stages = seg.includes("|") ? seg.split("|").map((s) => s.trim()) : [seg];
-    return stages.some(one);
-  });
+  if (mode === "deny") {
+    if (unsafe) return true;
+    return segs.some(one);
+  }
+  if (spec === "*") return true; // an explicit allow-everything rule
+  if (unsafe) return false;
+  return segs.every(one);
 }
 
 /* ---------------- domain specifier ---------------- */
@@ -150,9 +206,10 @@ export function ruleMatchesSpecifier(
   pr: ParsedRule,
   input: RuleMatchInput,
   workspaceRoot: string,
+  bashMode: "allow" | "deny" = "allow",
 ): boolean {
   if (pr.specifier === undefined) return true;
-  if (pr.tool === "Bash") return input.command !== undefined && bashSpecMatches(pr.specifier, input.command);
+  if (pr.tool === "Bash") return input.command !== undefined && bashSpecMatches(pr.specifier, input.command, bashMode);
   if (pr.tool.startsWith("WebFetch") || pr.tool.startsWith("WebSearch") || pr.tool.startsWith("WebCrawl")) {
     const rest = pr.specifier.startsWith("domain:") ? pr.specifier.slice("domain:".length) : pr.specifier;
     return input.domain !== undefined && domainMatches(rest, input.domain);

@@ -54,7 +54,7 @@ export function parseRobots(text: string, token = ROBOTS_TOKEN): RobotsRules {
       if (Number.isFinite(n) && n >= 0) current.delay = n;
     }
   }
-  const own = groups.filter((g) => g.agents.some((a) => a !== "*" && token.includes(a)));
+  const own = groups.filter((g) => g.agents.some((a) => a !== "" && a !== "*" && token.includes(a)));
   const chosen = own.length > 0 ? own : groups.filter((g) => g.agents.includes("*"));
   return {
     rules: chosen.flatMap((g) => g.rules),
@@ -63,11 +63,25 @@ export function parseRobots(text: string, token = ROBOTS_TOKEN): RobotsRules {
   };
 }
 
+/** Wildcard match (`*` any run, trailing `$` anchors) by greedy segment search: no regex, so a hostile robots.txt cannot cause catastrophic backtracking. */
 function matches(pattern: string, path: string): boolean {
   const anchored = pattern.endsWith("$");
   const body = anchored ? pattern.slice(0, -1) : pattern;
-  const regex = new RegExp("^" + body.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + (anchored ? "$" : ""));
-  return regex.test(path);
+  const parts = body.split("*");
+  const first = parts[0]!;
+  if (!path.startsWith(first)) return false;
+  if (parts.length === 1) return anchored ? path.length === first.length : true;
+  let pos = first.length;
+  for (let i = 1; i < parts.length - 1; i += 1) {
+    const part = parts[i]!;
+    if (part === "") continue;
+    const at = path.indexOf(part, pos);
+    if (at < 0) return false;
+    pos = at + part.length;
+  }
+  const last = parts[parts.length - 1]!;
+  if (anchored) return path.length - last.length >= pos && path.endsWith(last);
+  return last === "" || path.indexOf(last, pos) >= 0;
 }
 
 /** Longest matching pattern wins; allow wins a tie; no match means allowed. */

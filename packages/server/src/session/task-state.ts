@@ -17,6 +17,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { globalRedactor } from "../vault/redactor.js";
 
 export type TaskStatus = "PLANNED" | "RUNNING" | "CHECKPOINTED" | "SUSPENDED" | "AWAITING_APPROVAL" | "INTERRUPTED" | "VERIFYING" | "NEEDS_REVIEW" | "COMPLETED" | "FAILED" | "CANCELLED";
 
@@ -208,7 +209,7 @@ export class TaskStore {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const data: Persisted = { version: 1, tasks: [...this.tasks.values()], leases: [...this.leases.values()], fence: this.fenceCounter };
       const tmp = this.file + "." + process.pid + ".tmp";
-      fs.writeFileSync(tmp, JSON.stringify(data));
+      fs.writeFileSync(tmp, JSON.stringify(globalRedactor.redactObject(data, 0, true))); // secrets never reach the state file; its own hashes are kept
       fs.renameSync(tmp, this.file);
     } catch { /* a state file that can't be written never stops the task; the in-memory record stays */ }
   }

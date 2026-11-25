@@ -1,0 +1,46 @@
+{
+  "agentId": "cat-hermes-agent",
+  "name": "Hermes Agent",
+  "file": "C:\\Users\\sb791\\AppData\\Local\\hermes\\bin\\hermes.exe",
+  "wallMs": 24593,
+  "at": "2026-11-25T14:14:44.863Z",
+  "opencodeFreeModels": 0,
+  "conn": {
+    "agentId": "cat-hermes-agent",
+    "name": "Hermes Agent",
+    "agentVersion": "?",
+    "at": 1795616084863,
+    "finder": 10,
+    "state": "quota exhausted",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": "openrouter:anthropic/claude-fable-5.1",
+    "unavailable": {
+      "state": "BILLING_REQUIRED",
+      "until": 1795637684846,
+      "reason": "Internal error: admitted_turn_failed | Billing or credits exhausted: HTTP 402: Insufficient credits. This account never purchased credits. Make sure your key is",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Hermes Agent: no credit on the account; add credit or raise its limit, checked again 26/11/2026, 1:44:44 am (Internal error: admitted_turn_failed | Billing or credits exhausted: HTTP 402: Insufficient credits. This account never purchased credits. Make sure your key is).",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "hermes.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 22737,
+        "error": "Internal error: admitted_turn_failed | Billing or credits exhausted: HTTP 402: Insufficient credits. This account never purchased credits. Make sure your key is on the correct account or org, and if so, purchase more at https://openrouter.ai/settings/credits OpenRouter reported that billing, credits",
+        "answeredModel": "openrouter:anthropic/claude-fable-5.1"
+      }
+    ]
+  }
+}

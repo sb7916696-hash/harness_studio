@@ -1,0 +1,25 @@
+(node:5068) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+ "state": "no way found",
+ "transport": null,
+ "model": null,
+ "wallMs": 3069,
+ "note": "None of the 2 ways its help allows gave a correct answer.",
+ "tried": [
+  {
+   "w": "no read-only mode · <tool_call> text · prompt inline",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 668,
+   "e": "error: unknown option '--print'"
+  },
+  {
+   "w": "no read-only mode · <tool_call> text · prompt in a file",
+   "t": "CLI-HEADLESS",
+   "ok": false,
+   "ms": 705,
+   "e": "error: unknown option '--print'"
+  }
+ ]
+}
