@@ -227,7 +227,7 @@ export interface AutopilotView {
   nextRunAt: number | null;
   report: AutopilotReportView | null;
   new: AutopilotReportView["new"] | null;
-  waiting: Array<{ kind: "sign-in" | "desktop-consent" | "source-failing"; text: string; appId?: string }>;
+  waiting: Array<{ kind: "sign-in" | "payment" | "desktop-consent" | "source-failing"; text: string; appId?: string }>;
 }
 
 /** GET /api/router/desktop (router/desktop on the server): chatbots and desktop apps driven through their windows. */

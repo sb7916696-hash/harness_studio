@@ -317,6 +317,17 @@ export class ModelRouter {
     this.controls = controls;
   }
 
+  /** The way the inventory's candidates chose for each app and why (inventory/candidates.ts way / wayReason); shown in a candidate's `why`. */
+  private readonly wayNotes = new Map<string, string>();
+  noteCandidateWays(cs: Array<{ app: string; way?: string | undefined; wayReason?: string | undefined }>): void {
+    this.wayNotes.clear();
+    for (const c of cs) if (c.way !== undefined && c.wayReason !== undefined) this.wayNotes.set(c.app, c.way + ": " + c.wayReason);
+  }
+  private wayNote(appId: string): string {
+    const n = this.wayNotes.get(appId);
+    return n === undefined ? "" : "; way " + n;
+  }
+
   /** The routing brain (OpenClaw): advises on a prompt's level and the application the user named; never blocks. */
   setBrain(brain: BrainHook | null): void {
     this.brain = brain;
@@ -460,7 +471,7 @@ export class ModelRouter {
           const recent = this.router.recentUse(agent.agentId);
           const lv = levelResolver.resolve({ key, modelId: "default", legacyTier: "balanced" });
           const fit = fitFor(level, lv.level);
-          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4, why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; THE-VEL runs its commands"), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
+          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4, why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; THE-VEL runs its commands") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
         }
         continue;
       }
@@ -480,7 +491,7 @@ export class ModelRouter {
         let score = fit + (way.model === m.modelId ? 10 : 0);
         const recent = this.router.recentUse(agent.agentId);
         score -= recent * 4;
-        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (THE-VEL runs its commands)"), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
+        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (THE-VEL runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
       }
     }
     // Desktop chat apps: allowed by the user and connected (a profile that round-tripped). Their model is whatever the app is set to.
@@ -497,7 +508,7 @@ export class ModelRouter {
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
         const recent = this.router.recentUse(d.id);
-        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4, why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
+        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4, why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
       }
     }
     out.sort((a, b) => b.score - a.score);

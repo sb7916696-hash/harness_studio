@@ -175,7 +175,7 @@ export function AutopilotTab() {
         {report !== null && view.waiting.length === 0 && <div className="text-[11px] text-faint">Nothing is waiting for you.</div>}
         {view.waiting.map((w, i) => (
           <div key={w.kind + (w.appId ?? "") + i} className="flex items-start gap-1.5 text-[11px] text-muted" data-testid="autopilot-waiting-item" data-kind={w.kind}>
-            <Badge tone="warn">{w.kind === "sign-in" ? "sign in" : w.kind === "desktop-consent" ? "consent" : "source"}</Badge>
+            <Badge tone="warn">{w.kind === "sign-in" ? "sign in" : w.kind === "payment" ? "payment" : w.kind === "desktop-consent" ? "consent" : "source"}</Badge>
             <span className="min-w-0 break-words">{w.text}</span>
           </div>
         ))}

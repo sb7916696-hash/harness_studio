@@ -78,8 +78,8 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.forWindow(window).press(window, keys, focus);
   }
 
-  invoke(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
-    return this.forWindow(window).invoke(window, snapshot, id);
+  invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return this.forWindow(window).invoke(window, snapshot, id, opts);
   }
 
   expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {

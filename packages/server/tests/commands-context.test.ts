@@ -3,9 +3,11 @@
  * the model sees, compaction survives a reload with the kept messages in order, and the
  * context meter reports the provider's own count.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { BUILTIN_COMMANDS } from "@harness-studio/harness";
-import { createMockSession, makeTestApp, textScript, waitFor, type TestApp } from "./helpers.js";
+import { createMockSession, freshDir, makeTestApp, textScript, waitFor, type TestApp } from "./helpers.js";
 
 const apps: TestApp[] = [];
 afterAll(async () => {
@@ -112,5 +114,112 @@ describe("slash commands in the app", () => {
     expect(texts[0]).toMatch(/Context compaction summary/);
     expect(texts.at(-1)).toBe("after compaction");
     expect(texts.filter((t) => /Context compaction summary/.test(t))).toHaveLength(1);
+  });
+});
+
+describe("session-information commands show real content", () => {
+  async function ask(app: TestApp, id: string, outputs: Array<Record<string, unknown>>, content: string): Promise<string> {
+    const before = outputs.length;
+    const res = await send(app, id, content);
+    expect(res.statusCode, content + ": " + res.body).toBe(202);
+    await waitFor(() => outputs.length, (n) => n > before, 5_000, content);
+    return String(outputs.at(-1)!.output);
+  }
+
+  it("/status, /context, /config, /hooks, /skills, /tasks report this session", async () => {
+    const { app } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    await turn(app, id, "hello there");
+
+    const status = await ask(app, id, outputs, "/status");
+    expect(status).toContain(id);
+    expect(status).toContain("mock/mock-scripted");
+    expect(status).toContain(app.workspace);
+    expect(status).toMatch(/Mode:\s+default/);
+
+    const context = await ask(app, id, outputs, "/context");
+    expect(context).toMatch(/System prompt/);
+    expect(context).toMatch(/Tool definitions/);
+    expect(context).toMatch(/Conversation \(2 messages\)/);
+    expect(context).toMatch(/provider counted it: 920 of /);
+
+    const config = await ask(app, id, outputs, "/config");
+    expect(config).toMatch(/Settings files/);
+    expect(config).toContain(path.join(app.workspace, ".harness", "settings.json"));
+
+    expect(await ask(app, id, outputs, "/hooks")).toMatch(/No hooks configured/);
+    expect(await ask(app, id, outputs, "/tasks")).toMatch(/No background commands or jobs/);
+  });
+
+  it("/skills lists the skills found for the folder", async () => {
+    const { app } = fresh();
+    const skillDir = path.join(app.workspace, ".harness", "skills", "demo-skill");
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, "SKILL.md"), ["---", "name: demo-skill", "description: Demo skill for the test", "---", "Do the demo.", ""].join("\n"));
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    const listing = await ask(app, id, outputs, "/skills");
+    expect(listing).toContain("demo-skill: Demo skill for the test");
+  });
+
+  it("/hooks lists a configured hook by event", async () => {
+    const { app } = fresh();
+    fs.mkdirSync(path.join(path.dirname(app.dataDir), "home", ".harness"), { recursive: true });
+    fs.writeFileSync(
+      path.join(path.dirname(app.dataDir), "home", ".harness", "settings.json"),
+      JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo audit-hook" }] }] } }),
+    );
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    const text = await ask(app, id, outputs, "/hooks");
+    expect(text).toMatch(/PreToolUse:/);
+    expect(text).toContain("echo audit-hook");
+  });
+
+  it("/export writes the conversation as Markdown inside the workspace only", async () => {
+    const { app } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    await turn(app, id, "export me please");
+    const said = await ask(app, id, outputs, "/export notes.md");
+    const file = path.join(app.workspace, "notes.md");
+    expect(said).toContain(file);
+    const md = fs.readFileSync(file, "utf-8");
+    expect(md).toMatch(/## User/);
+    expect(md).toContain("export me please");
+    expect(md).toContain("answer 0");
+
+    const defaulted = await ask(app, id, outputs, "/export");
+    expect(defaulted).toContain(path.join(app.workspace, "session-" + id + ".md"));
+    expect(fs.existsSync(path.join(app.workspace, "session-" + id + ".md"))).toBe(true);
+
+    const outside = await send(app, id, "/export ../escape.md");
+    expect(outside.statusCode).toBe(400);
+    expect(fs.existsSync(path.join(app.workspace, "..", "escape.md"))).toBe(false);
+  });
+
+  it("/add-dir adds a folder for this session and refuses a missing one", async () => {
+    const { app } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    const other = freshDir();
+    expect(await ask(app, id, outputs, "/add-dir " + other)).toContain("Added " + other);
+    expect(await ask(app, id, outputs, "/status")).toContain("Extra folders: " + other);
+    expect(await ask(app, id, outputs, "/add-dir " + path.join(other, "nope"))).toMatch(/Not a folder/);
+  });
+
+  it("/output-style lists styles and switches the one in the prompt", async () => {
+    const { app, provider } = fresh();
+    const outputs = published(app, "command.output");
+    const id = await createMockSession(app);
+    const list = await ask(app, id, outputs, "/output-style");
+    expect(list).toContain("- concise: As few words as possible");
+    expect(list).toMatch(/default \(current\)/);
+    expect(await ask(app, id, outputs, "/output-style nonsense")).toMatch(/Unknown style/);
+    expect(await ask(app, id, outputs, "/output-style concise")).toMatch(/set to concise/);
+    expect(await ask(app, id, outputs, "/output-style")).toMatch(/concise \(current\)/);
+    await turn(app, id, "hi");
+    expect(JSON.stringify(provider.requests.at(-1))).toContain("Output style: Concise");
   });
 });

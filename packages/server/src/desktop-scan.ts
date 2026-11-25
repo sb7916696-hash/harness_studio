@@ -137,6 +137,8 @@ export interface ScanOptions {
   extraPaths?: string[];
   /** Results of connection tests from this session, by app id. */
   handshakes?: Map<string, Handshake>;
+  /** false: skip the install-folder reading that makes the UNCONNECTABLE reason specific (tests). */
+  explain?: boolean;
 }
 
 function listDir(dir: string): string[] {
@@ -338,6 +340,8 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
   }
   onProgress({ step: "Done", done: total, total });
   for (const r of results) Object.assign(r, connectabilityOf(r));
+  // An app with no registry data for a window: the install folder (read-only) says why, instead of one generic sentence.
+  if (options.explain !== false) await Promise.all(results.map((r) => explainUnconnectable(r, options.env)));
   return results.sort((a, b) => statusRank(a) - statusRank(b) || a.name.localeCompare(b.name));
 }
 
@@ -570,4 +574,23 @@ export function registerDesktopBridge(bridge: DesktopBridge): void {
 
 export function desktopBridge(appId: string): DesktopBridge | undefined {
   return bridges.get(appId);
+}
+
+/**
+ * For a GUI-only app that is UNCONNECTABLE only because the registry has no window data for it: the generic desktop probes read its
+ * install folder (nothing is started, focused or typed) and the plan says what it is and what it would take. The status does not
+ * change: an app is CONNECTABLE only when the desktop manager has data for it, but the reason becomes specific and honest.
+ */
+export async function explainUnconnectable(app: DiscoveredApp, env: NodeJS.ProcessEnv | undefined = process.env): Promise<void> {
+  void env;
+  if (app.connectability !== "UNCONNECTABLE" || app.reasonCode !== "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE" || app.path === null || !/\.exe$/i.test(app.path)) return;
+  try {
+    const { planForApp, honestReason } = await import("./router/desktop/connector-bridge.js");
+    const { plan } = await planForApp({ exePath: app.path }, { timeoutMs: 1500 });
+    const ways = plan.ways.filter((w) => w.mechanism !== "clipboard-sendinput" && w.mechanism !== "ocr-vision" && w.mechanism !== "human-like");
+    const found = ways.length > 0 ? "Its install folder shows a way: " + ways.map((w) => w.mechanism).join(" > ") + " (" + (ways[0]?.explain[0] ?? ways[0]?.label ?? "") + "). It has no desktop entry in app-registry.json, so THE-VEL does not drive it yet; add one to use that way." : honestReason(plan);
+    app.connectabilityNote = found;
+  } catch {
+    /* the generic sentence stays */
+  }
 }

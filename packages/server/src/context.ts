@@ -30,6 +30,7 @@ import { TaskStore } from "./session/task-state.js";
 import { limitsFromRegistry, QuotaLedger } from "./router/quota-policy.js";
 import { APP_REGISTRY } from "./desktop-scan.js";
 import { MCP_APPS } from "./agents.js";
+import { profileStoreAt } from "./router/connector-bridge.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
 import { createDesktopManager, setDesktopManager, type DesktopManager } from "./router/desktop/index.js";
@@ -250,6 +251,9 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     probeModels: (agentId) => modelPool.usableModels(agentId, 60).filter((m) => m.access === "free").map((m) => m.modelId),
     // A proved way is that model's test too: the pool never spends a second prompt on it.
     onProved: (agentId, modelId, ms) => modelPool.recordProof(agentId, modelId, { ok: true, ms }),
+    // A CLI the table does not know (a user-added command), or a known one whose help shows no way: read-only probes, and its learned profile under <data>/connectors.
+    // Tests start none of this: nothing is probed unless a test passes its own hook.
+    ...(process.env.VITEST === undefined ? { unknownCli: { target: (a: { id: string; command?: string }, d: { commands: string[] } | undefined) => (a.command !== undefined ? { command: a.command } : d?.commands[0] !== undefined ? { command: d.commands[0] } : null), profiles: profileStoreAt(dataDir) } } : {}),
   });
   modelRouter.setConnections(connections);
   // Desktop apps: built here, started by nothing. The driver process starts on a Connect or a routed prompt, never at start-up.

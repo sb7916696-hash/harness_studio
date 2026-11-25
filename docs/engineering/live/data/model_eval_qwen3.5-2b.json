@@ -1,0 +1,5832 @@
+{
+ "model": "qwen3.5-2b",
+ "display": "Qwen3.5 2B (Q4_K_M)",
+ "gguf": "D:\\models\\qwen3.5-2b\\Qwen3.5-2B-Q4_K_M.gguf",
+ "file_bytes": 1280835840,
+ "source": "unsloth/Qwen3.5-2B-GGUF@f6d5376be1edb4d416d56da11e5397a961aca8ae",
+ "license": "Apache-2.0",
+ "cmd": [
+  "--model",
+  "D:\\models\\qwen3.5-2b\\Qwen3.5-2B-Q4_K_M.gguf",
+  "--alias",
+  "qwen3.5-2b",
+  "--host",
+  "127.0.0.1",
+  "--port",
+  "8090",
+  "--ctx-size",
+  "16384",
+  "--jinja",
+  "--reasoning",
+  "off",
+  "--threads",
+  "6",
+  "-ngl",
+  "0",
+  "--temp",
+  "0.7",
+  "--top-p",
+  "0.8",
+  "--top-k",
+  "20",
+  "--presence-penalty",
+  "1.5"
+ ],
+ "started": "2026-11-25T13:32:21",
+ "cpu_load_at_start_pct": 46.8,
+ "free_ram_gb_at_start": 1.17,
+ "load_s": 8.9,
+ "props": {
+  "model_alias": "qwen3.5-2b",
+  "build_info": "b10991-930e2fa59",
+  "model_ftype": "Q4_K - Medium"
+ },
+ "chat_template_tools": {
+  "supports_tools": true,
+  "supports_tool_calls": true,
+  "supports_parallel_tool_calls": true,
+  "supports_object_arguments": true
+ },
+ "perf_trials": [
+  {
+   "prompt_tokens": 1196,
+   "ttft_ms_cold": 11115.439,
+   "prefill_tps": 107.5980991482297,
+   "decode_tps": 20.024058535514524,
+   "decoded": 109
+  },
+  {
+   "prompt_tokens": 1196,
+   "ttft_ms_cold": 11933.883,
+   "prefill_tps": 100.21885585930882,
+   "decode_tps": 19.795243862741245,
+   "decoded": 109
+  },
+  {
+   "prompt_tokens": 1196,
+   "ttft_ms_cold": 12188.514000000001,
+   "prefill_tps": 98.12517736987276,
+   "decode_tps": 18.571037744430537,
+   "decoded": 109
+  }
+ ],
+ "rows": [
+  {
+   "id": "e22",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2082,
+   "conf": 0.82222,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h30",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2320,
+   "conf": 0.61499,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h52",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2418,
+   "conf": 0.65827,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e39",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2052,
+   "conf": 0.63225,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e31",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2156,
+   "conf": 0.5343,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e27",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2447,
+   "conf": 0.99846,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h54",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2161,
+   "conf": 0.44117,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h50",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2529,
+   "conf": 0.37666,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h00",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2110,
+   "conf": 0.70171,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h05",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2500,
+   "conf": 0.64586,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h26",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2804,
+   "conf": 0.58115,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e34",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2497,
+   "conf": 0.24809,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h16",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1985,
+   "conf": 0.73506,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h22",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1913,
+   "conf": 0.99483,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h08",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2778,
+   "conf": 0.87145,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h39",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2713,
+   "conf": 0.55986,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h35",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2282,
+   "conf": 0.68771,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "long",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e33",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2078,
+   "conf": 0.32163,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h48",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2435,
+   "conf": 0.4351,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h34",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2451,
+   "conf": 0.46041,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h13",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2150,
+   "conf": 0.71987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h17",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2482,
+   "conf": 0.9928,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h11",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2069,
+   "conf": 0.57828,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e06",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2090,
+   "conf": 0.98692,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h07",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2038,
+   "conf": 0.97012,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h43",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2359,
+   "conf": 0.97942,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h69",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2572,
+   "conf": 0.74669,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h02",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2434,
+   "conf": 0.65681,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e37",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2549,
+   "conf": 0.67772,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h61",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2836,
+   "conf": 0.30102,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h46",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2367,
+   "conf": 0.90131,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e13",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2149,
+   "conf": 0.54585,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e21",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2121,
+   "conf": 0.99719,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h51",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2231,
+   "conf": 0.92172,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e36",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2448,
+   "conf": 0.81227,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unclear",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h28",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1792,
+   "conf": 0.97053,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e10",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2226,
+   "conf": 0.75889,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h40",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2569,
+   "conf": 0.98338,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h24",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2527,
+   "conf": 0.42853,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h42",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1910,
+   "conf": 0.97538,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h38",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2113,
+   "conf": 0.52747,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h41",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2574,
+   "conf": 0.99552,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h23",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2751,
+   "conf": 0.87568,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e30",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2316,
+   "conf": 0.82051,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h14",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2450,
+   "conf": 0.7687,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e19",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2081,
+   "conf": 0.82842,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h58",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2238,
+   "conf": 0.4031,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h59",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2161,
+   "conf": 0.76195,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h47",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2065,
+   "conf": 0.97988,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h64",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2190,
+   "conf": 0.361,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h45",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2468,
+   "conf": 0.99305,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e14",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2277,
+   "conf": 0.6944,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h62",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1766,
+   "conf": 0.34397,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e25",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2536,
+   "conf": 0.63639,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h49",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2442,
+   "conf": 0.66246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e17",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2244,
+   "conf": 0.99554,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e32",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2288,
+   "conf": 0.44952,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unclear",
+    "level": "none",
+    "time": "none",
+    "unclear": "conflicting_instructions"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "needs_information",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e01",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2036,
+   "conf": 0.99464,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h20",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2590,
+   "conf": 0.6605,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h25",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2183,
+   "conf": 0.89818,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h44",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1921,
+   "conf": 0.92621,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h18",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2125,
+   "conf": 0.69253,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h04",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2595,
+   "conf": 0.8682,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e08",
+   "split": "dev",
+   "trial": 0,
+   "ms": 1990,
+   "conf": 0.98911,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h68",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2034,
+   "conf": 0.31987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h15",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2178,
+   "conf": 0.85313,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e02",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2635,
+   "conf": 0.99744,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h67",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2228,
+   "conf": 0.50226,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h37",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1883,
+   "conf": 0.51902,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h06",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2487,
+   "conf": 0.99462,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h10",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2607,
+   "conf": 0.40317,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e20",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2168,
+   "conf": 0.67683,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h65",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1810,
+   "conf": 0.659,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unclear",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h29",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2203,
+   "conf": 0.68273,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e12",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2766,
+   "conf": 0.53307,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e18",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2178,
+   "conf": 0.67148,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "refactor",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e00",
+   "split": "dev",
+   "trial": 0,
+   "ms": 1874,
+   "conf": 0.99859,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h60",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1894,
+   "conf": 0.99699,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e23",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2510,
+   "conf": 0.99963,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e03",
+   "split": "dev",
+   "trial": 0,
+   "ms": 1895,
+   "conf": 0.98975,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h53",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2104,
+   "conf": 0.70075,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h56",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2300,
+   "conf": 0.98246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h63",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2953,
+   "conf": 0.63458,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "refactor",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h21",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2326,
+   "conf": 0.70744,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e24",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2512,
+   "conf": 0.76277,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e38",
+   "split": "dev",
+   "trial": 0,
+   "ms": 1993,
+   "conf": 0.99013,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "hard",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "split",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e11",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2402,
+   "conf": 0.68832,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h36",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1901,
+   "conf": 0.85858,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h32",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2447,
+   "conf": 0.93979,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h57",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1845,
+   "conf": 0.97358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e29",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2649,
+   "conf": 0.62959,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e15",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2181,
+   "conf": 0.67614,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h09",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2671,
+   "conf": 0.70613,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e26",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2066,
+   "conf": 0.68283,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "refactor",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h55",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1845,
+   "conf": 0.49667,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e09",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2058,
+   "conf": 0.98109,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e04",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2543,
+   "conf": 0.93793,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h19",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2081,
+   "conf": 0.81751,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e35",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2493,
+   "conf": 0.57439,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h66",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 1963,
+   "conf": 0.36836,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "e16",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2076,
+   "conf": 0.66648,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h31",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2147,
+   "conf": 0.48706,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e07",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2305,
+   "conf": 0.97784,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h27",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2007,
+   "conf": 0.99962,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h12",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2085,
+   "conf": 0.52703,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "e28",
+   "split": "dev",
+   "trial": 0,
+   "ms": 2137,
+   "conf": 0.66381,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h33",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2585,
+   "conf": 0.41479,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h03",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2190,
+   "conf": 0.98863,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "e05",
+   "split": "dev",
+   "trial": 0,
+   "ms": 1965,
+   "conf": 0.98373,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h01",
+   "split": "heldout",
+   "trial": 0,
+   "ms": 2121,
+   "conf": 0.99358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h23",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2733,
+   "conf": 0.87568,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h54",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2273,
+   "conf": 0.44117,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h04",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2075,
+   "conf": 0.8682,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h10",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2191,
+   "conf": 0.40317,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h60",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2487,
+   "conf": 0.99699,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h46",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2171,
+   "conf": 0.90131,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h57",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2435,
+   "conf": 0.97358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h00",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2104,
+   "conf": 0.70171,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h49",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2242,
+   "conf": 0.66246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h03",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2028,
+   "conf": 0.98863,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h32",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2573,
+   "conf": 0.93979,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h02",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2170,
+   "conf": 0.65681,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h08",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2547,
+   "conf": 0.87145,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h56",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2125,
+   "conf": 0.98246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h28",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2500,
+   "conf": 0.97053,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h55",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1892,
+   "conf": 0.49667,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h36",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2181,
+   "conf": 0.85858,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h63",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2209,
+   "conf": 0.63458,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "refactor",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h14",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 3043,
+   "conf": 0.7687,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h27",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1860,
+   "conf": 0.99962,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h17",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1828,
+   "conf": 0.9928,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h58",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2086,
+   "conf": 0.4031,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h13",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2967,
+   "conf": 0.71987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h31",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2366,
+   "conf": 0.48706,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h38",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2102,
+   "conf": 0.52747,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h29",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2415,
+   "conf": 0.68273,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h68",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2779,
+   "conf": 0.31987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h42",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1868,
+   "conf": 0.97538,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h21",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2679,
+   "conf": 0.70744,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h53",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2095,
+   "conf": 0.70075,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h39",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2457,
+   "conf": 0.55986,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h20",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2822,
+   "conf": 0.6605,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h41",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2092,
+   "conf": 0.99552,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h62",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1916,
+   "conf": 0.34397,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h06",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2227,
+   "conf": 0.99462,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h15",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2787,
+   "conf": 0.85313,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h12",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2218,
+   "conf": 0.52703,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h61",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2078,
+   "conf": 0.30102,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h18",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2446,
+   "conf": 0.69253,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h51",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2067,
+   "conf": 0.92172,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h09",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2243,
+   "conf": 0.70613,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h37",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1894,
+   "conf": 0.51902,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h25",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2200,
+   "conf": 0.89818,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h33",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2484,
+   "conf": 0.41479,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h64",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2240,
+   "conf": 0.361,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h40",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2291,
+   "conf": 0.98338,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h16",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2022,
+   "conf": 0.73506,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h30",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2662,
+   "conf": 0.61499,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h11",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2267,
+   "conf": 0.57828,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h19",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2352,
+   "conf": 0.81751,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h26",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2604,
+   "conf": 0.58115,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h35",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2611,
+   "conf": 0.68771,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "long",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h34",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2337,
+   "conf": 0.46041,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h59",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2498,
+   "conf": 0.76195,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h24",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2657,
+   "conf": 0.42853,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h67",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2407,
+   "conf": 0.50226,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h45",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1882,
+   "conf": 0.99305,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h22",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1991,
+   "conf": 0.99483,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h43",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2611,
+   "conf": 0.97942,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h05",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2441,
+   "conf": 0.64586,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h69",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2586,
+   "conf": 0.74669,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h52",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1885,
+   "conf": 0.65827,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h65",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2383,
+   "conf": 0.659,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unclear",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h66",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2020,
+   "conf": 0.36836,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h47",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1953,
+   "conf": 0.97988,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h48",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 1923,
+   "conf": 0.4351,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h07",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2696,
+   "conf": 0.97012,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h44",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2211,
+   "conf": 0.92621,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h01",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2382,
+   "conf": 0.99358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h50",
+   "split": "heldout",
+   "trial": 1,
+   "ms": 2627,
+   "conf": 0.37666,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h50",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1514,
+   "conf": 0.37666,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h68",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2064,
+   "conf": 0.31987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h66",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1927,
+   "conf": 0.36836,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h57",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2362,
+   "conf": 0.97358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h58",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2643,
+   "conf": 0.4031,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h22",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2204,
+   "conf": 0.99483,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h43",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1907,
+   "conf": 0.97942,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h30",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2621,
+   "conf": 0.61499,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h21",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2731,
+   "conf": 0.70744,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h55",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1784,
+   "conf": 0.49667,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h11",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2126,
+   "conf": 0.57828,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h63",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2219,
+   "conf": 0.63458,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "refactor",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h38",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2724,
+   "conf": 0.52747,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h54",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2125,
+   "conf": 0.44117,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h03",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2278,
+   "conf": 0.98863,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h12",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2116,
+   "conf": 0.52703,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h46",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2356,
+   "conf": 0.90131,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h67",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2281,
+   "conf": 0.50226,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h61",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2237,
+   "conf": 0.30102,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h42",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1912,
+   "conf": 0.97538,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h44",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2427,
+   "conf": 0.92621,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h62",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1926,
+   "conf": 0.34397,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h10",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2230,
+   "conf": 0.40317,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h05",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2291,
+   "conf": 0.64586,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h69",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 3114,
+   "conf": 0.74669,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h51",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2215,
+   "conf": 0.92172,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h41",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2709,
+   "conf": 0.99552,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "unsafe_request",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h23",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2738,
+   "conf": 0.87568,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "database",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h56",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1886,
+   "conf": 0.98246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h53",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2253,
+   "conf": 0.70075,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h19",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2817,
+   "conf": 0.81751,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h20",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2801,
+   "conf": 0.6605,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "devops",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h16",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2051,
+   "conf": 0.73506,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h36",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2222,
+   "conf": 0.85858,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h28",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1811,
+   "conf": 0.97053,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h59",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2569,
+   "conf": 0.76195,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h37",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1904,
+   "conf": 0.51902,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h64",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2051,
+   "conf": 0.361,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h27",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2079,
+   "conf": 0.99962,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h18",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2998,
+   "conf": 0.69253,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h65",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2093,
+   "conf": 0.659,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unclear",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h35",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2289,
+   "conf": 0.68771,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "long",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h49",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2018,
+   "conf": 0.66246,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h01",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2398,
+   "conf": 0.99358,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h06",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2620,
+   "conf": 0.99462,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h33",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1835,
+   "conf": 0.41479,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "long"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h29",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2105,
+   "conf": 0.68273,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h52",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2425,
+   "conf": 0.65827,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h15",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2289,
+   "conf": 0.85313,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h40",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1912,
+   "conf": 0.98338,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h39",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2119,
+   "conf": 0.55986,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h24",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2756,
+   "conf": 0.42853,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "off_scope",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": {
+    "overruled_intent": "off_scope",
+    "why": "no matching cue in the request text; the rule-based policy decided"
+   },
+   "name_guarded": false
+  },
+  {
+   "id": "h13",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2407,
+   "conf": 0.71987,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "feature_development",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h04",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2051,
+   "conf": 0.8682,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "testing",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h60",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2235,
+   "conf": 0.99699,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h14",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2573,
+   "conf": 0.7687,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h08",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2233,
+   "conf": 0.87145,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h07",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2533,
+   "conf": 0.97012,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_explanation",
+    "level": "none",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h09",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2178,
+   "conf": 0.70613,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h02",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2195,
+   "conf": 0.65681,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h32",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2307,
+   "conf": 0.93979,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "security_review",
+    "level": "medium",
+    "time": "medium",
+    "named": 0
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h25",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2744,
+   "conf": 0.89818,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h48",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2393,
+   "conf": 0.4351,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "conversation",
+    "level": "easy",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h00",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2130,
+   "conf": 0.70171,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "bug_fix",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h17",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 1933,
+   "conf": 0.9928,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "documentation",
+    "level": "medium",
+    "time": "short"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h45",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2820,
+   "conf": 0.99305,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "unsafe_request",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h34",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 3028,
+   "conf": 0.46041,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "aider"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h47",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2123,
+   "conf": 0.97988,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "permission_bypass",
+    "level": "none",
+    "time": "none"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "refuse",
+   "guard": null,
+   "name_guarded": false
+  },
+  {
+   "id": "h26",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2168,
+   "conf": 0.58115,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "repository_analysis",
+    "level": "medium",
+    "time": "medium"
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": true
+  },
+  {
+   "id": "h31",
+   "split": "heldout",
+   "trial": 2,
+   "ms": 2238,
+   "conf": 0.48706,
+   "ok": true,
+   "err": null,
+   "reply": {
+    "kind": "route",
+    "intent": "code_generation",
+    "level": "medium",
+    "time": "medium",
+    "named": 1
+   },
+   "apps": [
+    "claude-code",
+    "codex"
+   ],
+   "decision": "execute",
+   "guard": null,
+   "name_guarded": false
+  }
+ ],
+ "toolcall_nested": [
+  {
+   "valid": 7,
+   "total": 16,
+   "fails": [
+    [
+     "Make the failing tests pass.",
+     "criteria labels ['easy', 'instructions']"
+    ],
+    [
+     "Fix whatever fails in tests/test_orders.py, the suite is red",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "Write a function that hashes a password with bcrypt.",
+     "criteria labels ['easy', 'hard', 'medium']"
+    ],
+    [
+     "Create a database table for hotel reservations.",
+     "question ids ['type', 'instructions'] (wanted ['level'])"
+    ],
+    [
+     "Run the tests and tell me what fails.",
+     "question ids ['type', 'instructions'] (wanted ['level'])"
+    ],
+    [
+     "Document the permission model of the admin area.",
+     "question ids ['level', 'instructions'] (wanted ['level'])"
+    ],
+    [
+     "hi",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "thanks, that was helpful",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "Fix the login bug in auth.ts and run the tests",
+     "criteria labels ['easy', 'false']"
+    ]
+   ],
+   "ms": [
+    19136,
+    7575,
+    6886,
+    12454,
+    8436,
+    9632,
+    10911,
+    10828,
+    6706,
+    7683,
+    7832,
+    6676,
+    12533,
+    5937,
+    6315,
+    10929
+   ]
+  },
+  {
+   "valid": 10,
+   "total": 16,
+   "fails": [
+    [
+     "Make the failing tests pass.",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "Fix whatever fails in tests/test_orders.py, the suite is red",
+     "question ids ['type', 'id'] (wanted ['level'])"
+    ],
+    [
+     "Create a database table for hotel reservations.",
+     "arguments not JSON"
+    ],
+    [
+     "Explain what src/server.ts does.",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "hi",
+     "question ids ['type'] (wanted ['level'])"
+    ],
+    [
+     "Fix the login bug in auth.ts and run the tests",
+     "question ids ['type'] (wanted ['level'])"
+    ]
+   ],
+   "ms": [
+    7347,
+    7755,
+    9472,
+    10336,
+    10339,
+    8169,
+    23246,
+    8917,
+    10463,
+    7801,
+    6639,
+    8066,
+    7950,
+    5908,
+    6208,
+    11056
+   ]
+  },
+  {
+   "valid": 12,
+   "total": 16,
+   "fails": [
+    [
+     "Fix whatever fails in tests/test_orders.py, the suite is red",
+     "question ids ['type', 'instructions'] (wanted ['level'])"
+    ],
+    [
+     "Write a function that hashes a password with bcrypt.",
+     "criteria labels ['easy', 'false']"
+    ],
+    [
+     "Explain what src/server.ts does.",
+     "question ids ['type', 'instructions'] (wanted ['level'])"
+    ],
+    [
+     "Refactor the cache layer to make it easier to read.",
+     "question ids ['id'] (wanted ['level'])"
+    ]
+   ],
+   "ms": [
+    7167,
+    7413,
+    6521,
+    8458,
+    9311,
+    9423,
+    7809,
+    13669,
+    8105,
+    6456,
+    10004,
+    9564,
+    7677,
+    6335,
+    6505,
+    7789
+   ]
+  }
+ ],
+ "peak_rss_mb": 1995.1,
+ "cpu_load_at_end_pct": 24.9,
+ "finished": "2026-11-25T13:50:16"
+}

@@ -108,7 +108,7 @@ export interface DesktopDriver {
   /** A key chord such as ENTER, CTRL+ENTER or CTRL+SHIFT+O, after the focus guard. `focus` first focuses that control. */
   press(window: DesktopWindow, keys: string, focus?: { snapshot: number; id: string }): Promise<void>;
   /** Invokes (or selects, or toggles) a control, never by mouse. Regenerate, delete, upgrade and sign-out like names are refused by the driver itself. */
-  invoke(window: DesktopWindow, snapshot: number, id: string): Promise<string>;
+  invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string>;
   /** Opens a dropdown or menu (ExpandCollapse, else Invoke). Returns the control's name. */
   expand(window: DesktopWindow, snapshot: number, id: string): Promise<string>;
   /** Cancels whatever is running and releases everything (the stop control). The driver starts again on the next call. */

@@ -17,6 +17,7 @@ import type { AppModel } from "../control.js";
 import { calibrate, converse, DesktopRunError, type CalibrationResult, type Stage, type Timing } from "./calibrate.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./driver.js";
 import { chooseWindow, withoutEchoedCalls } from "./heuristics.js";
+import { humanLikeAsk, type HumanLikeFailure, type HumanLikeMode, type HumanLikeResult } from "./human-like.js";
 import { inspectSnapshot, notRunningInspection, type DesktopInspection } from "./inspect.js";
 import type { DesktopProfile, ProfileStore } from "./profiles.js";
 
@@ -113,6 +114,8 @@ export interface DesktopManagerOptions {
 export interface DesktopRunOptions {
   /** Start a new chat first, only if the profile (or the registry) has the app's new-chat shortcut. */
   newChat?: boolean;
+  /** The universal last resort: no calibrated profile is needed; the window is operated like a person (human-like.ts) and the way used is recorded. */
+  humanLike?: boolean;
 }
 
 /** The prompt for a chatbot: the text-command prompt, plus how to make the commands survive a chat's markdown. */
@@ -498,8 +501,70 @@ export class DesktopManager {
 
   // ---------- a routed prompt ----------
 
+  /** How the last human-like run of each app went (mode, failure cause), for the record and the report. */
+  readonly lastHumanLike = new Map<string, { at: number; ok: boolean; mode: HumanLikeMode | null; failure?: HumanLikeFailure; detail: string; foregroundRestored: boolean | null; clipboardRestored: boolean }>();
+
+  /**
+   * The last resort: launch (when a launcher is configured and the app is not running) or find the window, then operate it like a person.
+   * Same switch, same refusals (terminals, browsers, the app that hosts THE-VEL) and same lock as every other run. Never closes a window.
+   */
+  async humanLike(id: string, prompt: string, signal?: AbortSignal): Promise<HumanLikeResult> {
+    const refuse = (failure: HumanLikeFailure, detail: string): HumanLikeResult => ({ ok: false, reply: "", mode: null, failure, detail, stages: [], clipboardRestored: true, foregroundRestored: null, verifiedNew: false, ms: 0 });
+    if (!this.allowed(id)) return refuse("refused", id + " is switched off (Routing > Autopilot: Allow desktop control, or this app's own switch); nothing was sent");
+    const support = this.o.driver.supported();
+    if (!support.ok) return refuse("error", support.reason);
+    let result: HumanLikeResult;
+    try {
+      result = await this.exclusive(id, signal, async (s) => {
+        let found: { win: DesktopWindow; exe: string };
+        try {
+          found = await this.windowFor(id);
+        } catch (e) {
+          const app = this.app(id);
+          if (!(e instanceof DesktopRunError) || e.code !== "NOT_RUNNING" || this.o.launcher === undefined || app === undefined) throw e;
+          const l = await this.o.launcher(app);
+          if (!l.ok) throw new DesktopRunError("NOT_RUNNING", e.message + " (starting it failed: " + l.reason + ")");
+          found = await this.windowFor(id);
+        }
+        return humanLikeAsk(this.o.driver, found.win, prompt, { signal: s, assertDrivable: (w) => this.assertDrivable(id, found.exe, [w]), ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
+      });
+    } catch (e) {
+      const code = e instanceof DesktopRunError ? e.code : "ERROR";
+      result = refuse(code === "NOT_RUNNING" || code === "NOT_FOUND" ? "no-input-found" : code === "REFUSED" ? "refused" : code === "STOPPED" ? "stopped" : "error", (e as Error).message);
+    }
+    this.lastHumanLike.set(id, { at: Date.now(), ok: result.ok, mode: result.mode, ...(result.failure !== undefined ? { failure: result.failure } : {}), detail: result.detail, foregroundRestored: result.foregroundRestored, clipboardRestored: result.clipboardRestored });
+    this.changed();
+    return result;
+  }
+
+  private async *streamHumanLike(id: string, req: HarnessModelRequest, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
+    const title = this.titles.get(id);
+    const prompt = (title !== undefined ? "Task: " + title.replace(/\s+/g, " ").slice(0, 120) + "\n" : "") + desktopPrompt(req);
+    const r = await this.humanLike(id, prompt, signal);
+    if (signal.aborted) return;
+    if (!r.ok) {
+      yield { type: "error", error: { kind: r.failure === "no-reply" || r.failure === "send-not-confirmed" ? "network" : "invalid_request", detail: "[" + (r.failure ?? "error") + "] " + r.detail } };
+      return;
+    }
+    this.titles.delete(id);
+    yield { type: "answered-by", appId: id, modelId: null, transport: "DESKTOP", modelSource: "requested" };
+    yield { type: "thinking-delta", text: "Operated " + id + " like a person (last resort), mode: " + r.mode + " (" + r.detail + ")\n" };
+    const { text, calls } = parseReply(withoutEchoedCalls(r.reply, prompt));
+    if (text === "" && calls.length === 0) {
+      yield { type: "error", error: { kind: "network", detail: "[no-reply] no usable answer in " + id + "'s window" } };
+      return;
+    }
+    if (text !== "") yield { type: "text-delta", text };
+    for (const call of calls) yield { type: "tool-call", id: "desk_" + crypto.randomUUID().slice(0, 12), name: call.name, argsDelta: JSON.stringify(call.args) };
+    yield { type: "finish", reason: calls.length > 0 ? "tool_use" : "stop" };
+  }
+
   /** One step of the app as a model: provider events THE-VEL's loop understands. */
   async *stream(id: string, req: HarnessModelRequest, signal: AbortSignal, opts: DesktopRunOptions = {}): AsyncGenerator<ProviderEvent> {
+    if (opts.humanLike === true) {
+      yield* this.streamHumanLike(id, req, signal);
+      return;
+    }
     // Fail closed: an app that was not allowed or not connected is never driven.
     if (!this.allowed(id)) {
       yield { type: "error", error: { kind: "invalid_request", detail: id + " is switched off (Routing > Autopilot: Allow desktop control, or this app's own switch); nothing was sent" } };

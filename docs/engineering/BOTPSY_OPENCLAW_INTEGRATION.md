@@ -126,3 +126,17 @@ Why these values:
   answers `unavailable (transport)` and the harness uses its rules (this is the safe default).
 - `vci_brain/tests/unit/test_constrained.py::test_an_untrained_model_still_writes_only_valid_replies` errors because
   `vci_brain/tokenizer/vocabulary/v0/tokenizer_meta.json` is missing from the recovered tree. Pre-existing, unrelated.
+
+## Update 2026-11-25: default brain is now Qwen3.5 4B; BotPsy is the documented fallback
+
+Measured on a 110-item hand-labelled set (70 held-out, local live, llama.cpp b10991, CPU): BotPsy 0.8B held-out intent 0.51, decision 0.73, nested
+`decision_evaluate` arguments 0/48 valid; Qwen3.5 4B Q4_K_M intent 0.99, level 0.98, named-app recall 1.00, decision 0.86, tool arguments 45/48, median 5.3 s per
+decision, 4.1 GB RSS. Full evidence, intervals, calibration, blocked and not-evaluated candidates: `docs/engineering/live/brain-model-selection.md`.
+
+* Same architecture: OpenClaw `llama-cpp` provider (existing llama-server mode) + vci-router backend `llama-server`; only the served model changed
+  (`openclaw-config/brain-models.json` `default: qwen3.5-4b`, provider model id and brain primary `llama-cpp/qwen3.5-4b`).
+* Fallback: `BRAIN_MODEL=botpsy-0.8b` (launcher) and the matching provider model id / primary in the OpenClaw config.
+* The earlier statements above about BotPsy latency (1.0-2.4 s warm) remain true for BotPsy; Qwen3.5 4B is 3x slower but far more accurate.
+* New: failure `cause` (additive), diagnostics file `.openclaw-harness-state/vci-router-failures.jsonl`, `VCI_LLAMA_WAIT_S`: see `openclaw-plugin/vci-router/README.md`.
+  Live-observed with Qwen3.5 4B: timeout, unreachable, circuit_open (Gateway chain), low_confidence (worker level).
+* `scripts/stack.mjs` needs `BOTPSY_LOG_DIR` set with forward slashes (its default path string loses its backslashes); see the selection document.

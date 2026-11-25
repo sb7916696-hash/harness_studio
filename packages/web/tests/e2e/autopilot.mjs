@@ -154,7 +154,7 @@ async function main() {
     check(/Nothing is known yet/.test(await text(id("autopilot-waiting"))), "first-run 'waiting' text missing");
     check(/No run yet\./.test(await text(id("autopilot-times"))) && /Next run about/.test(await text(id("autopilot-times"))), "first-run times: " + (await text(id("autopilot-times"))));
     check((await id("autopilot-consent-toggle").isChecked()) === false, "consent must start off");
-    check(/may bring my consented desktop apps to the front and type a short test message into them/.test(await text(id("autopilot-consent"))), "consent sentence missing");
+    check(/may drive my desktop apps .* and type a short test message into them/.test(await text(id("autopilot-consent"))), "consent sentence missing");
 
     // running
     await reload("running");

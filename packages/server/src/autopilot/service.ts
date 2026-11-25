@@ -7,7 +7,7 @@ import { reconcile, type RunCache } from "./run.js";
 import { RERUN_MIN_GAP_MS, RUN_INTERVAL_MS, STARTUP_DELAY_MS, type AutopilotDeps, type AutopilotState, type Report, type ReportFacts, type Trigger } from "./types.js";
 
 export interface WaitingItem {
-  kind: "sign-in" | "desktop-consent" | "source-failing";
+  kind: "sign-in" | "payment" | "desktop-consent" | "source-failing";
   text: string;
   appId?: string;
 }
@@ -28,6 +28,7 @@ export interface AutopilotStatus {
 export function waitingFrom(facts: ReportFacts, consent: boolean): WaitingItem[] {
   const out: WaitingItem[] = [];
   for (const a of facts.signInNeeded) out.push({ kind: "sign-in", text: a.name + " needs you to sign in (open it once and log in); THE-VEL cannot do that for you.", appId: a.id });
+  for (const a of facts.paymentNeeded ?? []) out.push({ kind: "payment", text: a.name + " needs credits or a payment in its own app (" + a.note.slice(0, 100) + "); this is a state, not a failure, and THE-VEL pays nothing.", appId: a.id });
   // Owner-approved spec change: desktop control is allowed by default and nothing asks for it. A user who turned it off is not nagged: no waiting item.
   void consent;
   for (const s of facts.failingSources) out.push({ kind: "source-failing", text: "Benchmark source " + s.id + " has failed " + s.failures + " times in a row" + (s.error !== "" ? " (" + s.error.slice(0, 120) + ")" : "") + "; its earlier data is kept." });

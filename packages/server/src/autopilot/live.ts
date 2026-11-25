@@ -4,6 +4,7 @@ import { benchmarkStoreFor } from "../benchmarks/index.js";
 import type { ServerContext } from "../context.js";
 import type { InventoryService } from "../inventory/index.js";
 import { levelResolver } from "../router/levels.js";
+import { blockedOf } from "../router/connect.js";
 import type { DesktopManager } from "../router/desktop/index.js";
 import { scannedAgents, scannedApps, startScan } from "../routes/router.js";
 import { defaultRunnerDeps } from "../benchmarks/routes.js";
@@ -60,7 +61,7 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
       const l = levelResolver.resolve({ key, modelId });
       return { level: l.level, basis: l.basis, unmeasured: l.unmeasured === true };
     },
-    connections: { view: () => ctx.connections.view().map((c) => ({ agentId: c.agentId, name: c.name, state: c.state })), connect: (a) => ctx.connections.connect(a) },
+    connections: { view: () => ctx.connections.view().map((c) => { const b = blockedOf(c); return { agentId: c.agentId, name: c.name, state: c.state, note: c.note, ...(b !== null ? { blocked: b } : {}), ...(c.explain !== undefined ? { explain: c.explain } : {}) }; }), connect: (a) => ctx.connections.connect(a) },
     desktop: desktopServiceFrom(ctx.desktop),
     desktopConsent: () => ctx.routerSettings.desktopConsent,
     catalog: () => liveExposure(ctx, inventory),
@@ -69,6 +70,7 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
       const r = ctx.router;
       const report = await inventory.get(false);
       const cs = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), desktop: () => ctx.desktop.readyApps() });
+      ctx.modelRouter.noteCandidateWays(cs);
       return cs.map((c) => ({ app: c.app, state: c.state, routable: c.routable, via: c.via }));
     },
     // Planning only: dryRun is forced, so the runner classifies each target and calls nothing.

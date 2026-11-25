@@ -373,7 +373,8 @@ function Handle($req) {
       $name = [string]$e.Current.Name
       if ($name -match '(?i)regenerat|retry|try again|redo|delete|remove|clear chat|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe|get (plus|pro)') { Fail 'REFUSED' ('"' + $name + '" is never clicked') }
       if (-not $e.Current.IsEnabled) { Fail 'REFUSED' 'the control is disabled' }
-      Assert-Guard $req.guard
+      # background: the pattern acts on the control itself (no key, no mouse), so the foreground window does not matter.
+      if (-not $req.background) { Assert-Guard $req.guard }
       $ip = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return @{ invoked = $name } }
       $sp = $null

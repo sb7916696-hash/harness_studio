@@ -13,6 +13,10 @@ import crypto from "node:crypto";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { parseReply, textModePrompt } from "./cli-text.js";
 import { createRunSandbox, forbiddenIn } from "./run-sandbox.js";
+import { COOKBOOK } from "../connectors/cookbook.js";
+import { launchSpec } from "../connectors/deps.js";
+import { renderTerminal } from "../connectors/runner.js";
+import { unwrapShim } from "../agents.js";
 
 interface Pty {
   onData(cb: (d: string) => void): void;
@@ -38,7 +42,30 @@ export const SETUP_SCREEN = /\b(?:sign[ -]?in|log[ -]?in|login|authenticate|api 
 export const URL_OFFER = /https?:\/\/\S+[\s\S]*\b(?:open|visit|browser|authori[sz]e|sign|key|token|get)\b|\b(?:open|visit|browser|authori[sz]e|sign|key|token|get)\b[\s\S]*https?:\/\/\S+/i;
 
 /** A screen that is clearly waiting for a message: its last line ends in a prompt character, or it invites one in words. */
+const PROMPT_RES = COOKBOOK.repl.promptRegexes.map((r) => new RegExp(r));
+
+/**
+ * The screen as a person sees it (carriage-return overwrites applied, escapes gone, trailing blank rows dropped): on Windows ConPTY repaints
+ * every row, so a prompt arrives as ">" followed by blank rows and loses its trailing space; a prompt regex only fits after that is removed.
+ */
+export const screenOf = (raw: string): string => renderTerminal(stripTerminal(raw));
+
+/** The last visible line is a prompt of the generic REPL kinds the connector cookbook lists. */
+export const atPrompt = (raw: string): boolean => {
+  const t = screenOf(raw);
+  return PROMPT_RES.some((r) => r.test(t));
+};
+
+/** How the program is started in the terminal: an npm shim runs as the script it wraps, a .cmd/.bat through cmd.exe, a .ps1 through PowerShell (connectors/deps.ts launchSpec). */
+export function ptyLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform): { file: string; args: string[] } {
+  const shim = platform === "win32" ? unwrapShim(file) : null;
+  if (shim !== null) return { file: shim.command, args: [...shim.prefix, ...args] };
+  const l = launchSpec(file, args, platform);
+  return { file: l.cmd, args: l.args };
+}
+
 export function waitsForInput(screen: string): boolean {
+  if (atPrompt(screen)) return true;
   const lines = screen.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
   const last = lines.at(-1) ?? "";
   if (/[>›❯»]\s*[│|]?\s*$/.test(last)) return true;
@@ -53,12 +80,12 @@ async function loadPty(): Promise<PtyModule> {
   return mod.default ?? mod;
 }
 
-/** Waits until nothing new has been printed for `quietMs` (or `maxMs` in all). */
-function quiet(last: () => number, quietMs: number, maxMs: number, signal: AbortSignal): Promise<void> {
+/** Waits until nothing new has been printed for `quietMs` (or `maxMs` in all); `early` ends it sooner once the screen has been still for 600 ms (a prompt is showing). */
+function quiet(last: () => number, quietMs: number, maxMs: number, signal: AbortSignal, early?: () => boolean): Promise<void> {
   const started = Date.now();
   return new Promise((resolve) => {
     const tick = setInterval(() => {
-      if (signal.aborted || Date.now() - last() >= quietMs || Date.now() - started >= maxMs) {
+      if (signal.aborted || Date.now() - last() >= quietMs || Date.now() - started >= maxMs || (early !== undefined && Date.now() - last() >= 600 && early())) {
         clearInterval(tick);
         resolve();
       }
@@ -79,7 +106,8 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
     return;
   }
   try {
-    pty = (await load()).spawn(command.file, command.args, { name: "xterm-256color", cols: 220, rows: 60, cwd, env: { ...env, ...sandbox.env(), TERM: "xterm-256color" }, useConpty: true });
+    const launch = ptyLaunch(command.file, command.args);
+    pty = (await load()).spawn(launch.file, launch.args, { name: "xterm-256color", cols: 220, rows: 60, cwd, env: { ...env, ...sandbox.env(), TERM: "xterm-256color" }, useConpty: true });
   } catch (e) {
     sandbox.dispose();
     yield { type: "error", error: { kind: "network", detail: "Could not start " + agentId + " in a terminal: " + (e as Error).message } };
@@ -98,7 +126,7 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
   try {
     yield { type: "answered-by", appId: agentId, modelId: null, transport: "PTY", modelSource: "requested" };
     yield { type: "thinking-delta", text: "Driving " + agentId + " through a hidden terminal (it has no other way in)…\n" };
-    await quiet(() => lastOutput, ptyTiming.readyQuietMs, ptyTiming.readyMaxMs, signal);
+    await quiet(() => lastOutput, ptyTiming.readyQuietMs, ptyTiming.readyMaxMs, signal, () => atPrompt(screen) && !SETUP_SCREEN.test(stripTerminal(screen)) && !URL_OFFER.test(stripTerminal(screen)));
     if (exited) {
       yield { type: "error", error: { kind: "network", detail: agentId + " exited in the terminal: " + stripTerminal(screen).trim().slice(-200) } };
       return;

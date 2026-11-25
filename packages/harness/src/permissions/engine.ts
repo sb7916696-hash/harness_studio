@@ -236,6 +236,16 @@ export class PermissionEngine {
     for (const r of opts.rules ?? []) this.pushRule(r);
   }
 
+  /** `/add-dir`: the file tools may use this folder too, for the rest of the session. */
+  addRoot(dir: string): void {
+    this.guard.addRoot(dir);
+  }
+
+  /** The folders the file tools use without asking: the workspace first, then added ones. */
+  get roots(): readonly string[] {
+    return this.guard.roots;
+  }
+
   private pushRule(r: Rule): void {
     const parsed = parseRule(r);
     if (!parsed) {

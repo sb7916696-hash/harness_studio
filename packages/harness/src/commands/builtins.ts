@@ -223,7 +223,7 @@ const EXTRA_COMMANDS: BuiltinCommand[] = [
   },
   {
     name: "vim",
-    description: "Vim editing mode (not available in this terminal; the line editor is the terminal's own)",
+    description: "Vim editing mode (this terminal uses its own line editor, so vim keys are handled by the terminal)",
     run: () => "Vim mode is not built. The terminal's own line editing applies.",
   },
 ];

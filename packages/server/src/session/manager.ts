@@ -35,6 +35,17 @@ import {
   createBuiltinTools,
   createComputerTool,
   createSpillStore,
+  describeSettings,
+  exportTranscript as formatTranscript,
+  formatContext,
+  formatHooks,
+  formatStatus,
+  harnessVersion,
+  listBackground,
+  listBackgroundShells,
+  listOutputStyles,
+  loadLayeredSettings,
+  loadMemoryHierarchy,
   defaultDataDir,
   enabledPluginComponents,
   loadAgents,
@@ -479,6 +490,15 @@ export class SessionRuntime {
       permissions: () => `mode=${this.mode}; session allows: ${this.permissions.sessionRulePatterns().join(", ") || "none"}`,
       mcp: () => this.deps.mcp.list().map((s) => `${s.name} [${s.status}] ${s.tools.length} tools`).join("\n"),
       model: (target) => this.switchModel(target),
+      status: () => this.statusText(),
+      context: () => this.contextText(),
+      config: () => describeSettings(this.layeredSettings()),
+      exportTranscript: (file) => this.exportConversation(file),
+      hooks: () => formatHooks(this.activeHooks(this.deps.trust.isAllowed(this.workspaceRoot))),
+      skills: () => this.skillsText(),
+      addDir: (dir) => this.addFolder(dir),
+      outputStyle: (id) => this.switchOutputStyle(id),
+      tasks: () => this.tasksText(),
     });
 
     if (outcome.kind === "builtin") {
@@ -1160,6 +1180,123 @@ export class SessionRuntime {
     const window = this.lastContextWindow;
     if (window === undefined || window <= 0 || this.lastContextTokens === undefined) return null;
     return { used: this.lastContextTokens, window };
+  }
+
+  private home(): string {
+    return this.deps.userHome ?? os.homedir();
+  }
+
+  private layeredSettings(): ReturnType<typeof loadLayeredSettings> {
+    return loadLayeredSettings({ cwd: this.workspaceRoot, home: this.home(), trusted: this.deps.trust.isAllowed(this.workspaceRoot) });
+  }
+
+  private statusText(): string {
+    const actual = this.actualModel();
+    const trusted = this.deps.trust.isAllowed(this.workspaceRoot);
+    const text = formatStatus({
+      sessionId: this.sessionId,
+      version: harnessVersion,
+      provider: actual.providerId,
+      model: actual.modelId ?? "(default)",
+      mode: this.mode,
+      cwd: this.workspaceRoot,
+      trusted,
+      settingsFiles: this.layeredSettings().sources,
+      mcpServers: this.deps.mcp.list().length,
+      hooks: this.activeHooks(trusted).length,
+      skills: this.skillBodies.size,
+    });
+    const extra = this.permissions.roots.slice(1);
+    return text + (extra.length > 0 ? "\nExtra folders: " + extra.join(", ") : "");
+  }
+
+  private contextText(): string {
+    const home = this.home();
+    const tools = createBuiltinTools({
+      skillBodies: this.skillBodies,
+      subagents: { defs: this.agents.defs, bodies: this.agents.bodies },
+      memory: autoMemoryEnabled(home),
+      lsp: this.lsp,
+    });
+    const measured = this.contextUsage();
+    const text = formatContext({
+      systemPrompt: assembleSystemPrompt({ workspaceRoot: this.workspaceRoot, mode: this.mode, skillBodies: this.skillBodies, userHome: home }).systemPrompt,
+      toolSchemasChars: JSON.stringify(tools.map((t) => t.name + t.description)).length,
+      history: this.loadHistory(),
+      contextWindow: measured?.window ?? 0,
+      memoryFiles: loadMemoryHierarchy(this.workspaceRoot, home).files.map((f) => f.path),
+    });
+    return measured === null
+      ? text
+      : text + "\nLast request, as the provider counted it: " + measured.used.toLocaleString("en-US") + " of " + measured.window.toLocaleString("en-US") + " tokens.";
+  }
+
+  private skillsText(): string {
+    const skills = [...this.skillBodies.values()];
+    if (skills.length === 0) return "No skills installed.";
+    return ["Skills (" + skills.length + "):", ...skills.map((b) => "- " + b.id + (b.description !== "" ? ": " + b.description : ""))].join("\n");
+  }
+
+  /** `/export [file]`: the whole saved conversation as Markdown, in the workspace. */
+  private exportConversation(file: string | undefined): string {
+    const root = path.resolve(this.workspaceRoot);
+    const name = file !== undefined && file !== "" ? file : "session-" + this.sessionId + ".md";
+    const target = path.resolve(root, name);
+    const rel = path.relative(root, target);
+    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) throw badRequest("/export writes inside the workspace only: " + root);
+    const history: CanonicalMessage[] = [];
+    for (const message of this.deps.store.listMessagesAfter(this.sessionId, 0)) {
+      const parsed = MessageSchema.safeParse({ id: message.id, role: message.role, blocks: parseBlocks(message.blocks_json) });
+      if (parsed.success) history.push(parsed.data);
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, formatTranscript(history, this.row().title ?? "Session " + this.sessionId), "utf-8");
+    return "Exported " + history.length + " messages to " + target;
+  }
+
+  /** `/add-dir <path>`: the file tools may use this folder without asking, for this session only. */
+  private addFolder(dir: string): string {
+    const abs = path.resolve(this.workspaceRoot, dir);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return "Not a folder: " + abs;
+    if (this.permissions.roots.some((r) => path.resolve(r) === abs)) return "Already available: " + abs;
+    this.permissions.addRoot(abs);
+    return "Added " + abs + ". The file tools can use it without asking, for this session.";
+  }
+
+  private switchOutputStyle(id: string | undefined): string {
+    const home = this.home();
+    const styles = listOutputStyles(home);
+    const file = path.join(home, ".harness", "settings.json");
+    let doc: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) doc = parsed as Record<string, unknown>;
+    } catch { /* no settings yet */ }
+    const current = typeof doc.outputStyle === "string" ? doc.outputStyle : "default";
+    if (id === undefined) {
+      return ["Output styles (current: " + current + "); switch with /output-style <id>:", ...styles.map((s) => "- " + s.id + (s.id === current ? " (current)" : "") + ": " + s.description)].join("\n");
+    }
+    if (!styles.some((s) => s.id === id)) return "Unknown style \"" + id + "\". Available: " + styles.map((s) => s.id).join(", ");
+    doc.outputStyle = id;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(doc, null, 2), "utf-8");
+    this.loopStale = true;
+    return "Output style set to " + id + ". It applies from your next message.";
+  }
+
+  private tasksText(): string {
+    const shells = listBackgroundShells();
+    const jobs = listBackground(this.home());
+    const lines: string[] = [];
+    for (const s of shells) {
+      lines.push("- " + s.id + "  " + (s.running ? "running" : "exited " + String(s.exitCode)) + "  pid " + s.pid + "  " + s.command);
+    }
+    for (const j of jobs) {
+      lines.push("- " + j.id + "  " + (j.running ? "running" : "finished") + "  pid " + j.pid + "  " + j.task);
+    }
+    const queued = this.queued.length;
+    if (queued > 0) lines.push("Queued in this session: " + queued);
+    return lines.length === 0 ? "No background commands or jobs." : ["Background commands and jobs:", ...lines].join("\n");
   }
 
   private async doctor(): Promise<string> {

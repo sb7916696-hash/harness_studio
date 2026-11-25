@@ -346,3 +346,16 @@ between benchmark and training tasks.
 [14] A Contextual-Bandit Approach to Personalized News Article Recommendation (LinUCB), arXiv 1003.0146 - https://arxiv.org/abs/1003.0146 (WWW 2010)
 [15] RouteLLM: Learning to Route LLMs with Preference Data, arXiv 2406.18665 - https://arxiv.org/abs/2406.18665 (Jun 2024, v4 Feb 2025; ICLR 2025)
 [16] A Survey of Sim-to-Real Methods in RL, arXiv 2502.13187 - https://arxiv.org/pdf/2502.13187 (Feb 2025)
+
+## Measured evidence: brain model selection (2026-11-25, local live)
+
+The routing brain was chosen by measurement, not assumption. Protocol, tables and caveats are in `docs/engineering/live/brain-model-selection.md`; raw rows in
+`docs/engineering/live/data/model_eval_*.json`. The evaluation reward is the RLVR composite of `packages/server/src/rlvr/rewards.ts` (`DEFAULT_WEIGHTS`), mirrored in
+`scripts/live/model_eval_report.py` and checked weight by weight (outcome 1.0, tool 0.05, schema 0.05, routing 0.20, latency 0.05, fallback 0.05; quota/repair are 0
+for a routing decision; shaping cap 0.1; over-provisioning 0.25 per level). The verdict is the hand label, checked by the harness, never by a model.
+
+Held-out (70 items) composite reward: Qwen3.5 4B 1.04, Spark-X2.5 4B 0.94, Qwen3 4B 0.91, BotPsy 0.8B 0.82, Qwen3.5 2B 0.80. Decision accuracy (95% Wilson): Qwen3.5 4B 0.86
+(0.76-0.92), Spark 0.84 (0.74-0.91), Qwen3 4B 0.77, BotPsy 0.73 (0.61-0.82), Qwen3.5 2B 0.73. Intent accuracy: 0.99 / 0.93 / 0.81 / 0.51 / 0.73. Nested tool-call validity:
+0.94 / 0.33 / 0.15 / 0.00 / 0.60. Intent calibration (ECE): 0.06 / 0.09 / 0.13 / 0.31 / 0.12. Honest limits: n = 70 so differences under about 0.10 in decision accuracy are
+within noise (Qwen3.5 4B vs Spark on decision accuracy is such a case); greedy decoding makes the 3 trials identical; latency was measured on a CPU shared with other jobs;
+Phi-4-mini, Qwen3 4B Instruct 2507 and Granite 4.0 micro were not evaluated (owner decision) and Llama 3.2 3B was blocked by a tool-call parse error (HTTP 500).

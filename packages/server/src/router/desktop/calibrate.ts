@@ -38,6 +38,8 @@ export interface ConverseOptions {
   /** Start a fresh chat first, with this shortcut (only when the profile or the registry has one). */
   newChatShortcut?: string | null;
   onStage?: (s: Stage) => void;
+  /** No focus change and no key: the prompt goes in through the value pattern and is sent by invoking a send control. Fails (NO_SEND) when that is not possible. */
+  background?: boolean;
 }
 
 export interface Learned {
@@ -123,7 +125,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     }
   };
 
-  await stage("foreground", () => foregroundWindow(driver, win), () => "the app's window is in front");
+  if (opts.background !== true) await stage("foreground", () => foregroundWindow(driver, win), () => "the app's window is in front");
   let snap = await stage("snapshot", () => readyWindow(driver, win, signal), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
@@ -142,7 +144,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
 
   const before = contentLines(snap.nodes);
   const promptKey = norm(prompt).slice(0, 30);
-  const modes: Array<"value" | "paste"> = profile?.insert === "paste" ? ["paste"] : profile?.insert === "value" ? ["value", "paste"] : ["value", "paste"];
+  const modes: Array<"value" | "paste"> = opts.background === true ? ["value"] : profile?.insert === "paste" ? ["paste"] : profile?.insert === "value" ? ["value", "paste"] : ["value", "paste"];
   let usedInsert: "value" | "paste" = "value";
   let usedSend: SendWay | null = null;
   let clipboardRestored = true;
@@ -168,9 +170,11 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
 
     const ways: SendWay[] = [];
     const add = (w: SendWay) => { if (!ways.some((x) => sameWay(x, w))) ways.push(w); };
-    if (profile !== null) add(profile.send);
-    add({ method: "enter" });
-    add({ method: "ctrl-enter" });
+    if (opts.background !== true) {
+      if (profile !== null) add(profile.send);
+      add({ method: "enter" });
+      add({ method: "ctrl-enter" });
+    }
     // The buttons are looked for after the keys failed: a Send button is often enabled only once the text is in.
     let buttonsAdded = false;
     for (let w = 0; ; w++) {
@@ -190,7 +194,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
           target = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes) ?? target;
           const b = sendButtons(snap.nodes, target).find((x) => (way.button?.automationId !== "" && x.node.automationId === way.button?.automationId) || norm(x.node.name) === norm(way.button?.name ?? ""));
           if (b === undefined) throw new DesktopRunError("NO_SEND", "the send button is not there");
-          await guarded(driver.invoke(win, snap.seq, b.node.id));
+          await guarded(driver.invoke(win, snap.seq, b.node.id, opts.background === true ? { background: true } : undefined));
         } else {
           await guarded(driver.press(win, way.method === "enter" ? "ENTER" : "CTRL+ENTER", { snapshot: snap.seq, id: input!.id }));
         }

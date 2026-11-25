@@ -332,6 +332,12 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     void ctx.connections.connectAll(scan.agents.map((a) => ({ id: a.id, name: a.name, ready: a.ready, version: versions.get(a.id) ?? "?" })), { force: true });
     return reply.code(202).send({ ok: true });
   });
+  // A CLI the user names by hand: probed (read-only), connected, its profile stored. needs-login / needs-payment come back as states.
+  app.post("/api/router/connections/command", async (request, reply) => {
+    const { command, force } = parseBody(z.object({ command: z.string().min(1).max(260).regex(/^[\w.:\\/ -]+$/), force: z.boolean().optional() }), request.body);
+    const c = await ctx.connections.addCommand(command, { force: force === true });
+    return reply.send({ agentId: c.agentId, state: c.state, transport: c.transport, note: c.note, explain: c.explain ?? [] });
+  });
   app.post("/api/router/cli/cooldown/clear", async (request, reply) => {
     const { key } = parseBody(z.object({ key: z.string().min(3).max(300) }), request.body);
     ctx.router.wake(key);

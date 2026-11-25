@@ -80,6 +80,27 @@ rule-based routing, when the worker is missing, exits, does not become ready, is
 protocol error kills the worker; one crash in the middle of a request restarts it once and retries
 that request. Cancellation by the caller is rethrown, not turned into a fallback.
 
+### Distinct failure causes (`cause`)
+
+OpenClaw's host contract has only three provider reasons (`transport`, `unsupported-input`, `invalid-response`), so the legacy `reason`
+is unchanged and a distinct `cause` travels beside it, additively, on the `unavailable` outcome (`{status, reason, cause}`):
+
+| `cause`          | legacy `reason`  | meaning                                                                                                              |
+| ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `low_confidence` | transport        | the model answered but its own token confidence was below the worker floor (`VCI_LLAMA_MIN_CONFIDENCE`, default 0.5) |
+| `timeout`        | transport        | no answer within `requestTimeoutMs`, or the worker's own `VCI_LLAMA_TIMEOUT_S`                                       |
+| `unreachable`    | transport        | worker missing/crashed/closed, or the model server (llama-server) did not answer at start-up                         |
+| `invalid_reply`  | invalid-response | protocol error or a reply outside the fixed vocabulary                                                               |
+| `unsupported`    | unsupported-input| question/label set/size not served by this provider                                                                  |
+| `circuit_open`   | transport        | after 2 consecutive `unreachable` failures the provider answers at once (no worker start) for a 10 s cooldown        |
+
+`VCI_LLAMA_WAIT_S` (worker environment, default 3 s) is how long a fresh worker waits for llama-server at start-up before it reports
+`unreachable`, so a stopped model server is reported in seconds instead of after each request's full timeout.
+
+**Diagnostics file.** Set `diagnosticsFile` (optional, JSONL path) and every failed decision appends one line
+`{at, key, cause, reason, workerCode?, latencyMs}`; `key` is the first 16 hex of sha256 of the request text (the text itself is never
+stored). The file is bounded (cut to the last 200 lines past 256 KB) and writing never throws. The harness reads it to show the real cause.
+
 ## Privacy and safety
 
 - Request text is untrusted data. It is sent to the worker only as the `request` string, and every

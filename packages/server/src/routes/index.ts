@@ -47,6 +47,6 @@ export function registerRoutes(app: FastifyInstance, ctx: ServerContext): void {
   registerRlvrRoutes(app, ctx);
   registerBenchmarkRoutes(app, ctx);
   // Every model this computer can reach: the pool's list, the router's live state, the Gateway when it is a provider, ready desktop apps.
-  const inventory = registerInventoryRoutes(app, { router: ctx.router, openclaw: ctx.openclaw, get desktop() { return ctx.desktop; }, modelPool: ctx.modelPool });
+  const inventory = registerInventoryRoutes(app, { router: ctx.router, openclaw: ctx.openclaw, get desktop() { return ctx.desktop; }, modelRouter: ctx.modelRouter, modelPool: ctx.modelPool });
   registerAutopilotRoutes(app, ctx, inventory);
 }

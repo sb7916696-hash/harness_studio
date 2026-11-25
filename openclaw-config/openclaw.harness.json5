@@ -17,8 +17,8 @@
         config: {
           python: "python",
           cwd: "C:/REA-ClaudeCode/harness-studio",
-          backend: "hf-llm",
-          model: "Qwen/Qwen2.5-0.5B-Instruct",
+          backend: "llama-server", // Qwen3.5 4B via openclaw-config/start-llama-server.ps1 (docs/engineering/live/brain-model-selection.md); fallback BRAIN_MODEL=botpsy-0.8b
+          model: "http://127.0.0.1:8089",
           threads: 4,
           startupTimeoutMs: 120000,
           requestTimeoutMs: 20000,

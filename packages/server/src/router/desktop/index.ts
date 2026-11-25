@@ -9,7 +9,8 @@ import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 import { CdpDriver } from "./cdp-driver.js";
-import { endpointAnswers, launchDebuggable } from "./cdp-launch.js";
+import { freePort, launchDebuggable } from "./cdp-launch.js";
+import { planForApp } from "./connector-bridge.js";
 import { HybridDesktopDriver } from "./hybrid-driver.js";
 
 export { DesktopManager, desktopConnectability, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
@@ -72,7 +73,18 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     driver,
     ...(w.driver === undefined ? { launcher: async (app) => {
       if (app.path == null) return { ok: false, status: "NO_PATH", reason: "the program's path is unknown; scan the system first" };
-      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running });
+      // What the install folder says decides how a debuggable instance is started (flag for Electron/Chromium, the environment variable for a pure WebView2 host),
+      // and an app whose folder shows a non-Chromium framework is not relaunched at all: a DevTools port would never open.
+      const planned = await planForApp({ exePath: app.path }, { timeoutMs: 1500, relaunchPort: await freePort() }).catch(() => null);
+      if (planned !== null) {
+        const fws = planned.evidence.frameworks.map((f) => f.framework);
+        if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) return { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" };
+      }
+      const wv = planned?.plan.ways.find((w) => w.mechanism === "webview2-cdp" && w.ready === "needs-relaunch");
+      const hasFlagWay = planned?.plan.ways.some((w) => w.mechanism === "electron-cdp") === true;
+      const env = wv !== undefined && !hasFlagWay ? (wv.data["env"] as Record<string, string> | undefined) : undefined;
+      const wvPort = wv !== undefined && !hasFlagWay ? (wv.data["port"] as number | undefined) : undefined;
+      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running, ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       return r;
     } } : {}),

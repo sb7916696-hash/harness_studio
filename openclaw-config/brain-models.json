@@ -1,6 +1,6 @@
 {
-  "_doc": "Registry of the GGUF models the local brain (llama-server on 127.0.0.1:8089) can serve. Used by start-llama-server.ps1 (-Model <name>) and scripts/live/model_eval.py. `default` is what start-botpsy-llama-server.ps1 (the launcher scripts/stack.mjs calls) starts when BRAIN_MODEL is not set. `sampler` = server-side defaults from the model card (the decision backend overrides temperature to 0 per request). `ctx` is a deliberate CPU budget (OpenClaw's brain-agent prompt is about 8k tokens). Evidence for the default: docs/engineering/live/brain-model-selection.md.",
-  "default": "botpsy-0.8b",
+  "_doc": "Registry of the GGUF models the local brain (llama-server on 127.0.0.1:8089) can serve. Used by start-llama-server.ps1 (-Model <name>) and scripts/live/model_eval.py. `default` is what start-botpsy-llama-server.ps1 (the launcher scripts/stack.mjs calls) starts when BRAIN_MODEL is not set. `sampler` = server-side defaults from the model card (the decision backend overrides temperature to 0 per request). `ctx` is a deliberate CPU budget (OpenClaw's brain-agent prompt is about 8k tokens). `default` is Qwen3.5 4B (measured winner); BotPsy 0.8B is the documented fallback (BRAIN_MODEL=botpsy-0.8b). Evidence for the default: docs/engineering/live/brain-model-selection.md.",
+  "default": "qwen3.5-4b",
   "models": {
     "botpsy-0.8b": {
       "gguf": "D:\\models\\botpsy-0.8b\\botpsy-0.8b-q8_0.gguf",
@@ -51,6 +51,33 @@
       "license": "MIT",
       "source": "unsloth/Phi-4-mini-instruct-GGUF@78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
       "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+    },
+    "spark-x2.5-4b": {
+      "gguf": "D:\\models\\Spark-X2.5-4B-Q5_K_M.gguf",
+      "alias": "spark-x2.5-4b",
+      "display": "Spark-X2.5 4B (Q5_K_M, user-provided)",
+      "ctx": 16384,
+      "sampler": ["--temp", "1.0", "--top-p", "0.95"],
+      "license": "Apache-2.0 (upstream model card XHToken/Spark-X2.5-4B; the GGUF has no license field)",
+      "source": "user-provided file already on disk (not downloaded by us); upstream https://huggingface.co/XHToken/Spark-X2.5-4B, arch spark2_5, post-trained from XHToken/Spark-X2.5-4B-Base"
+    },
+    "qwen3-4b": {
+      "gguf": "D:\\models\\Qwen3-4B-Q4_K_M.gguf",
+      "alias": "qwen3-4b",
+      "display": "Qwen3 4B (Q4_K_M, user-provided)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.7", "--top-p", "0.8", "--top-k", "20"],
+      "license": "Apache-2.0 (upstream Qwen3 licence; the GGUF has no license field)",
+      "source": "user-provided file already on disk (not downloaded by us); GGUF name 'Qwen3 4B Instruct Awq', arch qwen3, not a coder model"
+    },
+    "llama-3.2-3b": {
+      "gguf": "D:\\models\\Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+      "alias": "llama-3.2-3b",
+      "display": "Llama 3.2 3B Instruct (Q4_K_M, user-provided)",
+      "ctx": 16384,
+      "sampler": ["--temp", "0.6", "--top-p", "0.9"],
+      "license": "Llama 3.2 Community License (GGUF general.license = llama3.2)",
+      "source": "user-provided file already on disk (not downloaded by us); arch llama"
     },
     "granite-4.0-micro": {
       "gguf": "D:\\models\\granite-4.0-micro\\granite-4.0-micro-Q4_K_M.gguf",

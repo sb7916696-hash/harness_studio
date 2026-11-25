@@ -131,6 +131,10 @@ export interface LaunchOptions {
   waitMs?: number;
   /** Whether the program is already running (then a second instance is the only thing that can be tried). */
   alreadyRunning?: boolean;
+  /** Extra environment for the new instance (the WebView2 route: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=N). */
+  env?: Record<string, string>;
+  /** Do not add `--remote-debugging-port` to the command line (the port is opened through `env` instead). */
+  noFlag?: boolean;
   /** Called with the child so a test can clean up exactly it. */
   onChild?: (pid: number) => void;
 }
@@ -143,7 +147,7 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
   if (!fs.existsSync(o.exePath)) return { ok: false, status: "NO_PATH", reason: "the program's file was not found at " + o.exePath };
   const port = o.port ?? (await freePort());
   let exited: number | null = null;
-  const child = spawn(o.exePath, ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port, ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false });
+  const child = spawn(o.exePath, [...(o.noFlag === true ? [] : ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port]), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
   child.on("exit", (code) => { exited = code ?? 0; });
   child.on("error", () => { exited = -1; });
   child.unref();

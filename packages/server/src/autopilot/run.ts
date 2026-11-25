@@ -6,7 +6,7 @@ import { saveState } from "./state.js";
 import { APP_REGISTRY } from "../desktop-scan.js";
 import {
   BENCHMARK_FRESH_MS, BENCHMARK_RETRY_MS, DEFAULT_TIMEOUTS, DESKTOP_RETRY_MS, FAILING_SOURCE_AFTER, INVENTORY_FRESH_MS, SCAN_FRESH_MS,
-  type AutopilotDeps, type AutopilotState, type CliAgentRef, type InventoryApp, type LevelCounts, type NewSince, type Report, type ReportFacts,
+  type AutopilotDeps, type AutopilotState, type CliAgentRef, type ConnectionRow, type InventoryApp, type LevelCounts, type NewSince, type Report, type ReportFacts,
   type ScanOutput, type StepId, type StepResult, type Trigger,
 } from "./types.js";
 
@@ -37,6 +37,27 @@ function withTimeout<T>(work: Promise<T>, ms: number, signal: AbortSignal, label
 }
 
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+
+/**
+ * needs-login and needs-payment are states of a connection, not failures: they go to the report's waiting lists (with the connector
+ * layer's explanation when there is one), and never make a step fail.
+ */
+export function noteBlocked(facts: ReportFacts, agents: Array<{ id: string; name: string }>, rows: ConnectionRow[]): void {
+  for (const a of agents) {
+    const v = rows.find((c) => c.agentId === a.id);
+    if (v === undefined) continue;
+    const blocked = v.blocked ?? (v.state === "not signed in" || v.state === "needs sign-in" ? "needs-login" : null);
+    if (blocked === "needs-login" && !facts.signInNeeded.some((x) => x.id === a.id)) facts.signInNeeded.push({ id: a.id, name: a.name });
+    if (blocked === "needs-payment") {
+      facts.paymentNeeded ??= [];
+      if (!facts.paymentNeeded.some((x) => x.id === a.id)) facts.paymentNeeded.push({ id: a.id, name: a.name, note: v.note ?? "" });
+    }
+    if (v.explain !== undefined && v.explain.length > 0) {
+      facts.connectionExplain = (facts.connectionExplain ?? []).filter((x) => x.id !== a.id);
+      facts.connectionExplain.push({ id: a.id, name: a.name, state: v.state, explain: v.explain });
+    }
+  }
+}
 
 export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cache: RunCache, opts: RunOptions): Promise<{ report: Report; state: AutopilotState }> {
   const startedAt = deps.now();
@@ -148,20 +169,18 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
       const known = state.apps[a.id];
       return known === undefined || known.version !== a.version || !connected.has(a.id);
     });
-    for (const a of scan.agents) facts.signInNeeded.push(...((connected.get(a.id) === "not signed in" || connected.get(a.id) === "needs sign-in") ? [{ id: a.id, name: a.name }] : []));
+    noteBlocked(facts, scan.agents, deps.connections.view());
     if (todo.length === 0) return { status: "skipped", summary: scan.agents.length === 0 ? "no command-line agents found" : "no new or changed command-line agent (" + scan.agents.length + " already wired)", details: {} };
     if (deps.dryRun === true) return { status: "skipped", summary: "dry run: would connect " + todo.map((a) => a.name).join(", "), details: { wouldConnect: todo.map((a) => a.id) } };
     const results = await Promise.all(todo.map((a) => deps.connections.connect(a).then(() => ({ id: a.id, ok: true }), (e: unknown) => ({ id: a.id, ok: false, error: (e as Error).message }))));
     const after = new Map(deps.connections.view().map((c) => [c.agentId, c.state]));
     facts.signInNeeded.length = 0;
-    for (const a of scan.agents) if (after.get(a.id) === "not signed in" || after.get(a.id) === "needs sign-in") facts.signInNeeded.push({ id: a.id, name: a.name });
+    facts.paymentNeeded = [];
+    noteBlocked(facts, scan.agents, deps.connections.view());
     const bad = results.filter((r) => !r.ok);
     return { status: bad.length === results.length ? "failed" : "ok", summary: results.length - bad.length + " of " + results.length + " connected through the usual ladder: " + todo.map((a) => a.name + " " + (after.get(a.id) ?? "?")).join(", "), details: { states: Object.fromEntries(todo.map((a) => [a.id, after.get(a.id) ?? null])) } };
   });
-  for (const a of scan.agents) {
-    const v = deps.connections.view().find((c) => c.agentId === a.id);
-    if ((v?.state === "not signed in" || v?.state === "needs sign-in") && !facts.signInNeeded.some((x) => x.id === a.id)) facts.signInNeeded.push({ id: a.id, name: a.name });
-  }
+  noteBlocked(facts, scan.agents, deps.connections.view());
 
   // 6. desktop wiring: "Allow desktop control" is on by default (owner decision); off by the user means nothing here, and a per-app switch can still exclude one app.
   await run("desktop-wiring", async () => {

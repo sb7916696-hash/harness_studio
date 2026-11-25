@@ -40,7 +40,9 @@ time-limited daily window, 0 = used up). For a route request `candidates` may be
 
 - `reply` is what the model wrote (validated against `vci_brain/integration/schemas/route_reply|error_reply|brief.schema.json`). `decision` is the
   deterministic result of `resolve()` and is the only thing a caller should act on. A reply that fails validation, or a backend failure, gives
-  `ok:false` with a `code` (`invalid_reply`, `unsupported_task`, `model_error`, `bad_request`, `timeout`); the caller then falls back to the
+  `ok:false` with a `code` (`invalid_reply`, `unsupported_task`, `model_error`, `bad_request`, `timeout`, `low_confidence`, and, additively,
+  `unreachable`: the llama-server backend could not reach its model server within `VCI_LLAMA_WAIT_S`, default 3 s, at start-up; the OpenClaw
+  plugin maps these to a distinct `cause`, see openclaw-plugin/vci-router/README.md); the caller then falls back to the
   rule-based router. The worker never throws away its process on a bad request and never prints anything but protocol lines to stdout.
 - `info` returns `{"backend","model","parameters","license","device","ready":true,"tasks":["route","error"],"loaded_ms"}`.
 - Requests are limited to 64 KB per line; request text is untrusted data (it can contain injected instructions: the model's answer is checked,

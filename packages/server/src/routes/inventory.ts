@@ -15,6 +15,8 @@ export interface InventoryContext {
   openclaw?: { settings(): { enabled: boolean; useProvider: boolean }; client(timeoutMs?: number): { models(call?: { timeoutMs?: number }): Promise<Array<{ id: string }>> } };
   /** The desktop manager (optional): allowed and connected apps become candidates. */
   desktop?: { readyApps(): Array<{ id: string; name: string }> };
+  /** The model router (optional): told which way each candidate chose and why, so its ranking explains it. */
+  modelRouter?: { noteCandidateWays(cs: Array<{ app: string; way?: string | undefined; wayReason?: string | undefined }>): void };
   modelPool: { view(): { models: Array<{ agentId: string; modelId: string; label: string; access: string; contextWindow: number | null; tools: boolean | null; reasoning: boolean | null; gone: boolean; state: string; reason: string; probe?: { ok: boolean } }>; agents: Array<{ agentId: string; name: string }> } };
 }
 
@@ -54,6 +56,7 @@ export function registerInventoryRoutes(app: FastifyInstance, ctx: InventoryCont
     const report = await service.get(false);
     const r = ctx.router; // methods live on the prototype, so each is bound, not spread
     const candidates = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), ...(ctx.desktop !== undefined ? { desktop: () => ctx.desktop!.readyApps() } : {}) });
+    ctx.modelRouter?.noteCandidateWays(candidates);
     return redactDeep({ generatedAt: report.generatedAt, candidates, wire: toWireCandidates(candidates) });
   });
   return service;

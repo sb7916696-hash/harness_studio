@@ -159,6 +159,17 @@ export function planDesktop(ev: DesktopEvidence, opts: DesktopPlanOptions = {}):
   if (ev.uia !== null || ev.frameworks.length > 0) {
     ways.push(way("clipboard-sendinput", "clipboard", "clipboard + SendInput (last resort)", { explain: ["works on any focused window but blind: cannot read a reply back without OCR"] }));
     ways.push(way("ocr-vision", "ocr", "OCR / vision on screenshots", { explain: ["last resort for apps without an accessibility tree; needs a vision model; not implemented yet"] }));
+    // The universal last resort, after every protocol way: operate the window like a person. Not offered for a window with nothing to read or type into.
+    if (!gameOnly) {
+      ways.push(way("human-like", "human-like", "operate the window like a person (last resort)", {
+        data: { modes: ["background", "brief-foreground"], readBack: ["uia-text", "clipboard-copy"], ocr: "not implemented" },
+        explain: [
+          "finds the message box, puts the prompt in (UIA value pattern, else clipboard paste with the clipboard saved and restored), sends, waits for the reply to settle and reads only text that was not there before",
+          "background (no focus change, no key) when the app allows the UIA value + invoke patterns; otherwise the window comes forward briefly and the previous window is restored: the mode used is always recorded",
+          ...(ev.uiaOpaque ? ["the accessibility tree is nearly empty: the reply cannot be read as text; it would need a clipboard copy or OCR (OCR is not implemented)"] : []),
+        ],
+      }));
+    }
   }
   ways.sort((a, b) => a.rank - b.rank);
   const usable = ways.filter((w) => w.implemented && w.mechanism !== "clipboard-sendinput");

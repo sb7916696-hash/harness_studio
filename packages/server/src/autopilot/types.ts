@@ -88,6 +88,11 @@ export interface ConnectionRow {
   agentId: string;
   name: string;
   state: string;
+  /** Waiting for the user's account, not broken (a state, never a failure). */
+  blocked?: "needs-login" | "needs-payment";
+  /** The connector layer's plan explanation and one line per way. */
+  explain?: string[];
+  note?: string;
 }
 
 export interface BrainOutput {
@@ -152,6 +157,10 @@ export interface LevelCounts {
 export interface ReportFacts {
   desktopApps: number;
   signInNeeded: Array<{ id: string; name: string }>;
+  /** CLIs that need credits or a payment in their own app: a state to show, never a failure (THE-VEL pays nothing). */
+  paymentNeeded?: Array<{ id: string; name: string; note: string }>;
+  /** Why each connection is what it is (the connector layer's explanation), for agents that have one. */
+  connectionExplain?: Array<{ id: string; name: string; state: string; explain: string[] }>;
   failingSources: Array<{ id: string; failures: number; error: string }>;
   /** Installed apps with no working control interface, and why (UNCONNECTABLE). */
   unconnectable?: Array<{ id: string; name: string; why: string }>;

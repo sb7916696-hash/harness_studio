@@ -38,7 +38,7 @@ const templateFile = path.join(root, "openclaw-config", "openclaw.template.json5
 const serverEntry = path.join(root, "packages", "server", "dist", "start.js");
 const uiDir = path.join(root, "packages", "web", "dist");
 const llamaScript = path.join(root, "openclaw-config", "start-botpsy-llama-server.ps1");
-const llamaPidFile = path.join(process.env.BOTPSY_LOG_DIR ?? "D:\models\botpsy-0.8b\logs", "llama-server.pid");
+const llamaPidFile = path.join(process.env.BOTPSY_LOG_DIR ?? "D:/models/botpsy-0.8b/logs", "llama-server.pid");
 
 const argv = process.argv.slice(2);
 const command = argv[0] !== undefined && !argv[0].startsWith("--") ? argv[0] : "start";

@@ -104,7 +104,8 @@ export type MechanismId =
   | "java-access-bridge"
   | "deeplink"
   | "clipboard-sendinput"
-  | "ocr-vision";
+  | "ocr-vision"
+  | "human-like";
 
 /** Result classes of trying a way. `needs-login` and `needs-payment` are never "failed". */
 export type Outcome = "ok" | "needs-login" | "needs-payment" | "needs-approval" | "failed" | "timeout" | "not-applicable";

@@ -96,3 +96,5 @@ export { combinePrompt, costUsd, initRecord, resultRecord, parseStreamJsonInput,
 export { loadLayeredSettings, mergeSettings, managedSettingsPath, managedDenyRules, describeSettings, type LayeredSettings, type SettingsScope } from "./settings/layers.js";
 export { loadMemoryHierarchy, addQuickMemory, type MemoryHierarchy } from "./context/memory-hierarchy.js";
 export { formatStatus, formatContext, formatUsage, formatHooks, exportTranscript } from "./commands/session-info.js";
+
+export { version as harnessVersion } from "./meta.js";

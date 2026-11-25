@@ -244,8 +244,9 @@ export class UiaDriver implements DesktopDriver {
     await this.call("press", { keys, guard: this.guard(window), ...(focus !== undefined ? { snap: focus.snapshot, node: focus.id } : {}) });
   }
 
-  async invoke(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
-    return (await this.call<{ invoked: string }>("invoke", { snap: snapshot, node: id, guard: this.guard(window) })).invoked;
+  /** `background`: the Invoke pattern acts on the control itself, so no foreground check is needed (no key or mouse event is sent). */
+  async invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return (await this.call<{ invoked: string }>("invoke", { snap: snapshot, node: id, guard: this.guard(window), ...(opts?.background === true ? { background: true } : {}) })).invoked;
   }
 
   async expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {

@@ -110,6 +110,12 @@ export const MECHANISMS: readonly Mechanism[] = [
     implementedInProduct: false, answersPrompts: true, probes: [], reliability: "low", speed: "slow",
     needs: ["a vision model or OCR engine", "a visible window"], failureModes: ["misreads", "slow", "needs the window unobscured"],
   },
+  {
+    id: "human-like", subject: ["desktop"], ease: 90, title: "Human-like last resort: launch/find the window, paste or type the prompt, send, wait for the reply to settle, read the new text back", badge: "DESKTOP", transport: null,
+    implementedInProduct: true, answersPrompts: true, probes: ["desktop-files", "uia-sniff"], reliability: "low", speed: "slow",
+    needs: ["a visible window", "desktop control allowed (single switch)", "for background mode: UIA value + invoke patterns; otherwise the window comes forward briefly"],
+    failureModes: ["no-input-found", "send-not-confirmed", "no-reply", "unreadable (empty accessibility tree)", "foreground could not be restored", "clipboard held by another program"],
+  },
 ];
 
 export const mechanismById = (id: MechanismId): Mechanism => {

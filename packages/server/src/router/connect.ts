@@ -38,6 +38,8 @@ import { cliTextStream, type Way } from "./cli-text.js";
 import { createRunSandbox, ephemeralArgs } from "./run-sandbox.js";
 import { openCodeHandshake, openCodeServerStream } from "./opencode-server.js";
 import { runHeadless, type Runner } from "./transports.js";
+import { profileKey } from "../connectors/index.js";
+import { discoverUnknown, explainPlan, notRunnable, recordProof, registerAgentDef, type UnknownCliHooks, type UnknownCliResult } from "./connector-bridge.js";
 
 /**
  * Whether an agent reached this way could edit files with its own tools: it has no read-only
@@ -58,10 +60,12 @@ export interface WayOption extends Way {
   actsItself?: boolean;
   /** Short name of the way, e.g. "--mode plan · JSON shape · prompt inline". */
   id: string;
+  /** The connector layer's planned-way id this option came from (CLIs found by the generic probes). */
+  plannedId?: string;
 }
 
 /** Raised whenever the ways tried change, so results of an older finder are not kept. */
-export const FINDER_VERSION = 9;
+export const FINDER_VERSION = 10;
 /** How long a connection proved with a real answer is trusted across restarts. */
 export const KEEP_PROVED_MS = 6 * 60 * 60_000;
 
@@ -91,6 +95,17 @@ export interface Connection {
   tried: Array<{ way: string; transport: TransportBadge; command?: string; ok: boolean; ms: number; error?: string; answeredModel?: string | null }>;
   at: number;
   finder?: number;
+  /** Why this connection is what it is: the connector layer's plan explanation and one line per way (autopilot and the inventory report show it). */
+  explain?: string[];
+  /** Set when the CLI is waiting for the user's account, not broken: a state, never a failure. */
+  blocked?: "needs-login" | "needs-payment";
+}
+
+/** Whether a connection is waiting for a sign-in or a payment (explicit, or read from its state and the unavailability behind it). */
+export function blockedOf(c: Pick<Connection, "state" | "unavailable"> & { blocked?: Connection["blocked"] }): "needs-login" | "needs-payment" | null {
+  if (c.blocked !== undefined) return c.blocked;
+  if (c.unavailable?.state === "BILLING_REQUIRED") return "needs-payment";
+  return c.state === "not signed in" || c.state === "needs sign-in" ? "needs-login" : null;
 }
 
 interface ConnectionsFile {
@@ -305,6 +320,20 @@ export interface ConnectHooks {
   onProved?: (agentId: string, modelId: string | null, ms: number) => void;
   /** Codex and the like: what really answers behind them (tests replace it). */
   apiKeyBacking?: (agentId: string) => string | null;
+  /**
+   * The generic connector layer for CLIs the table and catalog do not know (and for known ones whose help shows no way):
+   * read-only probes, a learned profile per CLI, and the ways found. Absent: nothing is probed (tests, and the old behaviour).
+   */
+  unknownCli?: UnknownCliHooks;
+}
+
+/** What a connect call knows about an agent. `command` names a program to probe when the table has no definition for it. */
+export interface ConnectAgent {
+  id: string;
+  name: string;
+  ready: boolean;
+  version: string;
+  command?: string;
 }
 
 /** An agent's error that is about its account, not about the way it was run. */
@@ -325,6 +354,8 @@ export class Connections {
   /** Agents proved with a real answer since this process started: proved once per start, not per call. */
   private readonly provedThisRun = new Set<string>();
   private readonly listeners = new Set<() => void>();
+  /** CLIs the user added by command (agent id -> command): probed by the generic connector layer, kept across scans. */
+  private readonly userCommands = new Map<string, string>();
 
   constructor(private readonly file: string | null, private readonly hooks: ConnectHooks = {}) {
     this.data = { version: 1, agents: {} };
@@ -395,16 +426,26 @@ export class Connections {
     this.save();
   }
 
+  /**
+   * A CLI the user names by hand (a command on PATH or a path): probed read-only by the generic connector layer and connected like any
+   * other agent, with its learned profile stored. Needs the `unknownCli` hook; without it nothing is probed.
+   */
+  addCommand(command: string, opts: { force?: boolean } = {}): Promise<Connection> {
+    const id = "auto-" + profileKey(command);
+    this.userCommands.set(id, command);
+    return this.connect({ id, name: profileKey(command) + " (added by you)", ready: true, version: "?", command }, opts);
+  }
+
   /** Connects every agent given, side by side. */
-  async connectAll(agents: Array<{ id: string; name: string; ready: boolean; version: string }>, opts: { force?: boolean } = {}): Promise<void> {
+  async connectAll(agents: ConnectAgent[], opts: { force?: boolean } = {}): Promise<void> {
     // An agent this scan didn't find (uninstalled, or found by an older rule) is no longer listed.
     const present = new Set(agents.map((a) => a.id));
-    for (const id of Object.keys(this.data.agents)) if (!present.has(id)) delete this.data.agents[id];
+    for (const id of Object.keys(this.data.agents)) if (!present.has(id) && !this.userCommands.has(id)) delete this.data.agents[id];
     this.save();
     await Promise.all(agents.map((a) => this.connect(a, opts).catch(() => undefined)));
   }
 
-  connect(agent: { id: string; name: string; ready: boolean; version: string }, opts: { force?: boolean } = {}): Promise<Connection> {
+  connect(agent: ConnectAgent, opts: { force?: boolean } = {}): Promise<Connection> {
     const running = this.running.get(agent.id);
     if (running !== undefined) return running;
     const job = this.work(agent, opts).finally(() => this.running.delete(agent.id));
@@ -412,11 +453,13 @@ export class Connections {
     return job;
   }
 
-  private async work(agent: { id: string; name: string; ready: boolean; version: string }, opts: { force?: boolean }): Promise<Connection> {
+  private async work(agent: ConnectAgent, opts: { force?: boolean }): Promise<Connection> {
     const known = this.data.agents[agent.id];
     if (!opts.force && known?.state === "connected" && known.hasUsableQuota && known.agentVersion === agent.version && this.provedThisRun.has(agent.id)) return known;
+    const explainNow: { v?: string[] } = {};
     const record = (c: Omit<Connection, "agentId" | "name" | "agentVersion" | "at" | "finder">): Connection => {
       const conn: Connection = { agentId: agent.id, name: agent.name, agentVersion: agent.version, at: this.now(), finder: FINDER_VERSION, ...c };
+      if (conn.explain === undefined && explainNow.v !== undefined) conn.explain = explainNow.v;
       this.data.agents[agent.id] = conn;
       this.save();
       return conn;
@@ -427,9 +470,38 @@ export class Connections {
       this.save();
       return this.data.agents[agent.id]!;
     }
-    const def = CLI_AGENTS.find((d) => d.id === agent.id);
+    let def = CLI_AGENTS.find((d) => d.id === agent.id);
+    // A CLI the table and catalog do not know: the generic connector layer probes it (read-only, time-boxed) and the ways it
+    // finds are tried like any other. A remembered login/payment block is reported as a state and not tried again until forced.
+    const uh = this.hooks.unknownCli;
+    let probed: UnknownCliResult | null = null;
+    // A remembered login/payment block of a CLI probed before is a state, reported without trying again (a forced connect clears it).
+    if (uh !== undefined && opts.force !== true) {
+      const t = uh.target(agent, def);
+      const stored = t === null ? null : (uh.profiles?.load(profileKey(t.command)) ?? null);
+      if (stored?.blocked != null) {
+        const pay = stored.blocked.outcome === "needs-payment";
+        return record({ state: pay ? "quota exhausted" : "needs sign-in", transport: null, way: null, handshakeOk: true, hasUsableQuota: false, answeredModel: null, note: (pay ? "Needs payment or credits" : "Needs sign-in") + ": the last try ended '" + stored.blocked.outcome + "'. Sign in or pay in the app's own way, then connect again.", tried: [], blocked: stored.blocked.outcome, explain: ["last try ended '" + stored.blocked.outcome + "': sign in / pay in the app's own way, then retry"] });
+      }
+    }
+    const probeFor = async (d: CliAgentDef | undefined): Promise<Connection | null> => {
+      const target = uh?.target(agent, d) ?? null;
+      if (uh === undefined || target === null) return null;
+      probed = await discoverUnknown(uh, target, opts.force === true, d === undefined ? "auto" : "never").catch(() => null);
+      if (probed?.blocked != null) {
+        const pay = probed.blocked === "needs-payment";
+        return record({ state: pay ? "quota exhausted" : "needs sign-in", transport: null, way: null, handshakeOk: true, hasUsableQuota: false, answeredModel: null, note: (pay ? "Needs payment or credits: " : "Needs sign-in: ") + probed.discovered.plan.explanation.join("; "), tried: [], blocked: probed.blocked, explain: explainPlan(probed.discovered.plan) });
+      }
+      return null;
+    };
+    if (def === undefined) {
+      const blockedConn = await probeFor(undefined);
+      if (blockedConn !== null) return blockedConn;
+      const made = (probed as UnknownCliResult | null)?.def ?? null;
+      if (made !== null) def = registerAgentDef({ ...made, id: agent.id, name: agent.name });
+    }
     // No one-shot, ACP or server way: still reachable through a hidden terminal (PTY, last rung).
-    const interactiveOnly = def !== undefined && (!agent.ready || def.acpOnly === true) && def.acp === undefined;
+    const interactiveOnly = def !== undefined && (!agent.ready || def.acpOnly === true) && def.acp === undefined && probed === null;
     if (def === undefined) {
       return record({ state: "interactive only", transport: "INTERACTIVE-ONLY", way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag, no ACP server and no local server, so it can't take a prompt from another program. It can work only as an MCP worker while it is open.", tried: [] });
     }
@@ -455,14 +527,23 @@ export class Connections {
     const mcpArgs = def.mcpServer ?? (/^\s+mcp-server\b/m.test(topHelp) ? ["mcp-server"] : null);
     if (mcpArgs !== null) ways.push({ id: "MCP server · " + mcpArgs.join(" ") + " · prompt tool from its schema", args: mcpArgs, inline: true, structured: false, transport: "MCP-SERVER", file });
     // Ladder step 2: one-shot ways from its help (and, for catalog agents, its documented form).
-    if (!interactiveOnly) ways.push(...waysFromHelp(def, help, shell));
+    if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS"));
+    else if (!interactiveOnly) ways.push(...waysFromHelp(def, help, shell));
+    // A catalog agent whose help shows no way at all gets the generic probes before it is left to the hidden terminal.
+    if (ways.length === 0 && probed === null && uh !== undefined) {
+      const blockedConn = await probeFor(def);
+      if (blockedConn !== null) return blockedConn;
+      if (probed !== null) ways.push(...(probed as UnknownCliResult).ways.filter((w) => w.transport === "CLI-HEADLESS" || (w.transport === "CLI-ACP" && def!.acp === undefined)));
+    }
     // Ladder step 3 (last): a hidden terminal, for an agent with NO other way in. The agent keeps
     // its own tools there, so this runs only with direct file access, between a snapshot and a diff.
     // Never a fall-back for an agent whose other ways failed: an agent that is not signed in or has no setup
     // shows a first-run menu in a terminal, and a key pressed there picks an option or opens a web page
     // (Cline opened openrouter.ai/models on every start). Such an agent is reported as needing setup instead.
-    if (ways.length === 0) ways.push({ id: "hidden terminal (PTY) · its own tools on · <tool_call> text", args: [], inline: true, structured: false, transport: "PTY", file, actsItself: true });
-    const acpNote = "";
+    if (ways.length === 0) ways.push((probed as UnknownCliResult | null)?.ways.find((w) => w.transport === "PTY") ?? { id: "hidden terminal (PTY) · its own tools on · <tool_call> text", args: [], inline: true, structured: false, transport: "PTY", file, actsItself: true });
+    const seen = probed === null ? [] : notRunnable((probed as UnknownCliResult).discovered.plan);
+    const acpNote = seen.length > 0 ? " Also seen by the probes, not driven by the router yet: " + seen.join("; ") + "." : "";
+    if (probed !== null) explainNow.v = explainPlan((probed as UnknownCliResult).discovered.plan);
     if (ways.length === 0) return record({ state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag and no server THE-VEL can drive." + acpNote, tried: [] });
     // A way that worked before is proved again first (one call), so "connected" is never stale.
     const previous = !opts.force && known?.way !== null && known?.way !== undefined && known.agentVersion === agent.version && known.finder === FINDER_VERSION ? known.way : null;
@@ -506,6 +587,7 @@ export class Connections {
         result = await tryWay(agent.id, way, this.hooks.run ?? runHeadless, { modelId: null });
       }
       handshakeOk ||= result.handshake;
+      if (probed !== null && uh !== undefined) recordProof(uh, (probed as UnknownCliResult).discovered, way, { ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) }, this.now());
       tried.push({ way: way.id, transport: way.transport ?? "CLI-HEADLESS", command: commandOf(file, way), ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}), ...(result.answeredModel !== undefined ? { answeredModel: result.answeredModel } : {}) });
       if (result.ok) {
         this.provedThisRun.add(agent.id);
