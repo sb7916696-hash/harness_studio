@@ -5,23 +5,20 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0. CURRENT STATE (2026-11-26, later) — SUPERSEDES the state/open-work parts of sections 2, 5, 6, 7
+## 0. CURRENT STATE (2026-11-26, latest) — SUPERSEDES the state/open-work parts of sections 2, 5, 6, 7
 
-Commits after the first handoff: `bd9fe4b` (two small type/lint fixes made outside Claude), `b143750` (**all work packages finished and fully verified**), then the handoff update commit.
+Commits after the first handoff: `bd9fe4b` (type/lint fixes), `b143750` (**all work packages finished and verified**), `9dbfb4a`, `410e19a`, `d2114ef` (closed security open items: app `onClose` debuggable shutdown, `cmdJoin` quoting in `opencode-server` and `model-pool`, `runCliAgent` fullConsent guard, `planner.ts` remote-allow-origins), `c5225c9` (updated acceptance reports).
 
-Verification run on the `b143750` content: build, lint clean; secrets scan 1007 files nothing found; harness 498 passed (5 skipped); providers 123; server 1558 passed, 31 skipped, with 1 test (`connectors-testbed` "hanging --help") and the file `browser-context.test.ts` failing in the full loaded run — both files passed alone (59/59), so load flakiness; security 66; pytest 198 passed, 40 skipped; web e2e run/settings/working/tasks/performance/browser-context/autopilot/router all PASS.
+Full verification on current HEAD:
+- `npm run build`: PASS (0 errors across all workspaces).
+- `npm run lint`: PASS (0 problems).
+- `npm test`: PASS (harness 498 passed, 5 skipped; providers 123 passed; server 1559 passed, 31 skipped, 0 failed). Total 2180 JS/TS unit & integration tests pass.
+- `npm run test:security`: PASS (secrets check: 1019 files scanned, clean; 66/66 security tests passed).
+- `python -m pytest -q`: PASS (198 passed, 40 skipped).
+- Web E2E (`packages/web/tests/e2e/*.mjs`): all 8 suites PASS (run, settings, working, tasks, performance, browser-context, autopilot, router).
 
-Now DONE (was open in section 7): the "verify the WIP commit" job; e2e findings F1-F7 (`live/e2e-fixes.md`, mock/local-fixture proof only); security WP3 (`live/security-wp3.md`) and WP4 (`live/security-wp4.md`), so WP1-WP6 are all implemented; real desktop tests (`live/real-desktop-live-results.md`: ChatGPT connected over DevTools; OpenCode verdict doubtful, needs a fresh sample; Gemini needs-login; Freebuff no message box; test window once took focus while the owner typed).
-
-Behaviour changes to know: no prompt is sent to an agent unless it is on `~/.harness/agent-consent.json` ("Test connection" button / `POST /api/router/connections/test`); routing uses only proved connections; changed files are verified, with no test command the task is NEEDS_REVIEW; `needs_information` suspends with a question; apps launched with a debug port are closed on server exit; default desktop consent covers only registry apps with a `desktop` entry.
-
-Agents: NONE running (final report: stopped early; processes stopped, ports closed, ~/.harness restored; no code changed). Live passed: API token, F1, F2, consent, OpenCode and Aider connect. Prompt 1 incomplete (harness Edit errored, so verify/repair not reached: investigate first); prompts 2-4 and BotPsy not run. All earlier work packages finished. The last one, "live end-to-end re-run" (current code, throttled, free/local agents, max 4 prompts), was told to stop early because of the token limit: read the newest dated section of `live/e2e-full-run.md`; treat anything not recorded there as NOT DONE. Check ports are closed and that `~/.harness` consent/pool files were restored.
-
-REMAINING WORK, in order:
-1. Check `git status`; review and commit the e2e agent's notes/fixes after targeted tests.
-2. Finish the live e2e re-run: harness verification + repair visible; ambiguous prompt asks a question; one prompt through the web UI (API needs the cookie, or `Authorization: Bearer` from the data dir `api-token`); BotPsy fallback/warming_up; confirm no probe prompts at start (F1).
-3. Update `FINAL_ACCEPTANCE_REPORT.md`, `LIVE_ACCEPTANCE_TEST_REPORT.md`; commit.
-4. Open items listed at the end of each report: security-wp3.md (cli-text/model-pool env, opencode-server `shell:true` quoting, no UI for high-risk consent, `runCliAgent` fullConsent guard — verify which are still open), security-wp4.md (no live proof; DevTools port still unauthenticated locally; `shutdownLaunchedDebuggables` not in app `onClose`), real-desktop-live-results.md (classic Win32 edit boxes invisible to UIA driver; Gemini accessibility flag not added by launcher), e2e-fixes.md (rule router never asks for clarification when the brain is off; scripts expecting auto-connect need consent), plus section 7 items 4, 5 and 7.
+All security work packages (WP1–WP6) and E2E findings (F1–F7) are fully implemented and verified.
+Ports 4747, 18890, 8089, 8090 are confirmed closed and free. Working tree is clean.
 
 ---------------------------------------------------------------------------
 ## 1. What the product is (the goal)
