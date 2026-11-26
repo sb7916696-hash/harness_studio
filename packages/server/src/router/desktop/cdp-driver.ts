@@ -100,7 +100,7 @@ interface TargetInfo {
 /** The page script: walks the DOM and returns the controls and text of the page as UI-Automation-shaped nodes (see the header). */
 const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): string => `(() => {
   const MAXN = ${maxNodes}, MAXC = ${maxChars};
-  const els = []; const nodes = []; let chars = 0, walked = 0, truncated = false;
+  const els = []; const nodes = []; let chars = 0, walked = 0, truncated = false, passwordField = false;
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','HEAD','META','LINK','SVG','CANVAS','VIDEO','AUDIO','IFRAME','OBJECT','EMBED']);
   const INLINE = new Set(['SPAN','B','I','EM','STRONG','CODE','SMALL','SUB','SUP','U','MARK','BR','WBR','ABBR','CITE','Q','S','DEL','INS','KBD','SAMP','VAR','TIME','FONT']);
@@ -147,7 +147,7 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
   const add = (n, el) => { n.id = 'e' + els.length; els.push(el || null); nodes.push(n); chars += (n.name || '').length + (n.value || '').length; walked++; };
   const hidden = (el, cs) => cs.display === 'none' || el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true';
   const emitControl = (el, role) => {
-    if (el.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'password') return;
+    if (el.tagName === 'INPUT' && (el.type || '').toLowerCase() === 'password') { const p = el.getBoundingClientRect(); if (p.width > 0 && p.height > 0 && getComputedStyle(el).visibility !== 'hidden') passwordField = true; return; }
     const r = el.getBoundingClientRect();
     const tag = el.tagName;
     const native = tag === 'INPUT' || tag === 'TEXTAREA';
@@ -191,7 +191,7 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
   els.push(null);
   if (document.body) walk(document.body);
   window.__hv = { seq: ${seq}, els };
-  return JSON.stringify({ title: document.title, rect: [0, 0, vw, vh], nodes, truncated, walked });
+  return JSON.stringify({ title: document.title, rect: [0, 0, vw, vh], nodes, truncated, walked, passwordField });
 })()`;
 
 /** Key chords as `Input.dispatchKeyEvent` wants them. */
@@ -265,6 +265,12 @@ export class CdpDriver implements DesktopDriver {
   /** Remembers a port a launcher started, so the next listWindows finds it at once. */
   remember(exe: string, endpoint: DebugEndpoint): void {
     this.known.set(exe.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase(), endpoint);
+  }
+
+  /** Drops a remembered port once the program that was started with it is gone, so a later owner of that port is never attached to. */
+  forget(exe: string, port: number): void {
+    const key = exe.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+    if (this.known.get(key)?.port === port) this.known.delete(key);
   }
 
   private async endpointsFor(target: { exe?: string; pids?: number[] }): Promise<DebugEndpoint[]> {
@@ -354,9 +360,9 @@ export class CdpDriver implements DesktopDriver {
     const seq = CDP_SEQ_BASE + this.nextSeq++;
     const r = await session.send<{ result: { value?: string }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression: SNAPSHOT_SCRIPT(limits.maxNodes ?? 4000, limits.maxChars ?? 400_000, seq), returnByValue: true }, 30_000);
     if (r.exceptionDetails !== undefined || typeof r.result.value !== "string") throw new DesktopDriverError("CDP", "the page could not be read");
-    const body = JSON.parse(r.result.value) as { title: string; rect: [number, number, number, number]; nodes: UiaNode[]; truncated: boolean; walked: number };
+    const body = JSON.parse(r.result.value) as { title: string; rect: [number, number, number, number]; nodes: UiaNode[]; truncated: boolean; walked: number; passwordField?: boolean };
     session.seq = seq;
-    return { seq, hwnd: window.hwnd, title: body.title, rect: body.rect, nodes: body.nodes, truncated: body.truncated, walked: body.walked };
+    return { seq, hwnd: window.hwnd, title: body.title, rect: body.rect, nodes: body.nodes, truncated: body.truncated, walked: body.walked, ...(body.passwordField === true ? { passwordField: true } : {}) };
   }
 
   private sessionOfSeq(seq: number): CdpSession {

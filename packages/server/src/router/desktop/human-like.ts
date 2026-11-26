@@ -16,6 +16,7 @@
  * Copy control, or select-all + copy once the window is in front; the user's clipboard is restored) and OCR of a capture of the window
  * (Windows.Media.Ocr, local). A window whose tree is empty is first asked for its tree (WM_GETOBJECT, what a screen reader does). The way
  * that read the reply is recorded in `readVia`. "unreadable" is only reported when all three fail.
+ * A message box that already holds text is refused without bringing the window forward.
  * Distinct failure causes: no-input-found, send-not-confirmed, no-reply, unreadable (+ refused, stopped, foreground-failed, error).
  * Guards stay with the caller (`assertDrivable`: terminals, browsers, the app that hosts THE-VEL are refused). Nothing here ever closes
  * a window, and nothing here kills a process.
@@ -23,6 +24,7 @@
 import { converse, DesktopRunError, type ConverseOptions, type Stage } from "./calibrate.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type ForegroundInfo } from "./driver.js";
 import { norm } from "./heuristics.js";
+import { isCdpWindow } from "./cdp-driver.js";
 import { makeAltReader, type ReadVia } from "./reply-readers.js";
 
 export type HumanLikeMode = "background" | "brief-foreground";
@@ -61,6 +63,7 @@ const FAILURE_OF: Record<string, HumanLikeFailure> = {
   NOT_INSPECTABLE: "unreadable",
   UNREADABLE: "unreadable",
   REFUSED: "refused",
+  NOT_EMPTY: "refused",
   NOT_ALLOWED: "refused",
   STOPPED: "stopped",
   FOREGROUND: "foreground-failed",
@@ -109,7 +112,17 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
   }
   const base: ConverseOptions = { ...(opts.signal !== undefined ? { signal: opts.signal } : {}), ...(opts.timing !== undefined ? { timing: opts.timing } : {}), ...(opts.profile !== undefined ? { profile: opts.profile } : {}), onStage: (s) => stages.push(s) };
   const verified = (reply: string): boolean => reply.trim() !== "" && norm(reply) !== norm(prompt);
-  const finish = async (reply: string, foregrounded: boolean, clipboardRestored: boolean, readVia: ReadVia): Promise<HumanLikeResult> => {
+  /** Some toolkits bring their window forward on a "background" value set or invoke (WPF does): that is noticed, so it is undone and reported. */
+  const tookForeground = async (): Promise<boolean> => {
+    if (before === null || before.hwnd === win.hwnd) return false;
+    try {
+      return (await driver.foregroundInfo()).hwnd === win.hwnd;
+    } catch {
+      return false;
+    }
+  };
+  const finish = async (reply: string, asked: boolean, clipboardRestored: boolean, readVia: ReadVia): Promise<HumanLikeResult> => {
+    const foregrounded = asked || (await tookForeground());
     const foregroundRestored = foregrounded ? await restoreForeground(driver, before, win) : null;
     let after: ForegroundInfo | null = null;
     try {
@@ -118,8 +131,10 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
     // Honest: "background" only when the foreground window never changed and nothing needed it.
     const mode: HumanLikeMode = !foregrounded && (before === null || sameForeground(before, after)) ? "background" : "brief-foreground";
     if (!verified(reply)) return fail("NO_REPLY", "the window showed no new text after the prompt (only the prompt itself, or nothing)", mode, { clipboardRestored, foregroundRestored });
-    const via = readVia === "uia" ? "" : "; reply read by " + (readVia === "clipboard" ? "clipboard copy" : "OCR (text may have misread characters)");
-    return done({ ok: true, reply, mode, readVia, detail: (mode === "background" ? "no key pressed, foreground unchanged (UIA value + invoke)" : "window brought forward briefly" + (foregroundRestored === true ? ", previous window restored" : foregroundRestored === false ? ", previous window NOT restored" : "")) + via, clipboardRestored, foregroundRestored, verifiedNew: true });
+    // A DevTools window is read from its DOM and clicked there: never report that as UI Automation.
+    if (readVia === "uia" && isCdpWindow(win)) readVia = "cdp";
+    const via = readVia === "uia" || readVia === "cdp" ? "" : "; reply read by " + (readVia === "clipboard" ? "clipboard copy" : "OCR (text may have misread characters)");
+    return done({ ok: true, reply, mode, readVia, detail: (mode === "background" ? "no key pressed, foreground unchanged (" + (isCdpWindow(win) ? "DevTools value + click" : "UIA value + invoke") + ")" : "window brought forward briefly" + (foregroundRestored === true ? ", previous window restored" : foregroundRestored === false ? ", previous window NOT restored" : "")) + via, clipboardRestored, foregroundRestored, verifiedNew: true });
   };
 
   /** One attempt's readers: asking the window for its tree, clipboard copy and OCR. Keys (select-all + copy) only once the window is in front. */
@@ -138,7 +153,7 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
 
   /** An empty tree after the wake-up: say whether OCR sees anything, so "unreadable" is never a guess. */
   const withOcrNote = async (code: string, message: string): Promise<string> => {
-    if (code !== "NOT_INSPECTABLE" || driver.ocrWindow === undefined) return message;
+    if (code !== "NOT_INSPECTABLE" || driver.ocrWindow === undefined || isCdpWindow(win)) return message;
     try {
       const o = await driver.ocrWindow(win);
       return message + " Asked the window for its accessibility tree first; OCR " + (o.lines.length > 0 ? "reads " + o.lines.length + " lines of text, but without a message box in the tree nothing can be typed safely" : "reads no text either") + ".";
@@ -155,10 +170,14 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
       return await finish(r.reply, false, r.clipboardRestored && (rd.alt?.clipboardRestored ?? true), r.readVia);
     } catch (e) {
       const code = e instanceof DesktopRunError ? e.code : e instanceof DesktopDriverError ? e.code : "ERROR";
-      // Nothing to find, nothing readable, or the user stopped it: bringing the window forward would not change that.
-      if (code === "NO_INPUT" || code === "NOT_INSPECTABLE" || code === "STOPPED" || code === "REFUSED" || code === "NOT_ALLOWED") return fail(code, await withOcrNote(code, (e as Error).message), null);
+      // Nothing to find, nothing readable, text already in the box, or the user stopped it: bringing the window forward would not change that.
+      if (code === "NOT_EMPTY" || code === "NO_INPUT" || code === "NOT_INSPECTABLE" || code === "STOPPED" || code === "REFUSED" || code === "NOT_ALLOWED") return fail(code, await withOcrNote(code, (e as Error).message), null);
       // The prompt WAS sent: a second try in the foreground would send it twice.
-      if (code === "NO_REPLY" || code === "UNREADABLE" || code === "LIMIT") return fail(code, (e as Error).message, await modeNow(false));
+      if (code === "NO_REPLY" || code === "UNREADABLE" || code === "LIMIT") {
+        const took = await tookForeground();
+        const mode = await modeNow(took);
+        return fail(code, (e as Error).message, mode, { foregroundRestored: took ? await restoreForeground(driver, before, win) : null });
+      }
       backgroundNote = "background try failed (" + code + ": " + (e as Error).message.slice(0, 100) + "); ";
     }
   }

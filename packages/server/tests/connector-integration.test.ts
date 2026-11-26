@@ -31,7 +31,7 @@ function hooks(profileDir: string, target: ReturnType<typeof fake>, run: Runner)
 
 describe("step 1: way finder falls back to the generic probes for a CLI the table does not know", () => {
   it("the finder version was raised so old results are not kept", () => {
-    expect(FINDER_VERSION).toBe(10);
+    expect(FINDER_VERSION).toBe(11); // 11: results found with the TUI `--prompt` way are not kept (e2e finding F3)
   });
 
   it("badges come from the taxonomy", () => {

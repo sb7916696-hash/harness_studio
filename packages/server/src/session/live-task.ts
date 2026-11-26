@@ -112,7 +112,7 @@ export class LiveTask implements RouteLive {
   }
 
   private static untracked(): LiveTask {
-    const noop = { addEvent: () => true, annotateAttempt: () => undefined, checkpoint: () => undefined, beginAttempt: () => { throw new Error("untracked"); }, awaitApproval: () => undefined, leaseOf: () => undefined, recordFallback: () => undefined, endAttempt: () => undefined, verify: () => "COMPLETED", heartbeat: () => undefined, cancel: () => undefined, get: () => undefined } as unknown as TaskStore;
+    const noop = { addEvent: () => true, annotateAttempt: () => undefined, checkpoint: () => undefined, beginAttempt: () => { throw new Error("untracked"); }, awaitApproval: () => undefined, suspend: () => undefined, leaseOf: () => undefined, recordFallback: () => undefined, endAttempt: () => undefined, verify: () => "COMPLETED", heartbeat: () => undefined, cancel: () => undefined, get: () => undefined } as unknown as TaskStore;
     const t = new LiveTask(noop, "untracked", "untracked", "", "", 0);
     t.ended = true;
     return t;
@@ -216,9 +216,16 @@ export class LiveTask implements RouteLive {
     } catch { /* bookkeeping only */ }
   }
 
+  private question: string | null = null;
+
   /** Same-agent repair rounds this turn (intent-only / empty replies), for the trajectory's repair count. */
   repairRoundsUsed(): number {
     return this.intentRepairs;
+  }
+
+  /** RouteLive: the router asked the user a question instead of working: the task waits, it is not completed. */
+  needsInformation(question: string): void {
+    this.question = question.slice(0, 400);
   }
 
   /** RouteLive: the turn is paused for the user's approval of a lower-quality continuation. */
@@ -263,6 +270,12 @@ export class LiveTask implements RouteLive {
       }
       if (outcome.stopReason === "error") {
         this.store.endAttempt(this.taskId, this.attemptId, { state: "FAILED", failure: { scope: "application", reason: (outcome.error ?? "the turn failed").slice(0, 200) } });
+        return;
+      }
+      if (this.question !== null) {
+        const note = "needs information: " + this.question;
+        this.store.suspend(this.taskId, note.slice(0, 400));
+        this.store.endAttempt(this.taskId, this.attemptId, { state: "STOPPED", failure: { scope: "task", reason: note.slice(0, 200) } });
         return;
       }
       this.store.endAttempt(this.taskId, this.attemptId, { state: "COMPLETED" });

@@ -11,7 +11,7 @@ import { isStartingError, openClawDecide, toWireCandidates, type BrainResult } f
 import { globalRedactor } from "../vault/redactor.js";
 import { OpenClawClient, OpenClawError } from "./client.js";
 import { causeOfError, readPluginCause, type FailureCause } from "./causes.js";
-import { TOOL_NAME, buildRouteArgs } from "./decision-wire.js";
+import { TOOL_NAME, buildRouteArgs, DecisionWireError, parseRouteFacts } from "./decision-wire.js";
 import { OPENCLAW_KEY_ID, checkBaseUrl, normalizeSettings, settingsFromUserDoc, type OpenClawSettings } from "./config.js";
 import type { WireLimits } from "./policy.js";
 
@@ -48,7 +48,10 @@ export interface OpenClawServiceDeps {
   startingBackoffMs?: number;
 }
 
-export const COLD_START_TIMEOUT_MS = 20_000;
+export const COLD_START_TIMEOUT_MS = 40_000;
+/** A timeout this long after the last answered decision may be a model server that was restarted: named `warming_up`, once. */
+export const COLD_IDLE_MS = 2 * 60_000;
+const WARMING_NOTE = "OpenClaw brain is warming up (warming_up: the model server is loading its prompt cache): rule-based routing used";
 export const WARM_UP_TIMEOUT_MS = 30_000;
 /** The Gateway answers HTTP 400 "has not completed startup inspection" for about a minute after it starts. */
 export const STARTING_MAX_MS = 180_000;
@@ -88,6 +91,8 @@ export interface BrainAdvice {
   rating?: Rating;
   /** Put this application first: the user named it and it is eligible. */
   preferApp?: string;
+  /** The request is unclear: the router asks the user instead of running anything. */
+  needsInformation?: { reason: string };
   /** One line for the router's "thinking" log: what the brain decided, or why the rules were used. */
   note: string;
 }
@@ -109,6 +114,13 @@ export class OpenClawService {
   private warmedUrl = "";
   /** The longer first-call deadline is used once per warm-up. */
   private coldAllowanceSpent = false;
+  /** When a real prompt last got a decision (a warm-up does not count: it can answer while the first real call is still cold). */
+  private answeredAt: number | null = null;
+  private lastFailureUnreachable = false;
+  /** One timeout per cold spell is called `warming_up`; the next one is a plain timeout. */
+  private coldReported = false;
+  /** Why the warm-up is polling: the Gateway's agent is starting, or the model is cold. */
+  private warmingWhy: "starting" | "warming_up" = "starting";
 
   constructor(private readonly deps: OpenClawServiceDeps) {
     if (deps.warmUpOnStart !== false) {
@@ -122,7 +134,7 @@ export class OpenClawService {
    * never throws; a failure is only recorded (in `warmUp` and the log, not as the last error). Resolves when done (tests await it).
    * No-op when the brain is off, or when this address is already warm or being warmed.
    */
-  warmUp(): Promise<void> {
+  warmUp(opts: { rewarm?: boolean } = {}): Promise<void> {
     const s = this.settings();
     if (!s.enabled || !s.useBrain) return Promise.resolve();
     if (this.warming !== null) return this.warming;
@@ -130,7 +142,9 @@ export class OpenClawService {
     this.warmedUrl = s.baseUrl;
     this.coldAllowanceSpent = false;
     const started = this.now();
-    this.warm = { state: "pending", at: started };
+    // A re-warm after a cold timeout: prompts take the rules at once until it has answered.
+    this.warmingWhy = opts.rewarm === true ? "warming_up" : "starting";
+    this.warm = opts.rewarm === true ? { state: "starting", at: started, since: started, attempts: 0, error: "warming_up" } : { state: "pending", at: started };
     const run = async (): Promise<void> => {
       const timeoutMs = this.deps.warmUpTimeoutMs ?? WARM_UP_TIMEOUT_MS;
       const maxMs = this.deps.startingMaxMs ?? STARTING_MAX_MS;
@@ -140,23 +154,32 @@ export class OpenClawService {
         for (;;) {
           attempts++;
           try {
-            await this.client(timeoutMs).invokeTool(TOOL_NAME, buildRouteArgs({ request: "hello", apps: [] }), { timeoutMs });
+            const reply = await this.client(timeoutMs).invokeTool(TOOL_NAME, buildRouteArgs({ request: "hello", apps: [] }), { timeoutMs });
+            // HTTP 200 with an `unavailable` outcome is not a warm model.
+            try {
+              parseRouteFacts(reply, []);
+            } catch (e) {
+              if (e instanceof DecisionWireError && e.code === "unavailable") throw e;
+            }
             this.warm = { state: "ok", at: this.now(), latencyMs: this.now() - started };
             return;
           } catch (err) {
             const message = String((err as Error)?.message ?? err).slice(0, 300);
-            if (!isStartingError(err)) {
+            // A cold model times out: keep asking (the server fills its prompt cache meanwhile) instead of giving up.
+            const cold = this.deps.warmUpOnStart !== false && causeOfError(err, readPluginCause(this.diagnosticsFile(), "hello", started - 1_000)) === "timeout";
+            if (cold) this.warmingWhy = "warming_up";
+            if (!cold && !isStartingError(err)) {
               this.warm = { state: "failed", at: this.now(), latencyMs: this.now() - started, error: message };
               this.deps.log?.("warn", "OpenClaw warm-up failed: " + message);
               return;
             }
             const waited = this.now() - started;
             if (waited >= maxMs) {
-              this.warm = { state: "failed", at: this.now(), latencyMs: waited, error: "The Gateway's brain agent was still starting after " + Math.round(waited / 1000) + " s: " + message };
+              this.warm = { state: "failed", at: this.now(), latencyMs: waited, error: (cold ? "The model was still warming up after " : "The Gateway's brain agent was still starting after ") + Math.round(waited / 1000) + " s: " + message };
               this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message);
               return;
             }
-            if (this.warm?.state !== "starting") this.deps.log?.("warn", "OpenClaw brain is still starting (the Gateway has not finished its startup inspection); polling.");
+            if (this.warm?.state !== "starting") this.deps.log?.("warn", cold ? "OpenClaw brain is warming up (the model did not answer in time); polling." : "OpenClaw brain is still starting (the Gateway has not finished its startup inspection); polling.");
             this.warm = { state: "starting", at: this.now(), since: started, attempts, error: message };
             await new Promise<void>((resolve) => { const t = setTimeout(resolve, Math.min(pause, Math.max(1, maxMs - waited))); t.unref?.(); });
             pause = Math.min(pause * 2, STARTING_BACKOFF_CAP_MS);
@@ -171,6 +194,10 @@ export class OpenClawService {
     };
     this.warming = run();
     return this.warming;
+  }
+
+  private diagnosticsFile(): string | undefined {
+    return this.deps.pluginDiagnosticsFile ?? process.env.VCI_ROUTER_DIAGNOSTICS;
   }
 
   private now(): number {
@@ -288,7 +315,9 @@ export class OpenClawService {
     // The Gateway is still starting the agent (the warm-up is polling): never wait, the rules decide at once.
     if (this.warm?.state === "starting" && this.warming !== null) {
       this.fallbacks++;
-      return { note: STARTING_NOTE };
+      if (this.warmingWhy !== "warming_up") return { note: STARTING_NOTE };
+      this.failureCauses.warming_up = (this.failureCauses.warming_up ?? 0) + 1;
+      return { note: WARMING_NOTE };
     }
     try {
       const limits = this.deps.limits?.() ?? { allowPaid: false, localOnly: false };
@@ -297,18 +326,22 @@ export class OpenClawService {
       // The client enforces the deadline (timeoutMs covers connect, headers and body). A cold worker loads its model on the
       // first call (10-17 s): when a warm-up was sent and has not succeeded yet, the first real call gets a longer deadline, once.
       let deadline = s.timeoutMs;
-      if (this.warm !== null && this.warm.state !== "ok" && !this.coldAllowanceSpent) {
+      if (this.warm !== null && (this.warm.state !== "ok" || this.answeredAt === null) && !this.coldAllowanceSpent) {
         deadline = Math.max(s.timeoutMs, this.deps.coldStartTimeoutMs ?? COLD_START_TIMEOUT_MS);
         this.coldAllowanceSpent = true;
       }
       const result: BrainResult = await openClawDecide(this.client(deadline), input.prompt, candidates, { limits: wireLimits, previous: this.deps.previousApp?.() ?? null }, { timeoutMs: deadline, ...(this.deps.now !== undefined ? { now: this.deps.now } : {}) });
       this.decisions++;
+      this.answeredAt = this.now();
+      this.lastFailureUnreachable = false;
+      this.coldReported = false;
       if (this.warm?.state !== "ok") this.warm = { state: "ok", at: this.now(), latencyMs: result.latencyMs };
       this.lastResult = result;
       const d = result.decision;
       this.lastDecision = { at: this.now(), latencyMs: result.latencyMs, intent: d.intent, level: d.level, decision: d.decision, reason: d.reason };
       const advice: BrainAdvice = {
-        note: "OpenClaw brain (" + result.latencyMs + " ms): " + d.intent + ", " + d.level + ", " + d.decision + " (" + d.reason + ")" + (d.decision === "refuse" || d.decision === "needs_information" ? "; advisory only, the router still tries" : ""),
+        note: "OpenClaw brain (" + result.latencyMs + " ms): " + d.intent + ", " + d.level + ", " + d.decision + " (" + d.reason + ")" + (d.decision === "refuse" ? "; advisory only, the router still tries" : d.decision === "needs_information" ? "; asking you before anything runs (say \"just do it\" to skip)" : ""),
+        ...(d.decision === "needs_information" ? { needsInformation: { reason: d.reason } } : {}),
       };
       if ((result.facts.level === "easy" || result.facts.level === "medium" || result.facts.level === "hard") && result.facts.level !== input.rating.level) {
         advice.rating = { level: result.facts.level, confidence: 0.8, why: ["OpenClaw brain: " + d.intent] };
@@ -325,8 +358,20 @@ export class OpenClawService {
         return { note: STARTING_NOTE };
       }
       // The plugin's own record (when it wrote one for this request) is more exact than the host reason.
-      const cause = causeOfError(err, readPluginCause(this.deps.pluginDiagnosticsFile ?? process.env.VCI_ROUTER_DIAGNOSTICS, input.prompt, started - 1_000));
+      let cause = causeOfError(err, readPluginCause(this.diagnosticsFile(), input.prompt, started - 1_000));
+      // A timeout while the model may be cold (first real call, long idle, or it was just unreachable): warming up, and warmed in the background.
+      const cold = cause === "timeout" && this.warm !== null && !this.coldReported && (this.answeredAt === null || this.lastFailureUnreachable || this.now() - this.answeredAt > COLD_IDLE_MS);
+      this.lastFailureUnreachable = cause === "unreachable";
+      if (cold) {
+        cause = "warming_up";
+        this.coldReported = true;
+      }
       this.noteError(err, cause);
+      if (cold && this.deps.warmUpOnStart !== false && this.warming === null) {
+        this.warm = null;
+        this.warmedUrl = "";
+        void this.warmUp({ rewarm: true });
+      }
       const kind = cause ?? (err instanceof OpenClawError ? err.kind : "error");
       return { note: "OpenClaw brain unavailable (" + kind + ", " + (this.now() - started) + " ms): rule-based routing used" };
     }

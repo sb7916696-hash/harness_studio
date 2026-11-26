@@ -99,10 +99,18 @@ export interface RoutedTurnFinish {
   rlvr?: RlvrContext;
 }
 
+/** The turn's changes: THE-VEL's own writes (checkpoints) plus what agents changed with their own tools (snapshot comparison). */
+export function turnChanges(own: ChangedFile[], decisions: Decision[]): ChangedFile[] {
+  const byPath = new Map<string, ChangedFile>();
+  for (const d of decisions) for (const f of d.actedFiles ?? []) byPath.set(f.path, { path: f.path, change: f.change });
+  for (const f of own) byPath.set(f.path, f);
+  return [...byPath.values()];
+}
+
 /** Runs the whole sequence for one routed turn. Never throws: the user's turn already succeeded. */
 export async function finishRoutedTurn(d: RoutedTurnFinish): Promise<{ report: string | null; verification: VerifyResult | null }> {
-  const files = changedFilesSince(d.before, d.rows(), d.workspaceRoot);
   const decisions = d.decisions();
+  const files = turnChanges(changedFilesSince(d.before, d.rows(), d.workspaceRoot), decisions);
   const picked = [...decisions].reverse().find((x) => x.picked !== null);
   const fallback = (): OutcomeInput | undefined => {
     if (picked === undefined || picked.picked === null) return undefined;
@@ -135,8 +143,8 @@ export async function finishRoutedTurn(d: RoutedTurnFinish): Promise<{ report: s
     repairRounds = loop.repairRounds;
     // A stopped verification says nothing about the work: the rows are written as the router saw them.
     verdict = loop.final.aborted ? { kind: "none" } : loop.final.status === "pass" ? { kind: "pass" } : loop.final.status === "fail" ? { kind: "fail" } : { kind: "unverified" };
-    const after = changedFilesSince(d.before, d.rows(), d.workspaceRoot);
     const now = d.decisions();
+    const after = turnChanges(changedFilesSince(d.before, d.rows(), d.workspaceRoot), now);
     const last = [...now].reverse().find((x) => x.picked !== null) ?? picked;
     const [app, ...rest] = (last?.picked ?? "").split("/");
     const model = rest.join("/");

@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { OpenClawError } from "./client.js";
 import { DecisionWireError } from "./decision-wire.js";
 
-export const FAILURE_CAUSES = ["low_confidence", "timeout", "unreachable", "invalid_reply", "unsupported", "circuit_open"] as const;
+export const FAILURE_CAUSES = ["low_confidence", "timeout", "unreachable", "invalid_reply", "unsupported", "circuit_open", "warming_up"] as const;
 export type FailureCause = (typeof FAILURE_CAUSES)[number];
 export const isCause = (v: unknown): v is FailureCause => typeof v === "string" && (FAILURE_CAUSES as readonly string[]).includes(v);
 
@@ -25,11 +25,14 @@ export function causeOfHostReason(reason: string | undefined): FailureCause {
 
 export const requestKey = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/** What the plugin was keyed on: the decision state, which is the request cut to the wire's limit (decision-wire.ts buildRouteArgs). */
+const MAX_STATE_CHARS = 6000;
+
 /** The newest plugin failure record for `request` at or after `sinceMs`; null when there is none or the file cannot be read. */
 export function readPluginCause(file: string | undefined, request: string, sinceMs: number): { cause: FailureCause; workerCode?: string } | null {
   if (file === undefined || file === "") return null;
   try {
-    const key = requestKey(request);
+    const key = requestKey(request.slice(0, MAX_STATE_CHARS));
     const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).slice(-100);
     for (let i = lines.length - 1; i >= 0; i--) {
       let r: { at?: number; key?: string; cause?: unknown; workerCode?: unknown };
@@ -42,7 +45,10 @@ export function readPluginCause(file: string | undefined, request: string, since
   return null;
 }
 
-/** The distinct cause of a failed decision call, or null when the failure is not one of the six (config, auth, not_allowed, cancelled, http). */
+/**
+ * The distinct cause of a failed decision call, or null when the failure is none of them (config, auth, not_allowed, cancelled, http).
+ * `warming_up` is not decided here: the service names a timeout so while the model server is cold (service.ts).
+ */
 export function causeOfError(err: unknown, plugin: { cause: FailureCause } | null = null): FailureCause | null {
   if (err instanceof DecisionWireError) {
     if (err.code === "unavailable") return plugin?.cause ?? err.pluginCause ?? causeOfHostReason(err.reason);

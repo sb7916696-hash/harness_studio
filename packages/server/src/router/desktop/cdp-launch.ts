@@ -6,11 +6,14 @@
  *  - LAUNCH starts ANOTHER instance with the flag. It never kills, signals or touches the user's running copy. Many Electron apps hold a
  *    single-instance lock: the second instance then hands over to the first and exits, and the port never opens. That is reported
  *    honestly (NOT_DEBUGGABLE) with what the user can do; it is not worked around by killing anything.
+ *  - The instances LAUNCH did start are recorded and ended (with their child processes) when the server exits, or at the next start if
+ *    it could not: their DevTools port is unauthenticated, so it must not outlive THE-VEL.
  *  - Callers (DesktopManager) only reach this for an app that desktop control allows and after the host/terminal/browser refusals.
  *
  * Sources for the flags and caveats are in docs/engineering/live/desktop-connections.md.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn, type SpawnOptions } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -21,6 +24,9 @@ export interface ProcInfo {
   ppid: number;
   name: string;
   cmd: string;
+  /** The program's full path and start time (ms since 1970), where the system says (Windows). */
+  path?: string;
+  startedAt?: number;
 }
 
 const PORT_FLAG = /--remote-debugging-port=(\d{2,5})\b/;
@@ -35,12 +41,12 @@ export function listProcesses(): Promise<ProcInfo[]> {
     if (process.platform === "win32") {
       const root = process.env.SystemRoot ?? "C:\\Windows";
       const ps = path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-      execFile(fs.existsSync(ps) ? ps : "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"], { windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: 20_000 }, (err, out) => {
+      execFile(fs.existsSync(ps) ? ps : "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,ExecutablePath,@{n='StartedMs';e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}} | ConvertTo-Json -Compress"], { windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: 20_000 }, (err, out) => {
         if (err !== null) return resolve([]);
         try {
           const raw = JSON.parse(out) as unknown;
-          const rows = (Array.isArray(raw) ? raw : [raw]) as Array<{ ProcessId: number; ParentProcessId: number; Name: string; CommandLine: string | null }>;
-          resolve(rows.map((r) => ({ pid: r.ProcessId, ppid: r.ParentProcessId, name: r.Name ?? "", cmd: r.CommandLine ?? "" })));
+          const rows = (Array.isArray(raw) ? raw : [raw]) as Array<{ ProcessId: number; ParentProcessId: number; Name: string; CommandLine: string | null; ExecutablePath?: string | null; StartedMs?: number | null }>;
+          resolve(rows.map((r) => ({ pid: r.ProcessId, ppid: r.ParentProcessId, name: r.Name ?? "", cmd: r.CommandLine ?? "", ...(typeof r.ExecutablePath === "string" ? { path: r.ExecutablePath } : {}), ...(typeof r.StartedMs === "number" ? { startedAt: r.StartedMs } : {}) })));
         } catch { resolve([]); }
       });
     } else {
@@ -91,16 +97,153 @@ export async function discoverDebugEndpoints(target: { exe?: string; pids?: numb
   return out;
 }
 
-/** A free TCP port on the loopback interface. */
-export function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
+const PORT_MIN = 20_000;
+const PORT_MAX = 60_000;
+
+function bindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
     const s = net.createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as net.AddressInfo).port;
-      s.close(() => resolve(port));
-    });
+    s.once("error", () => resolve(false));
+    s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
   });
+}
+
+/**
+ * A random unused loopback port for a DevTools endpoint: unpredictable (the system's own "next free port" can be guessed and taken
+ * between this check and the program opening it), with another draw when one is in use.
+ */
+export async function freePort(pick: () => number = () => crypto.randomInt(PORT_MIN, PORT_MAX), free: (port: number) => Promise<boolean> = bindable): Promise<number> {
+  for (let i = 0; i < 20; i++) {
+    const port = pick();
+    if (await free(port)) return port;
+  }
+  throw new Error("no free port was found for a DevTools endpoint");
+}
+
+// ---------- the instances this module started ----------
+
+export interface LaunchedRecord {
+  pid: number;
+  exePath: string;
+  port: number;
+  /** The port was opened by the command-line flag (false: through the environment, so the command line does not name it). */
+  flag: boolean;
+  startedAt: number;
+  /** The THE-VEL process that started it. */
+  owner: number;
+}
+
+/** What a test replaces so that no real process is looked at or ended. */
+export interface ReapDeps {
+  kill?: (pid: number) => void;
+  processes?: () => Promise<ProcInfo[]>;
+  alive?: (pid: number) => boolean;
+}
+
+/** Started by this process and not seen to exit. */
+const mine = new Map<number, LaunchedRecord>();
+let registryFile: string | null = null;
+let exitHooked = false;
+
+function readRegistry(): LaunchedRecord[] {
+  if (registryFile === null) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(registryFile, "utf8")) as unknown;
+    if (!Array.isArray(raw)) return [];
+    return (raw as LaunchedRecord[]).filter((r) => Number.isInteger(r?.pid) && r.pid > 4 && typeof r.exePath === "string" && Number.isInteger(r.port) && Number.isInteger(r.startedAt) && Number.isInteger(r.owner));
+  } catch { return []; }
+}
+
+function writeRegistry(records: LaunchedRecord[]): void {
+  if (registryFile === null) return;
+  try {
+    fs.mkdirSync(path.dirname(registryFile), { recursive: true });
+    fs.writeFileSync(registryFile, JSON.stringify(records) + "\n", { mode: 0o600 });
+  } catch { /* the in-memory list still ends them at exit */ }
+}
+
+function record(r: LaunchedRecord): void {
+  mine.set(r.pid, r);
+  writeRegistry([...readRegistry().filter((x) => x.pid !== r.pid), r]);
+  if (!exitHooked) {
+    exitHooked = true;
+    process.on("exit", () => { shutdownLaunchedDebuggables(); });
+  }
+}
+
+function drop(pid: number): void {
+  mine.delete(pid);
+  writeRegistry(readRegistry().filter((x) => x.pid !== pid));
+}
+
+/** Where the started instances are kept between runs (<data dir>/cdp-launched.json); null keeps them in memory only. */
+export function setLaunchRegistry(file: string | null): void {
+  registryFile = file;
+}
+
+/** The instances started by this process that are still running. */
+export function launchedDebuggables(): LaunchedRecord[] {
+  return [...mine.values()];
+}
+
+/** Ends a process and its children. */
+function killTree(pid: number): void {
+  if (process.platform === "win32") {
+    execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+    return;
+  }
+  // Started detached, so it leads its own process group.
+  try { process.kill(-pid, "SIGKILL"); } catch { process.kill(pid, "SIGKILL"); }
+}
+
+/** Ends exactly the instances this process started that have not exited. Synchronous, so it also works from the exit handler. */
+export function shutdownLaunchedDebuggables(deps: ReapDeps = {}): number[] {
+  const ended: number[] = [];
+  for (const pid of [...mine.keys()]) {
+    try { (deps.kill ?? killTree)(pid); ended.push(pid); } catch { /* already gone */ }
+    drop(pid);
+  }
+  return ended;
+}
+
+const samePath = (a: string, b: string) => (process.platform === "win32" ? path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase() : path.resolve(a) === path.resolve(b));
+
+/** Whether the running process is the recorded instance, not another program (or the user's own copy) that got the same pid. */
+export function isRecordedInstance(r: LaunchedRecord, p: ProcInfo): boolean {
+  if (p.pid !== r.pid) return false;
+  if (p.path !== undefined ? !samePath(p.path, r.exePath) : base(p.name) !== base(r.exePath) || !p.cmd.includes(r.exePath)) return false;
+  if (p.startedAt !== undefined && Math.abs(p.startedAt - r.startedAt) > 60_000) return false;
+  if (r.flag) return PORT_FLAG.exec(p.cmd)?.[1] === String(r.port);
+  // Opened through the environment: only the start time tells it apart from the user's own copy.
+  return p.startedAt !== undefined;
+}
+
+const isAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+/** At start: ends instances an earlier run left behind (it was killed before it could). Another running server's are left to it. */
+export async function reapStaleDebuggables(deps: ReapDeps = {}): Promise<number[]> {
+  const stale = readRegistry().filter((r) => !mine.has(r.pid) && (r.owner === process.pid || !(deps.alive ?? isAlive)(r.owner)));
+  if (stale.length === 0) return [];
+  const running = await (deps.processes ?? listProcesses)();
+  // An unreadable process list proves nothing: the records are kept for the next start.
+  if (running.length === 0) return [];
+  const ended: number[] = [];
+  for (const r of stale) {
+    if (running.some((p) => isRecordedInstance(r, p))) {
+      try { (deps.kill ?? killTree)(r.pid); ended.push(r.pid); } catch { continue; }
+    }
+    drop(r.pid);
+  }
+  return ended;
+}
+
+/** Why arguments or environment values must not be used: they would open the DevTools port to other machines or to any web page. */
+export function unsafeDebugArgument(values: string[]): string | null {
+  for (const v of values) {
+    if (/--remote-debugging-address/i.test(v)) return "--remote-debugging-address would open the DevTools port to other machines";
+    if (/--remote-allow-origins(=|\s+)["']?[^\s"']*\*/i.test(v)) return "--remote-allow-origins with a wildcard would let any web page control the app";
+  }
+  return null;
 }
 
 export interface LaunchResult {
@@ -120,6 +263,14 @@ export async function endpointAnswers(port: number, timeoutMs = 1500): Promise<b
   } catch { return false; }
 }
 
+/** What launchDebuggable needs of the process it starts. */
+export interface LaunchedChild {
+  pid?: number | undefined;
+  on(event: "exit", listener: (code: number | null) => void): unknown;
+  on(event: "error", listener: (error: Error) => void): unknown;
+  unref(): void;
+}
+
 export interface LaunchOptions {
   /** The program to start (a path). */
   exePath: string;
@@ -137,6 +288,11 @@ export interface LaunchOptions {
   noFlag?: boolean;
   /** Called with the child so a test can clean up exactly it. */
   onChild?: (pid: number) => void;
+  /** Called when the started process has exited. */
+  onExit?: (port: number) => void;
+  /** Replaced by tests, so that nothing is started and nothing is contacted. */
+  spawnProcess?: (file: string, args: string[], options: SpawnOptions) => LaunchedChild;
+  probe?: (port: number, timeoutMs: number) => Promise<boolean>;
 }
 
 /**
@@ -145,16 +301,31 @@ export interface LaunchOptions {
  */
 export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> {
   if (!fs.existsSync(o.exePath)) return { ok: false, status: "NO_PATH", reason: "the program's file was not found at " + o.exePath };
+  const unsafe = unsafeDebugArgument([...(o.args ?? []), ...Object.values(o.env ?? {})]);
+  if (unsafe !== null) return { ok: false, status: "FAILED", reason: "not started: " + unsafe };
   const port = o.port ?? (await freePort());
+  const probe = o.probe ?? endpointAnswers;
+  // Whatever already answers there is not the program about to be started, so it is never attached to.
+  if (await probe(port, 400)) return { ok: false, status: "FAILED", port, reason: "not started: something else already answers on 127.0.0.1:" + port };
   let exited: number | null = null;
-  const child = spawn(o.exePath, [...(o.noFlag === true ? [] : ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port]), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
-  child.on("exit", (code) => { exited = code ?? 0; });
-  child.on("error", () => { exited = -1; });
+  const flag = o.noFlag !== true;
+  const start: NonNullable<LaunchOptions["spawnProcess"]> = o.spawnProcess ?? spawn;
+  const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
+  const gone = (code: number) => {
+    exited = code;
+    if (child.pid !== undefined) drop(child.pid);
+    o.onExit?.(port);
+  };
+  child.on("exit", (code) => gone(code ?? 0));
+  child.on("error", () => gone(-1));
   child.unref();
-  if (child.pid !== undefined) o.onChild?.(child.pid);
+  if (child.pid !== undefined) {
+    record({ pid: child.pid, exePath: o.exePath, port, flag, startedAt: Date.now(), owner: process.pid });
+    o.onChild?.(child.pid);
+  }
   const deadline = Date.now() + (o.waitMs ?? 20_000);
   while (Date.now() < deadline) {
-    if (await endpointAnswers(port, 800)) return { ok: true, status: "launched", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: "started " + path.basename(o.exePath) + " with a DevTools port on 127.0.0.1:" + port };
+    if (await probe(port, 800)) return { ok: true, status: "launched", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: "started " + path.basename(o.exePath) + " with a DevTools port on 127.0.0.1:" + port };
     if (exited !== null && o.alreadyRunning === true) break;
     await new Promise((r) => setTimeout(r, 400));
   }

@@ -38,7 +38,7 @@ describe("cause mapping", () => {
     expect(causeOfError(new OpenClawError("timeout", "t"))).toBe("timeout");
     expect(causeOfError(new OpenClawError("network", "n"))).toBe("unreachable");
     expect(causeOfError(new OpenClawError("auth", "a"))).toBeNull();
-    expect(FAILURE_CAUSES).toHaveLength(6);
+    expect(FAILURE_CAUSES).toHaveLength(7); // six plus warming_up (F5)
   });
 
   it("an unknown cause string is ignored (host reason decides)", () => {

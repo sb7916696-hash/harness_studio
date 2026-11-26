@@ -173,8 +173,7 @@ describe("ACP brain", () => {
     const user = plantUser();
     const before = user.snapshot();
     const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "acp-env-")), "log.jsonl");
-    process.env.FAKE_ACP_LOG = log;
-    useAcpCommand(async () => ({ file: process.execPath, args: [path.join(here, "fixtures", "fake-acp-env-agent.mjs")], shell: false }));
+    useAcpCommand(async () => ({ file: process.execPath, args: [path.join(here, "fixtures", "fake-acp-env-agent.mjs"), log], shell: false }));
     const events = await collect(acpBrainStream("chat-A", "opencode", null, REQ, user.cwd, new AbortController().signal));
     expect(events.some((e) => e.type === "text-delta")).toBe(true);
     const lines = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { method?: string; env?: { TEMP: string; OPENCODE_CONFIG: string | null } });

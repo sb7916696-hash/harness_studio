@@ -146,7 +146,7 @@ export function planDesktop(ev: DesktopEvidence, opts: DesktopPlanOptions = {}):
     ways.push(way("electron-cdp", "electron-cdp:relaunch-guess", "Chromium-class window: try relaunch with --remote-debugging-port=" + port, { ready: "needs-relaunch", data: { args: ["--remote-debugging-port=" + port], port }, explain: ["window class is Chromium's; could be Electron, CEF or a browser: unverified"] }));
   }
   if (webview2 !== undefined && ev.cdp === null) {
-    ways.push(way("webview2-cdp", "webview2-cdp:relaunch", "relaunch with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=" + port, { ready: "needs-relaunch", data: { env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port + " --remote-allow-origins=*" }, port }, explain: ["WebView2 signature (" + webview2.evidence.join(", ") + ")", "the app may set AdditionalBrowserArguments itself and override the variable"] }));
+    ways.push(way("webview2-cdp", "webview2-cdp:relaunch", "relaunch with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=" + port, { ready: "needs-relaunch", data: { env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port + " --remote-allow-origins=http://127.0.0.1:" + port }, port }, explain: ["WebView2 signature (" + webview2.evidence.join(", ") + ")", "the app may set AdditionalBrowserArguments itself and override the variable"] }));
   }
   if (ev.uia !== null) {
     if (!ev.uiaOpaque) ways.push(way("uia", "uia:tree", "UI Automation (" + ev.uia.editable + " editable, " + ev.uia.buttons + " buttons, " + ev.uia.nodeCount + " nodes)", { confirmed: true, ready: "now", explain: ["accessibility tree is rich enough to find an input and a send control"] }));

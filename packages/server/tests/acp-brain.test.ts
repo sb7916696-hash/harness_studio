@@ -13,8 +13,7 @@ import { acpBrainStream, closeAllBrains, useAcpCommand } from "../src/router/acp
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "acp-log-")), "log.jsonl");
-process.env.FAKE_ACP_LOG = log;
-useAcpCommand(async () => ({ file: process.execPath, args: [fixture], shell: false }));
+useAcpCommand(async () => ({ file: process.execPath, args: [fixture, log], shell: false }));
 afterAll(() => closeAllBrains());
 
 async function collect(stream: AsyncIterable<ProviderEvent>): Promise<ProviderEvent[]> {

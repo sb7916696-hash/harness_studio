@@ -319,7 +319,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
       const schemaFile = way?.args.includes("{schema}") === true ? sandbox.schemaFile(REPLY_SCHEMA) : "";
       // Read-only: it may look at files to understand them, but THE-VEL does every change. `env` is the
       // sandbox's (its config and history files, TEMP); runHeadless applies it when its request has `env`.
-      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) + more.length > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? []), ...more] } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
+      const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) + more.length > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? []), ...more] } : {}), ...(more.length > 0 ? { approvedArgs: more } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
       for await (const chunk of run(request)) {
         if (chunk.type === "text") reply += chunk.text;
         else if (chunk.type === "exit") exit = { code: chunk.code, stderr: chunk.stderr };

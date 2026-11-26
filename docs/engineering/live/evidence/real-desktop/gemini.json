@@ -1,12 +1,12 @@
 {
   "app": "Gemini (desktop)",
   "key": "gemini",
-  "startedAt": "2026-11-25T14:17:33.039Z",
+  "startedAt": "2026-11-26T07:34:48.478Z",
   "exe": "Gemini.exe",
   "foregroundBefore": {
-    "hwnd": 3933292,
-    "exe": "chrome",
-    "pid": 17360
+    "hwnd": 131564,
+    "exe": "Antigravity",
+    "pid": 20820
   },
   "alreadyRunning": false,
   "frameworks": [
@@ -16,7 +16,7 @@
     {
       "mechanism": "electron-cdp",
       "ready": "needs-relaunch",
-      "label": "relaunch with --remote-debugging-port=63213"
+      "label": "relaunch with --remote-debugging-port=59188"
     },
     {
       "mechanism": "clipboard-sendinput",
@@ -43,57 +43,86 @@
   "launch": {
     "ok": false,
     "status": "NOT_DEBUGGABLE",
-    "port": 63218,
+    "port": 59189,
     "reason": "Gemini.exe did not open a DevTools port within 20 s (it may not be an Electron/Chromium app, or it ignores the flag)."
   },
-  "launchFallback": "plain start without the debug flag, pid 19936",
+  "launchFallback": "plain start without the debug flag, pid 27416",
   "relaunchNeeded": false,
   "window": {
     "title": "Gemini",
-    "pid": 19936,
-    "hwnd": 4590186,
+    "pid": 27416,
+    "hwnd": 132756,
     "way": "uia"
   },
   "inspection": {
-    "connectability": "UNCONNECTABLE",
-    "authState": "unknown",
+    "connectability": "NEEDS_ATTENTION",
+    "authState": "sign-in-required",
     "controls": {
       "messageBox": false,
       "sendControl": false,
-      "modelPicker": false,
+      "modelPicker": true,
       "effortControl": false
     },
-    "controlCount": 8,
-    "reason": "UI Automation shows no text and no message box in this window (8 controls): it draws its own interface or hides it from accessibility tools, so nothing could be typed or read."
+    "controlCount": 21,
+    "reason": "The window asks for a sign-in instead of showing a message box; THE-VEL does not sign in for you."
   },
-  "visibleTextCount": 7,
+  "visibleTextCount": 20,
   "visibleTextSample": [
     "Gemini",
     "Gemini",
     "Minimize",
     "Maximize",
     "Close",
+    "Google Gemini",
+    "Gemini - new chat",
+    "Side Navigation",
+    "Main actions menu",
+    "Additional actions menu",
+    "Google Terms Opens in a new window",
+    " and the ",
+    "Google Privacy Policy Opens in a new window",
+    " apply. Gemini is AI and can make mistakes.",
+    "About Gemini link",
+    "Subscriptions link",
+    "For Business link",
+    "Sign in",
     "Gemini",
     "Main menu"
   ],
   "ocrLines": [
     "Gemini",
+    "Gemini",
+    "New chat",
+    "Images",
+    "O Sign to save activity",
+    "@ Settings",
+    "Sign in",
     "o",
-    "x"
+    "x",
+    "o",
+    "About Gemini",
+    "Subscriptions",
+    "For Business",
+    "Sign in",
+    "Hi, 11m Gemini. Where should we start?",
+    "Type @ for connectors, skills and more",
+    "Share screen",
+    "Auto v",
+    "GQQg!e T.er.rns and the Goqg!e Rr.iv.pcy .?Q.licy apply. Gemini is Al and can make mistakes."
   ],
-  "shot": null,
-  "status": "not-sent",
-  "statusReason": "--no-send",
+  "shot": "C:\\Users\\sb791\\AppData\\Local\\Temp\\vel-desktop-gemini-before.png",
+  "status": "needs-login",
+  "statusReason": "the window shows a sign-in screen instead of a message box; nothing was typed",
   "closedPidsStartedHere": [
-    28760,
-    19936
+    30124,
+    27416
   ],
   "foregroundAfter": {
-    "hwnd": 3933292,
-    "exe": "chrome",
-    "pid": 17360
+    "hwnd": 131564,
+    "exe": "Antigravity",
+    "pid": 20820
   },
   "foregroundSame": true,
   "clipboardSame": true,
-  "finishedAt": "2026-11-25T14:18:09.390Z"
+  "finishedAt": "2026-11-26T07:35:25.951Z"
 }

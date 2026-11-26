@@ -104,7 +104,7 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
     if (i === 1 && wake !== undefined) await wake().catch(() => undefined);
     await sleep(700, signal);
   }
-  throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: UI Automation shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.");
+  throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: " + (win.className === "Chrome_CDP" ? "the DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.");
 }
 
 async function foregroundWindow(driver: DesktopDriver, win: DesktopWindow): Promise<void> {

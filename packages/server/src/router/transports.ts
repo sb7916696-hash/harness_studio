@@ -24,9 +24,13 @@ const DANGEROUS_FLAGS = new Set(["--yolo", "--yes-always", "--force", "--allow-a
 export function dangerousFlags(args: readonly string[]): string[] {
   const noShell = args.includes("--no-suggest-shell-commands");
   return args.filter((a, i) => {
-    if (a === "--yes-always" && noShell) return false;
-    if (DANGEROUS_FLAGS.has(a) || a.startsWith("--dangerously-")) return true;
-    if (/^--approval-mode=yolo$/i.test(a)) return true;
+    // `--flag=value` counts the same as the flag, and as the value after it.
+    const eq = a.startsWith("-") ? a.indexOf("=") : -1;
+    const name = eq > 0 ? a.slice(0, eq) : a;
+    const value = eq > 0 ? a.slice(eq + 1) : "";
+    if (name === "--yes-always" && noShell) return false;
+    if (DANGEROUS_FLAGS.has(name) || name.startsWith("--dangerously-") || value === "bypassPermissions") return true;
+    if (name === "--approval-mode" && value.toLowerCase() === "yolo") return true;
     return args[i - 1] === "--approval-mode" && a.toLowerCase() === "yolo";
   });
 }
@@ -34,9 +38,10 @@ export function dangerousFlags(args: readonly string[]): string[] {
 /**
  * Throws when a command line would skip approvals but the access level is not `full`, or when `full` is asked for without the
  * request's explicit `fullConsent` (security plan F7). The last line of defence for ways, extra arguments and model arguments.
+ * `approved` are the flags the router's approval gate (approval-gate.ts) allowed for this one call: only those pass below `full`.
  */
-export function assertNoDangerousFlag(args: readonly string[], access: AgentAccess, fullConsent = false): void {
-  const bad = dangerousFlags(args);
+export function assertNoDangerousFlag(args: readonly string[], access: AgentAccess, fullConsent = false, approved: readonly string[] = []): void {
+  const bad = dangerousFlags(args).filter((a) => !approved.includes(a));
   if (access !== "full" && bad.length > 0) throw new Error("Refusing to run with " + bad.join(" ") + " at '" + access + "' access");
   if (access === "full" && !fullConsent) throw new Error("Full access needs the request's explicit fullConsent");
 }
@@ -71,6 +76,8 @@ export interface RunRequest {
   env?: Record<string, string>;
   /** Set only by the user's own explicit choice: required for `access: "full"` (nothing in the router sets it). */
   fullConsent?: boolean;
+  /** The flags gateApproval allowed for this call (also in `extraArgs`): the only approval-skipping flags let through below `full`. */
+  approvedArgs?: string[];
 }
 
 export type Runner = (req: RunRequest) => AsyncGenerator<Chunk>;
@@ -130,7 +137,7 @@ function channel<T>() {
 }
 
 /** Headless: one prompt, the agent's printed answer streamed back as it comes. */
-export const runHeadless: Runner = async function* ({ agentId, model, task, cwd, access, signal, way, schema, extraArgs, env, fullConsent }) {
+export const runHeadless: Runner = async function* ({ agentId, model, task, cwd, access, signal, way, schema, extraArgs, env, fullConsent, approvedArgs }) {
   const def = CLI_AGENTS.find((d) => d.id === agentId);
   if (def === undefined) throw new Error("Unknown agent " + agentId);
   const file = await agentFile(def);
@@ -147,7 +154,7 @@ export const runHeadless: Runner = async function* ({ agentId, model, task, cwd,
     const own = way !== undefined ? way.args.map((a) => fill(a, p)) : def.args(p, access, cachedHelp(def.id));
     return [...own, ...(extraArgs ?? []), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : []), ...(def.dirArgs?.(cwd) ?? [])];
   };
-  assertNoDangerousFlag(build(prompt), access, fullConsent === true);
+  assertNoDangerousFlag(build(prompt), access, fullConsent === true, approvedArgs);
   const { file: taskFile, relative } = taskFileFor(cwd, direct ? "" : task);
   const args = build(direct ? task : POINTER(relative));
   // Through cmd, quotes and the like would be read as shell syntax; spawned directly they are not.

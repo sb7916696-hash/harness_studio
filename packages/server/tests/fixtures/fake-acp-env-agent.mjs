@@ -1,7 +1,7 @@
 // A stand-in ACP agent that records every method it is sent and the isolation environment it got.
 import readline from "node:readline";
 import fs from "node:fs";
-const log = process.env.FAKE_ACP_LOG;
+const log = process.argv[2] ?? process.env.FAKE_ACP_LOG;
 const note = (o) => log && fs.appendFileSync(log, JSON.stringify(o) + "\n");
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
 note({ env: { TEMP: process.env.TEMP, OPENCODE_CONFIG: process.env.OPENCODE_CONFIG ?? null } });

@@ -336,15 +336,38 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   // exists only inside WSL. Checked first (400 with one clear sentence), then probed (read-only), connected, its profile stored.
   // needs-login / needs-payment come back as states; "wsl not installed" and "not in WSL" come back as the state "no way found" with the reason.
   app.post("/api/router/connections/command", async (request, reply) => {
-    const { command, force } = parseBody(z.object({ command: z.string().min(1).max(260), force: z.boolean().optional() }), request.body);
+    // `allowPrompt`: the user's explicit "test it now" (real prompts on the agent's own account). Default: read-only probing.
+    const { command, force, allowPrompt } = parseBody(z.object({ command: z.string().min(1).max(260), force: z.boolean().optional(), allowPrompt: z.boolean().optional() }), request.body);
     let c;
     try {
-      c = await ctx.connections.addCommand(command, { force: force === true });
+      c = await ctx.connections.addCommand(command, { force: force === true || allowPrompt === true, allowPrompt: allowPrompt === true });
     } catch (e) {
       throw badRequest((e as Error).message);
     }
     rememberUserCommand(ctx.dataDir, command);
     return reply.send({ agentId: c.agentId, state: c.state, transport: c.transport, note: c.note, explain: c.explain ?? [] });
+  });
+  // "Test connection": without `confirm` it only says what the test will spend; with it, the agent is remembered as allowed and tested
+  // with small real prompts in the background. Nothing else (start, scan, retry, autopilot) sends a prompt to an agent not allowed.
+  app.post("/api/router/connections/test", async (request, reply) => {
+    const { agentId, confirm } = parseBody(z.object({ agentId: z.string().min(1).max(80), confirm: z.boolean().optional() }), request.body);
+    const found = scan.agents.find((a) => a.id === agentId);
+    const known = ctx.connections.view().some((c) => c.agentId === agentId) || ctx.connections.userAdded().some((c) => c.id === agentId);
+    if (found === undefined && !known) throw notFound("Not an agent THE-VEL found or you added: " + agentId);
+    const text = ctx.connections.describeTest(agentId, found?.name);
+    if (confirm !== true) return reply.send({ needsConfirmation: true, text });
+    const version = ctx.modelPool.view().agents.find((a) => a.agentId === agentId)?.version ?? "?";
+    const job = ctx.connections.testConnection(agentId, found === undefined ? undefined : { id: found.id, name: found.name, ready: found.ready, version });
+    if (job === null) throw badRequest("Scan again first: " + agentId + " was not in the last scan.");
+    void job.catch((e: unknown) => ctx.log("warn", "connection test of " + agentId + " failed: " + (e as Error).message));
+    return reply.code(202).send({ needsConfirmation: false, text });
+  });
+  // The persisted per-agent allow-list (empty at first). A "no" also stops routing to the agent.
+  app.get("/api/router/connections/consent", async (_request, reply) => reply.send(ctx.connections.consentList()));
+  app.put("/api/router/connections/consent", async (request, reply) => {
+    const { agentId, allowed } = parseBody(z.object({ agentId: z.string().min(1).max(80), allowed: z.boolean() }), request.body);
+    ctx.connections.setConsent(agentId, allowed);
+    return reply.send(ctx.connections.consentList());
   });
   app.post("/api/router/cli/cooldown/clear", async (request, reply) => {
     const { key } = parseBody(z.object({ key: z.string().min(3).max(300) }), request.body);

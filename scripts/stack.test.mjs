@@ -2,7 +2,7 @@
 // No process is started and no port is opened: every effect is an injected fake.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ensureLlama, isLoopbackHost, parseLlamaBaseUrl } from "./stack.mjs";
+import { ensureLlama, isLoopbackHost, ownerNote, parseLlamaBaseUrl, pidState } from "./stack.mjs";
 
 const CFG = `models: { providers: { "llama-cpp": { baseUrl: "http://127.0.0.1:8089/v1", api: "x", models: [] } } }`;
 const llama = { baseUrl: "http://127.0.0.1:8089/v1", host: "127.0.0.1", port: 8089 };
@@ -11,7 +11,7 @@ function deps(over = {}) {
   const calls = { run: 0, write: 0, said: [] };
   return {
     calls,
-    d: { portOpen: async () => false, health: async () => true, pids: {}, alive: () => false, runScript: async () => { calls.run++; return 4242; }, writePids() { calls.write++; }, sleep: async () => {}, say: (m) => calls.said.push(m), ...over },
+    d: { portOpen: async () => false, health: async () => true, pids: {}, info: () => null, runScript: async () => { calls.run++; return 4242; }, writePids() { calls.write++; }, sleep: async () => {}, say: (m) => calls.said.push(m), ...over },
   };
 }
 
@@ -44,14 +44,14 @@ test("never starts a duplicate: an existing listener is reused and not recorded"
 
 test("never starts a duplicate: the stack's own still-loading server is waited for", async () => {
   let polls = 0;
-  const { d, calls } = deps({ pids: { llama: { pid: 7, port: 8089, match: "llama-server" } }, alive: (p) => p === 7, health: async () => ++polls >= 3 });
+  const { d, calls } = deps({ pids: { llama: { pid: 7, port: 8089, match: "llama-server" } }, info: (p) => (p === 7 ? { commandLine: "C:/x/llama-server.exe -m a" } : null), health: async () => ++polls >= 3 });
   assert.equal(await ensureLlama(llama, d), "waited");
   assert.equal(calls.run, 0);
   assert.equal(polls, 3);
 });
 
 test("a stale recorded pid (process gone) does not block a fresh start", async () => {
-  const { d, calls } = deps({ pids: { llama: { pid: 7, port: 8089, match: "llama-server" } }, alive: () => false });
+  const { d, calls } = deps({ pids: { llama: { pid: 7, port: 8089, match: "llama-server" } }, info: () => null });
   assert.equal(await ensureLlama(llama, d), "started");
   assert.equal(calls.run, 1);
   assert.equal(d.pids.llama.pid, 4242);
@@ -73,4 +73,27 @@ test("a failing start script propagates and records nothing", async () => {
   await assert.rejects(() => ensureLlama(llama, d), /did not report a pid/);
   assert.equal(calls.write, 0);
   assert.equal(d.pids.llama, undefined);
+});
+
+test("a recorded pid counts only while it is alive and still that program (F6)", () => {
+  const e = { pid: 23824, match: "llama-server" };
+  assert.equal(pidState(e, null), "gone");
+  assert.equal(pidState(e, { commandLine: "notepad.exe" }), "other");
+  assert.equal(pidState(e, { commandLine: "llama-server.exe -m x" }), "ours");
+  assert.equal(pidState(undefined, null), "none");
+});
+
+test("reusing a listener with a stale record says so, drops the record and saves (F6)", async () => {
+  const { d, calls } = deps({ portOpen: async () => true, pids: { llama: { pid: 23824, port: 8089, match: "llama-server" } } });
+  assert.equal(await ensureLlama(llama, d), "reused");
+  assert.match(calls.said.join("\n"), /recorded pid 23824 is gone.*not started by the stack/);
+  assert.equal(d.pids.llama, undefined);
+  assert.equal(calls.write, 1);
+  assert.match(ownerNote({ llama: { pid: 5, match: "llama-server" } }, "llama", () => ({ commandLine: "llama-server" })), /started by the stack, pid 5/);
+});
+
+test("a reused pid belonging to another program is not waited for (F6)", async () => {
+  const { d, calls } = deps({ pids: { llama: { pid: 7, port: 8089, match: "llama-server" } }, info: () => ({ commandLine: "chrome.exe" }) });
+  assert.equal(await ensureLlama(llama, d), "started");
+  assert.equal(calls.run, 1);
 });

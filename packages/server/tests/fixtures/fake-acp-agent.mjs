@@ -2,7 +2,8 @@
 // on the first prompt (to check THE-VEL refuses it), and answers with THE-VEL commands.
 import readline from "node:readline";
 import fs from "node:fs";
-const log = process.env.FAKE_ACP_LOG;
+// The log file: an argument (agents get a filtered environment), else the variable.
+const log = process.argv[2] ?? process.env.FAKE_ACP_LOG;
 let next = 1000;
 const waiting = new Map();
 let prompts = 0;

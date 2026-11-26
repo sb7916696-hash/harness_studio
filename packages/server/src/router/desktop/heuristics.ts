@@ -61,6 +61,9 @@ export function chromeNames(nodes: UiaNode[]): Set<string> {
 const SEARCHY = /search|find|filter|look ?up|address|url/i;
 const PROMPTY = /prompt|message|ask|chat|reply|send|type|write|talk|question|enter|compose/i;
 
+/** Single-line fields of a sign-in form: a prompt is never typed into one (nor is Enter pressed there). */
+const CREDENTIALY = /e-?mail|user ?name|password|passcode|phone number|verification code|one-time|api.?key|access token/i;
+
 export interface InputChoice {
   node: UiaNode;
   multiline: boolean;
@@ -84,6 +87,7 @@ export function findInput(nodes: UiaNode[]): InputChoice | null {
     if (width <= 0 || height <= 0) continue;
     const reasons: string[] = [];
     const multiline = height >= 40 || /textarea|multiline|prosemirror|editor/i.test(n.className);
+    if (!multiline && (CREDENTIALY.test(n.name) || CREDENTIALY.test(n.automationId))) continue;
     let score = n.rect[3];
     reasons.push("bottom edge at " + n.rect[3] + " px");
     if (multiline) {

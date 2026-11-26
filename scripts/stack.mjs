@@ -111,6 +111,26 @@ function processInfo(pid) {
   return line === "" ? null : { commandLine: line };
 }
 
+/**
+ * What a recorded pid is now: "ours" only when that process is alive AND its command line still names the program recorded
+ * (a pid is reused by the system; a dead or reused one was not "started by the stack"). `info` is processInfo(pid).
+ */
+export function pidState(entry, info) {
+  if (!entry) return "none";
+  if (info === null || info === undefined) return "gone";
+  return typeof entry.match === "string" && entry.match !== "" && String(info.commandLine ?? "").includes(entry.match) ? "ours" : "other";
+}
+
+/** The note after "reusing the server already listening"; a stale record is removed from `pids`. */
+export function ownerNote(pids, name, info) {
+  const entry = pids[name];
+  const state = pidState(entry, entry ? info(entry.pid) : null);
+  if (state === "ours") return `(started by the stack, pid ${entry.pid})`;
+  if (state === "none") return "(not started by the stack: stack:stop will leave it running)";
+  delete pids[name];
+  return `(recorded pid ${entry.pid} ${state === "gone" ? "is gone" : "now belongs to another program"}, so this one was not started by the stack: stack:stop will leave it running)`;
+}
+
 const GATEWAY_QUESTIONS = (() => {
   const c = (...v) => Object.fromEntries(v.map((k) => [k, k]));
   return {
@@ -159,17 +179,19 @@ export function parseLlamaBaseUrl(configText) {
 export const isLoopbackHost = (host) => ["127.0.0.1", "localhost", "::1"].includes(host.toLowerCase());
 
 /**
- * Decides and performs the llama-server step. deps: { portOpen(port), health(port), pids (object, mutated), alive(pid), runScript(port) -> pid|null, writePids(), sleep(ms), say(msg) }.
+ * Decides and performs the llama-server step. deps: { portOpen(port), health(port), pids (object, mutated), info(pid) -> {commandLine}|null, runScript(port) -> pid|null, writePids(), sleep(ms), say(msg) }.
  * Returns "skipped" | "reused" | "waited" | "started".
  */
 export async function ensureLlama(llama, deps) {
   if (llama === null) { deps.say("llama:   no llama-cpp provider in the config; skipped"); return "skipped"; }
   if (!isLoopbackHost(llama.host)) { deps.say(`llama:   provider is not loopback (${llama.host}); not started, not touched`); return "skipped"; }
   if (await deps.portOpen(llama.port)) {
-    deps.say(`llama:   reusing the server already listening on ${llama.port}` + (deps.pids.llama ? ` (started by the stack, pid ${deps.pids.llama.pid})` : " (not started by the stack: stack:stop will leave it running)"));
+    const had = deps.pids.llama !== undefined;
+    deps.say(`llama:   reusing the server already listening on ${llama.port} ` + ownerNote(deps.pids, "llama", deps.info));
+    if (had && deps.pids.llama === undefined) deps.writePids();
     return "reused";
   }
-  if (deps.pids.llama && deps.alive(deps.pids.llama.pid)) {
+  if (deps.pids.llama && pidState(deps.pids.llama, deps.info(deps.pids.llama.pid)) === "ours") {
     // Started by an earlier run and still loading the model: wait for it, never start a second one.
     for (let i = 0; i < 60 && !(await deps.health(llama.port)); i++) await deps.sleep(1000);
     deps.say(`llama:   waited for the stack's own server (pid ${deps.pids.llama.pid}) on ${llama.port}`);
@@ -196,7 +218,7 @@ async function startLlama() {
     portOpen: (p) => portOpen(p),
     health: async (p) => (await http("GET", `http://127.0.0.1:${p}/health`, { timeoutMs: 2000 })).status === 200,
     pids,
-    alive: (pid) => processInfo(pid) !== null,
+    info: processInfo,
     writePids: () => writePids(pids),
     sleep,
     say,
@@ -250,7 +272,9 @@ async function startGateway(openclawDir) {
   const pids = readPids();
   if (await portOpen(GATEWAY_PORT)) {
     if (!(await gatewayHealth())) fail(`port ${GATEWAY_PORT} is in use but /health does not answer ok; free the port or stop what uses it.`);
-    say(`gateway: reusing the Gateway already listening on ${GATEWAY_PORT} (/health ok)` + (pids.gateway ? ` (started by the stack, pid ${pids.gateway.pid})` : " (not started by the stack: stack:stop will leave it running)"));
+    const had = pids.gateway !== undefined;
+    say(`gateway: reusing the Gateway already listening on ${GATEWAY_PORT} (/health ok) ` + ownerNote(pids, "gateway", processInfo));
+    if (had && pids.gateway === undefined) writePids(pids);
     return;
   }
   const env = { ...cleanEnv(), OPENCLAW_STATE_DIR: stateDir, OPENCLAW_CONFIG_PATH: configFile, OPENCLAW_GATEWAY_TOKEN: readToken() };
@@ -320,7 +344,9 @@ async function startHarness() {
   if (await portOpen(harnessPort)) {
     const r = await http("GET", harnessUrl + "/api/openclaw", { timeoutMs: 3000 });
     if (r.status !== 200) fail(`port ${harnessPort} is in use but is not the harness (/api/openclaw HTTP ${r.status}).`);
-    say(`harness: reusing the harness already listening on ${harnessPort}` + (pids.harness ? ` (started by the stack, pid ${pids.harness.pid})` : " (not started by the stack: stack:stop will leave it running)"));
+    const had = pids.harness !== undefined;
+    say(`harness: reusing the harness already listening on ${harnessPort} ` + ownerNote(pids, "harness", processInfo));
+    if (had && pids.harness === undefined) writePids(pids);
     return;
   }
   buildIfNeeded();
@@ -361,7 +387,7 @@ async function status() {
   const gw = await portOpen(GATEWAY_PORT);
   const gwHealth = gw && (await gatewayHealth());
   const brain = gwHealth ? await brainProbe() : { state: "n/a", detail: "" };
-  const alive = (e) => (e && processInfo(e.pid) !== null ? "alive" : e ? "gone" : "not started by the stack");
+  const alive = (e) => ({ ours: "alive", gone: "gone", other: "another program", none: "not started by the stack" })[pidState(e, e ? processInfo(e.pid) : null)];
   const llama = llamaFromConfig();
   if (llama !== null && isLoopbackHost(llama.host)) {
     const lOn = await portOpen(llama.port);

@@ -58,6 +58,8 @@ export interface Decision {
   tried: Attempt[];
   /** The purpose title the session was given (router/purpose.ts). */
   title?: string;
+  /** Files an agent changed with its own tools during this prompt (snapshot comparison). */
+  actedFiles?: Array<{ path: string; change: "created" | "modified" | "deleted" }>;
   /** native: the app works with its own files and tools; bridge: THE-VEL supplies files and runs the tools. */
   mode?: "native" | "bridge";
   /** The model the app was verified to be on, and the effort set, when the router chose them. */
@@ -265,7 +267,7 @@ export class Router {
     this.outcomeSink = fn;
   }
 
-  private connectedWorkers(): Worker[] {
+  connectedWorkers(): Worker[] {
     return (this.workers?.list() ?? []).filter((w) => this.now() - w.lastSeen < 90_000);
   }
 
@@ -417,6 +419,14 @@ export class Router {
     this.changed();
   }
 
+  /** What an agent changed itself, kept with the decision in progress (one entry per path). */
+  noteActedFiles(files: NonNullable<Decision["actedFiles"]>): void {
+    if (this.current === null || files.length === 0) return;
+    const had = (this.current.actedFiles ?? []).filter((f) => !files.some((x) => x.path === f.path));
+    this.current.actedFiles = [...had, ...files].slice(0, 500);
+    this.changed();
+  }
+
   /** A line from the launch of a CLI call (the supplied-files retry): kept with the decision in progress. */
   noteLaunch(note: string): void {
     if (this.current === null) return;
@@ -545,7 +555,7 @@ export class Router {
   }
 
   /** Rates the prompt and tries the best models in turn until one answers. */
-  async *route(messages: CanonicalMessage[], cwd: string, access: AgentAccess, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
+  async *route(messages: CanonicalMessage[], cwd: string, access: AgentAccess, signal: AbortSignal, opts: { only?: (agentId: string) => boolean } = {}): AsyncGenerator<ProviderEvent> {
     const { task, prompt } = envelopeFor(messages);
     if (this.preparing !== null) {
       yield { type: "thinking-delta", text: "Getting the agents on this device ready: " + this.preparing.step() + "…\n" };
@@ -555,7 +565,8 @@ export class Router {
     const decision: Decision = { at: this.now(), prompt: prompt.slice(0, 200), rating, picked: null, tried: [] };
     this.decisions.push(decision);
     if (this.decisions.length > 50) this.decisions.splice(0, this.decisions.length - 50);
-    const ranked = this.rank(rating.level);
+    // `only`: the agents this caller may use at all (the model router: proved ways only).
+    const ranked = this.rank(rating.level).filter((c) => opts.only === undefined || opts.only(c.model.agentId));
     const agents = await (this.hooks.agents ?? installedAgents)();
     const workers = new Set(this.connectedWorkers().map((w) => w.id));
     yield { type: "thinking-delta", text: "Router: " + rating.level + " (" + rating.why.join("; ") + "). " + (ranked.length === 0 ? "No model on this device is free right now." : "Best: " + ranked.slice(0, 3).map((c) => c.model.agentId + "/" + c.model.modelId).join(", ") + ".") + "\n" };

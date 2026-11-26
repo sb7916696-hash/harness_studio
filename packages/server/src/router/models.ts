@@ -145,6 +145,8 @@ export interface RouteLive {
   diffs?(): Array<{ path: string; diff: string }> | null;
   /** The user approved a lower-quality continuation of this task (TaskStore.approve): the fallback policy may take it. */
   approvedDowngrade?(): boolean;
+  /** The turn ended with a question to the user instead of any work. */
+  needsInformation?(question: string): void;
   /** A resumed task starts from this continuation (only the remaining work), built from the saved task record. */
   resumeContinuity?(): { text: string; hash: string } | null;
   /** Remaining work the harness itself knows (e.g. the verification failure text). */
@@ -154,6 +156,10 @@ export interface RouteLive {
 }
 
 export interface RouteState {
+  /** The request THE-VEL asked the user to clarify; the next prompt is the answer to that question. */
+  clarifying?: string;
+  /** For the current prompt: the earlier request it clarifies. */
+  clarified?: string;
   /** This chat's own key: an agent's live ACP session belongs to one chat. */
   key: string;
   current: ModelCandidate | null;
@@ -214,8 +220,20 @@ export interface BrainAdviceLike {
   rating?: Rating;
   preferApp?: string;
   note: string;
+  /** The brain says the request is too unclear to act on: the router asks the user instead of running anything. */
+  needsInformation?: { reason: string };
 }
 export type BrainHook = (input: { prompt: string; rating: Rating; queue: ModelCandidate[] }) => Promise<BrainAdviceLike | null>;
+
+/** The user telling THE-VEL to act without asking. */
+const GO_AHEAD = /\b(just do it|do it anyway|go ahead|you (decide|choose|pick)|(use )?your (own )?(best )?(judg(e)?ment|guess|call)|best guess|(don'?t|do not|stop) ask(ing)?( me)?|no (more )?questions|surprise me)\b/i;
+export const saysGoAhead = (text: string): boolean => GO_AHEAD.test(text);
+
+/** What the user is asked when the brain finds the request unclear. */
+export function clarifyingQuestion(reason: string): string {
+  const why = reason === "conflicting_instructions" ? "parts of it contradict each other" : "it can be read in several different ways, and a wrong guess would change your files";
+  return "Before I run anything: this request is unclear (" + why + "). What exactly should change, where, and how will we know it is done? Reply with the details, or say \"just do it\" and I will make my best guess.";
+}
 
 /** The newest message is the user's own words (a new prompt), not tool results. */
 function isNewPrompt(messages: CanonicalMessage[]): boolean {
@@ -466,7 +484,7 @@ export class ModelRouter {
         continue;
       }
       if (way === null || (agents !== null && !agents.some((a) => a.id === agent.agentId && a.ready))) {
-        reject("not connected (no proved way in)", agent.name);
+        reject(this.connections?.stateOf?.(agent.agentId) === "not tested" ? "not connected (no proved way in: not tested yet; Test connection in Settings > Routing allows it)" : "not connected (no proved way in)", agent.name);
         continue;
       }
       // A way with no read-only mode lets the agent edit files itself: only with the user's say-so.
@@ -530,13 +548,22 @@ export class ModelRouter {
     const ordered = this.tieBreak(out, level);
     // Last resort: an agent doing the whole task itself, only if the user let it edit files.
     if (opts.conversation !== true && !limits.localOnly) {
-      for (const c of this.router.rank(level).filter((r) => this.policy.mayActDirectly(r.model.agentId)).slice(0, 3)) {
+      for (const c of this.router.rank(level).filter((r) => this.mayDoWholeTask(r.model.agentId)).slice(0, 3)) {
         const lv = c.level ?? this.router.levelOfModel(c.model);
         ordered.push({ kind: "agent", key: c.model.key + "#whole", label: c.model.agentId + " · " + c.model.label + " (whole task)", tier: c.model.tier, level: lv.level, score: -100, why: "last resort: the agent does the whole task with its own tools", meta: { levelResult: lv, fit: fitFor(level, lv.level), cost: costOfAccess(c.model.access), appId: c.model.agentId } });
       }
     }
     const live = this.withWindows(ordered, level, opts.estimatedTaskMinutes);
     return [...live, ...rested.sort((a, b) => b.score - a.score)];
+  }
+
+  /**
+   * An agent may do a whole task only when the user let it edit files AND it has a proved way in (a connection THE-VEL saw
+   * work, or an MCP worker that is pulling tasks right now). A model list alone is never proof (finding F2).
+   */
+  private mayDoWholeTask(agentId: string): boolean {
+    if (!this.policy.mayActDirectly(agentId)) return false;
+    return (this.connections?.wayFor(agentId) ?? null) !== null || this.router.connectedWorkers().some((w) => w.id === agentId);
   }
 
   /** Reliability from the outcome ledger orders candidates whose policy scores are equal; the value is kept for the explanation. */
@@ -587,6 +614,12 @@ export class ModelRouter {
       delete state.prepared;
       delete state.built;
       delete state.continuity;
+      // A prompt that follows THE-VEL's question answers it: never asked twice in a row.
+      delete state.clarified;
+      if (state.clarifying !== undefined) {
+        state.clarified = state.clarifying;
+        delete state.clarifying;
+      }
       // A resumed task (POST /api/tasks/:id/resume) begins from its saved continuation: only the remaining work, never a redo.
       const resumed = state.live?.()?.resumeContinuity?.() ?? null;
       if (resumed !== null) state.continuity = resumed;
@@ -603,6 +636,20 @@ export class ModelRouter {
         try {
           advice = await this.brain({ prompt, rating, queue: state.queue });
         } catch { /* the rules answer */ }
+        // needs_information stops the turn with a question, unless the user already answered one or told us to just do it.
+        // A harness repair round and a resumed task continue accepted work: never stopped.
+        if (advice?.needsInformation !== undefined && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
+          const question = clarifyingQuestion(advice.needsInformation.reason);
+          state.clarifying = prompt;
+          state.queue = [];
+          state.current = null;
+          state.rating = rating;
+          yield { type: "thinking-delta", text: advice.note + "\n" };
+          state.live?.()?.needsInformation?.(question);
+          yield { type: "text-delta", text: question };
+          yield { type: "finish", reason: "stop" };
+          return;
+        }
         if (advice !== null) {
           brainNote = advice.note;
           // The rules stay authoritative: the brain's level counts only inside fixed bounds (task-analysis.ts boundBrainRating).
@@ -729,7 +776,8 @@ export class ModelRouter {
             state.live?.()?.attemptStarted({ key: c.key, appId: who.appId, modelId: who.modelId, transport: who.transport, promptVersion: built.version, promptHash: built.hash, quota: this.fitOf(c, est)?.snaps ?? [] });
           } else built = state.built;
         }
-        const brief = [built?.text ?? state.brief, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
+        const earlier = state.clarified !== undefined ? "The user's earlier request was:\n" + state.clarified + "\nYou asked them to clarify it; their newest message is the answer. Do the earlier request as clarified." : undefined;
+        const brief = [built?.text ?? state.brief, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
@@ -757,6 +805,13 @@ export class ModelRouter {
       } catch (e) {
         if (!emitted) failure = classifyUnavailable({ kind: "network", detail: (e as Error).message }) ?? { failed: true, reason: (e as Error).message.slice(0, 200) };
         else throw e;
+      }
+      // What an agent that edits files itself really changed: the harness verifies these like its own writes.
+      if (guard.snap !== undefined) {
+        try {
+          const d = diffSnapshot(guard.snap);
+          this.router.noteActedFiles([...d.added.map((p) => ({ path: p, change: "created" as const })), ...d.modified.map((p) => ({ path: p, change: "modified" as const })), ...d.removed.map((p) => ({ path: p, change: "deleted" as const }))]);
+        } catch { /* the report already says the comparison failed */ }
       }
       // An agent that could edit files: what it really changed, even when it failed or was stopped.
       if (guard.report !== undefined) yield { type: "text-delta", text: ["", "", guard.report, ""].join("\n") };
@@ -1040,7 +1095,7 @@ export class ModelRouter {
         : withRepair((rq, said) => guardIntentOnly(stream(rq), rq, said), req, { max: this.repairRounds, ...(repair !== undefined ? { hooks: repair } : {}) });
     }
     // The whole task, done by the agent itself: snapshot first, the real diff after.
-    return guarded(() => this.router.route(req.messages, cwd, "edit", signal), cwd, c.label, guard);
+    return guarded(() => this.router.route(req.messages, cwd, "edit", signal, { only: (id) => this.mayDoWholeTask(id) }), cwd, c.label, guard);
   }
 }
 

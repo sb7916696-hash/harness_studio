@@ -1,0 +1,49 @@
+{
+  "app": "WPF text box (control)",
+  "startedAt": "2026-11-26T07:30:04.495Z",
+  "class": "local-fixture",
+  "foregroundBefore": "Antigravity",
+  "way": "uia",
+  "foregroundAfterOpen": "Antigravity",
+  "insert": {
+    "method": "value",
+    "clipboardRestored": true
+  },
+  "readBack": " VEL control text",
+  "foregroundAfterInsert": "powershell",
+  "foregroundUnchangedByInsert": false,
+  "notEmpty": {
+    "ok": false,
+    "failure": "refused",
+    "mode": null,
+    "detail": "the message box already holds text; it is not overwritten",
+    "stages": [
+      "snapshot",
+      "input",
+      "insert (value)"
+    ]
+  },
+  "textKept": false,
+  "textNow": " tVEL control text",
+  "emptyBoxRun": {
+    "ok": false,
+    "failure": "foreground-failed",
+    "mode": "brief-foreground",
+    "foregroundRestored": true,
+    "detail": "background try failed (NO_SEND: the message could not be sent (Enter, Ctrl+Enter and the send button were tried); it was removed fro); the foreground window is not the target (it belongs to Antigravity pid 20820); nothing was sent",
+    "stages": [
+      "snapshot",
+      "input",
+      "insert (value)",
+      "foreground",
+      "snapshot",
+      "input",
+      "insert (value)",
+      "send (enter)"
+    ],
+    "foregroundSame": true
+  },
+  "foregroundAfterRefusal": "Antigravity",
+  "foregroundUnchangedByRefusal": false,
+  "finishedAt": "2026-11-26T07:30:11.112Z"
+}

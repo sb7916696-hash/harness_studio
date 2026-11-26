@@ -59,6 +59,8 @@ export interface WindowSnapshot {
   /** The tree was cut at the node, depth or character limit. */
   truncated: boolean;
   walked: number;
+  /** A visible password field was seen (and left out of `nodes`): DesktopManager refuses to drive such a window. */
+  passwordField?: boolean;
 }
 
 export interface SnapshotLimits {

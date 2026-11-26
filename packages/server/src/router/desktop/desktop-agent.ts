@@ -92,8 +92,43 @@ export const GRANT_TEXT = "Brings the app's window to the front and types into i
 
 /** Never driven: they host or contain THE-VEL, or they are where the user types commands and browses. */
 const HOST_APP_IDS = new Set(["claude"]);
-const DENIED_EXES = new Set(["cmd", "powershell", "pwsh", "windowsterminal", "wt", "conhost", "openconsole", "bash", "mintty", "wsl", "alacritty", "wezterm-gui", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "iexplore", "explorer", "claude"]);
+const DENIED_EXES = new Set([
+  // terminals, shells, remote shells
+  "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "mintty", "wsl", "wslhost", "alacritty", "wezterm-gui", "ssh", "putty", "winscp",
+  // browsers and the web view host
+  "chrome", "chromium", "msedge", "msedgewebview2", "firefox", "librewolf", "waterfox", "tor", "brave", "opera", "vivaldi", "arc", "iexplore",
+  // the shell and administration tools, remote desktop
+  "explorer", "taskmgr", "regedit", "mmc", "mstsc", "msrdc", "teamviewer", "anydesk",
+  // editors and IDEs (each has a built-in terminal)
+  "code", "code - insiders", "vscodium", "cursor", "windsurf", "antigravity ide", "zed", "kiro", "trae", "devenv", "idea64", "pycharm64", "webstorm64", "clion64", "goland64", "rider64", "phpstorm64", "rubymine64", "rustrover64", "datagrip64", "studio64",
+  // password managers and mail
+  "1password", "keepass", "keepassxc", "bitwarden", "lastpass", "dashlane", "outlook", "olk", "hxoutlook", "thunderbird",
+]);
+/** Claude in any spelling (claude, claude-code, Claude Desktop, AnthropicClaude): it can host THE-VEL. */
+const DENIED_PATTERN = /^(anthropic)?claude([-_ .]|$)/;
 const baseName = (exe: string) => exe.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+/** How often a running desktop job looks whether the user has switched desktop control (or the app) off meanwhile. */
+const OFF_SWITCH_POLL_MS = 100;
+
+/**
+ * The driver with one more refusal: a window that shows a password field (a sign-in, a password manager, a key form) is left alone, so
+ * the snapshot never reaches anything that would type. Programs a test explicitly allows (`unsafeAllowExes`) are exempt.
+ */
+function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string>): DesktopDriver {
+  return new Proxy(driver, {
+    get(target, prop) {
+      if (prop === "snapshot") {
+        return async (...args: Parameters<DesktopDriver["snapshot"]>) => {
+          const snap = await target.snapshot(...args);
+          if (snap.passwordField === true && !exempt.has(baseName(args[0].exePath))) throw new DesktopRunError("REFUSED", "refused: the window of " + args[0].exePath.replace(/^.*[\\/]/, "") + " shows a password field; THE-VEL does not type into such a window");
+          return snap;
+        };
+      }
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
 
 export interface DesktopManagerOptions {
   driver: DesktopDriver;
@@ -141,7 +176,11 @@ export class DesktopManager {
   private readonly inspections = new Map<string, DesktopInspection>();
   private readonly ways = new Map<string, NonNullable<DesktopAppView["way"]>>();
 
-  constructor(private readonly o: DesktopManagerOptions) {}
+  private readonly o: DesktopManagerOptions;
+
+  constructor(options: DesktopManagerOptions) {
+    this.o = { ...options, driver: refusePasswordWindows(options.driver, new Set((options.unsafeAllowExes ?? []).map(baseName))) };
+  }
 
   get driver(): DesktopDriver {
     return this.o.driver;
@@ -179,6 +218,7 @@ export class DesktopManager {
 
   setConsent(on: boolean): void {
     this.o.grants.setConsent?.(on);
+    if (!on) for (const e of [...this.controllers]) e.ctl.abort();
     this.changed();
   }
 
@@ -283,13 +323,19 @@ export class DesktopManager {
     const run = async (): Promise<T> => {
       try {
         if (ctl.signal.aborted) throw new DesktopRunError("STOPPED", "stopped");
+        // A job that waited in the queue must not start after the user switched desktop control (or this app) off.
+        if (!this.allowed(id)) throw new DesktopRunError("NOT_ALLOWED", id + " is switched off; nothing was done");
         this.active = { id };
         this.changed();
         const onAbort = () => this.o.driver.abort();
         ctl.signal.addEventListener("abort", onAbort, { once: true });
+        // The switch also stops a running job, whichever route flipped it.
+        const watch = setInterval(() => { if (!this.allowed(id)) ctl.abort(); }, OFF_SWITCH_POLL_MS);
+        watch.unref();
         try {
           return await work(ctl.signal);
         } finally {
+          clearInterval(watch);
           ctl.signal.removeEventListener("abort", onAbort);
         }
       } finally {
@@ -330,7 +376,7 @@ export class DesktopManager {
   async assertDrivable(id: string, exe: string, windows: DesktopWindow[]): Promise<void> {
     const base = baseName(exe);
     if (HOST_APP_IDS.has(id)) throw new DesktopRunError("REFUSED", "refused: " + id + " hosts Claude Code sessions (it can be a host of THE-VEL); use its MCP-worker way instead");
-    if (DENIED_EXES.has(base) && !(this.o.unsafeAllowExes ?? []).map(baseName).includes(base)) throw new DesktopRunError("REFUSED", "refused: " + exe + " is a terminal, a browser or the shell; THE-VEL never types into those");
+    if ((DENIED_EXES.has(base) || DENIED_PATTERN.test(base)) && !(this.o.unsafeAllowExes ?? []).map(baseName).includes(base)) throw new DesktopRunError("REFUSED", "refused: " + exe + " is a terminal, a browser or the shell, or another program that holds code, passwords, mail or system settings; THE-VEL never types into those");
     const chain = await this.chain();
     const pids = new Set(chain.map((c) => c.pid));
     const names = new Set(chain.map((c) => baseName(c.exe)));
@@ -346,6 +392,8 @@ export class DesktopManager {
   /** The window to use, after every refusal. */
   async windowFor(id: string): Promise<{ win: DesktopWindow; exe: string }> {
     const exe = this.exeOf(id);
+    // Refused before any look: listing windows over DevTools already attaches to the program's debugging port.
+    await this.assertDrivable(id, exe, []);
     const windows = await this.guard(this.o.driver.listWindows({ exe }));
     await this.assertDrivable(id, exe, windows);
     const win = (this.o.pickWindow ?? chooseWindow)(windows);

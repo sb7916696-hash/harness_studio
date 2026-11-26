@@ -69,6 +69,13 @@ describe("F7: access levels and approval-skipping flags", () => {
     expect(() => assertNoDangerousFlag(["--approval-mode", "auto_edit"], "edit")).not.toThrow();
   });
 
+  it("only the flags the approval gate allowed pass below full, and `--flag=value` counts", () => {
+    expect(() => assertNoDangerousFlag(["x", "--auto-approve"], "read", false, ["--auto-approve"])).not.toThrow();
+    expect(() => assertNoDangerousFlag(["x", "--approval-mode", "yolo"], "read", false, ["--approval-mode", "yolo"])).not.toThrow();
+    expect(() => assertNoDangerousFlag(["x", "--auto-approve", "--yolo"], "read", false, ["--auto-approve"])).toThrow(/--yolo/);
+    for (const bad of ["--permission-mode=bypassPermissions", "--yolo=true", "--approval-mode=yolo", "--force=1"]) expect(() => assertNoDangerousFlag(["x", bad], "edit"), bad).toThrow();
+  });
+
   it("runHeadless refuses a way whose args skip permissions at edit access (nothing is started)", async () => {
     const id = "test-f7-agent";
     CLI_AGENTS.push({ id, name: "F7 test agent", commands: [process.execPath], helpArgs: ["--help"], requires: [], args: () => [] });

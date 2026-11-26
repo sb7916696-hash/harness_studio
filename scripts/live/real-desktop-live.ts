@@ -4,7 +4,7 @@
  * planForApp (probeDesktop + planDesktop), HybridDesktopDriver (CDP before UIA), DesktopManager.humanLike (last resort, one message).
  *
  *   cd packages/server && npx tsx ../../scripts/live/real-desktop-live.ts <app> [--no-send]
- *   <app>: notepad | chatgpt | codex | gemini | opencode | antigravity | antigravity-ide | claude | free-claude-code
+ *   <app>: chatgpt | codex | gemini | opencode | freebuff | free-claude-code
  *
  * Rules kept: never signs in / types credentials / accepts terms / buys; a window that shows a sign-in or paywall is reported
  * needs-login / needs-payment and nothing is typed; exactly one short message; never closes a window that was not started here;
@@ -12,6 +12,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createDesktopManager, DesktopManager, ProfileStore, UiaDriver, CdpDriver, HybridDesktopDriver, launchDebuggable } from "../../packages/server/src/router/desktop/index.js";
 import { planForApp } from "../../packages/server/src/router/desktop/connector-bridge.js";
@@ -21,17 +22,18 @@ import { contentLines, findInput, looksBusy, norm } from "../../packages/server/
 import type { DesktopWindow } from "../../packages/server/src/router/desktop/driver.js";
 
 const LOCAL = process.env["LOCALAPPDATA"] ?? "";
-const WA = "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1120.5083.0_x64__2p2nqsd0c76g0\\app\\";
-interface Target { key: string; id: string; name: string; exe: string; path: string; aumid?: string; control?: boolean }
+/** The Store package's current app folder (its version changes with every update). */
+const storeDir = (name: string): string => { try { return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "(Get-AppxPackage " + name + ").InstallLocation"], { encoding: "utf8", timeout: 20000 }).trim() + "\\app\\"; } catch { return ""; } };
+const WA = storeDir("OpenAI.Codex");
+const newest = (dir: string, file: string): string => { try { const v = fs.readdirSync(dir).filter((d) => d.startsWith("app-")).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).pop(); return v === undefined ? "" : path.join(dir, v, file); } catch { return ""; } };
+// Not listed on purpose: Antigravity (+ IDE) and the Claude app are never driven; Windows Notepad restores the owner's tabs (the control is desktop-control-textbox.ts).
+interface Target { key: string; id: string; name: string; exe: string; path: string; aumid?: string; control?: boolean; sharesWith?: string }
 const TARGETS: Target[] = [
-  { key: "notepad", id: "notepad", name: "Notepad", exe: "Notepad.exe", path: "", aumid: "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", control: true },
   { key: "chatgpt", id: "chatgpt", name: "ChatGPT Desktop", exe: "ChatGPT.exe", path: WA + "ChatGPT.exe", aumid: "OpenAI.Codex_2p2nqsd0c76g0!App" },
-  { key: "codex", id: "codex-desktop", name: "Codex (desktop)", exe: "Codex.exe", path: WA + "Codex.exe", aumid: "OpenAI.Codex_2p2nqsd0c76g0!App" },
-  { key: "gemini", id: "gemini-app", name: "Gemini (desktop)", exe: "Gemini.exe", path: LOCAL + "\\Google\\Gemini\\app-1.21.1\\Gemini.exe" },
+  { key: "codex", id: "codex-desktop", name: "Codex (desktop)", exe: "Codex.exe", path: WA + "Codex.exe", sharesWith: "chatgpt" },
+  { key: "gemini", id: "gemini-app", name: "Gemini (desktop)", exe: "Gemini.exe", path: newest(LOCAL + "\\Google\\Gemini", "Gemini.exe") },
   { key: "opencode", id: "opencode-desktop", name: "OpenCode (desktop)", exe: "OpenCode.exe", path: LOCAL + "\\Programs\\@opencode-aidesktop\\OpenCode.exe" },
-  { key: "antigravity", id: "antigravity", name: "Antigravity", exe: "Antigravity.exe", path: LOCAL + "\\Programs\\antigravity\\Antigravity.exe" },
-  { key: "antigravity-ide", id: "antigravity-ide", name: "Antigravity IDE", exe: "Antigravity IDE.exe", path: LOCAL + "\\Programs\\Antigravity IDE\\Antigravity IDE.exe" },
-  { key: "claude", id: "claude", name: "Claude Desktop", exe: "claude.exe", path: "" },
+  { key: "freebuff", id: "freebuff-desktop", name: "Freebuff (desktop)", exe: "Freebuff.exe", path: LOCAL + "\\Programs\\@codebufffreebuff-desktop\\Freebuff.exe" },
   { key: "free-claude-code", id: "fcc-desktop", name: "Free Claude Code", exe: "fcc-desktop.exe", path: process.env["USERPROFILE"] + "\\.local\\bin\\fcc-desktop.exe" },
 ];
 
@@ -45,13 +47,19 @@ if (t === undefined) { console.error("app must be one of: " + TARGETS.map((x) =>
 const evDir = path.resolve(import.meta.dirname ?? ".", "../../docs/engineering/live/evidence/real-desktop");
 fs.mkdirSync(evDir, { recursive: true });
 
+/** One real message per installed app, ever: evidence that shows a send blocks another one (also for an exe of the same package). */
+const evidenceFile = (k: string) => path.join(evDir, k + ".json");
+const alreadySent = (k: string): boolean => { try { const e = JSON.parse(fs.readFileSync(evidenceFile(k), "utf8")) as { messageSent?: boolean; humanLike?: { stages?: string[] } }; return e.messageSent === true || (e.humanLike?.stages ?? []).some((x) => x.startsWith("{\"stage\":\"send") && x.includes("\"ok\":true")); } catch { return false; } };
+const sentBefore = alreadySent(t.key) || (t.sharesWith !== undefined && alreadySent(t.sharesWith));
+if (sentBefore && !noSend) { console.error(t.name + ": a message was already sent to this installed app; run with --no-send"); process.exit(2); }
+
 const rec: Record<string, unknown> = { app: t.name, key: t.key, startedAt: new Date().toISOString(), exe: t.exe };
 const note = (k: string, v: unknown) => { rec[k] = v; };
 
 function clipText(): string | null { try { return ps("Get-Clipboard -Raw"); } catch { return null; } }
 function windowPng(hwnd: number, file: string): boolean {
   try {
-    ps(`Add-Type -AssemblyName System.Drawing; Add-Type @'
+    ps(`Add-Type -AssemblyName System.Drawing; Add-Type -ReferencedAssemblies System.Drawing @'
 using System; using System.Runtime.InteropServices; using System.Drawing; using System.Drawing.Imaging;
 public static class WS { [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
  public struct RECT { public int L,T,R,B; }
@@ -149,7 +157,9 @@ async function main() {
       if (/(log ?in|sign ?in|sign ?up|continue with|create (an )?account|welcome back|get started)/i.test(oj)) blocked = "needs-login";
     } catch (e) { note("ocrError", (e as Error).message.slice(0, 160)); }
   }
-  note("shot", windowPng(win.hwnd, path.join(evDir, t!.key + "-before.png")) ? "docs/engineering/live/evidence/real-desktop/" + t!.key + "-before.png" : null);
+  // Screenshots can hold account names or the owner's content: they go to the temp folder, never into the repository.
+  const shot = path.join(os.tmpdir(), "vel-desktop-" + t!.key + "-before.png");
+  note("shot", windowPng(win.hwnd, shot) ? shot : null);
   if (blocked !== null) { status.value = blocked; status.reason = "the window shows a " + (blocked === "needs-login" ? "sign-in" : "payment") + " screen instead of a message box; nothing was typed"; return finish(); }
   // A draft left by an earlier run of THIS script (our own prompt) is cleared; any other text is the user's and is never touched.
   if (snap !== null) {
@@ -164,7 +174,7 @@ async function main() {
 
   // ---- one real message through the product's human-like path ----
   const grants = { allowed: () => true, set: () => {}, consent: () => true, setConsent: () => {} };
-  const mgr: DesktopManager = t!.control === true || t!.key === "claude" || t!.key === "free-claude-code"
+  const mgr: DesktopManager = t!.control === true || t!.key === "free-claude-code"
     ? new DesktopManager({ driver: hybrid, profiles: new ProfileStore(null), grants, apps: () => [{ id: t!.id, name: t!.name, exe: t!.exe, installed: true, running: true, desktop: {}, path: exePath || null }], timing: { replyTimeoutMs: 90_000 } })
     : createDesktopManager({ dataDir: null, grants, driver: hybrid, timing: { replyTimeoutMs: 90_000 }, scan: () => [{ id: t!.id, name: t!.name, kind: "desktop", path: t!.path, running: true, sources: [], evidence: [], transport: null, status: "candidate", reasonCode: "OK", humanReason: "", fixHint: "", ways: [] }] as never });
   const trace: string[] = [];
@@ -175,9 +185,10 @@ async function main() {
   }
   const r = await mgr.humanLike(t!.id, PROMPT);
   note("trace", trace.slice(0, 40));
-  note("humanLike", { ok: r.ok, mode: r.mode, failure: r.failure, detail: r.detail, readVia: r.readVia, foregroundRestored: r.foregroundRestored, clipboardRestored: r.clipboardRestored, verifiedNew: r.verifiedNew, ms: r.ms, stages: r.stages.map((s) => (s as { name?: string }).name ?? JSON.stringify(s).slice(0, 80)) });
+  note("humanLike", { ok: r.ok, mode: r.mode, failure: r.failure, detail: r.detail, readVia: r.readVia, foregroundRestored: r.foregroundRestored, clipboardRestored: r.clipboardRestored, verifiedNew: r.verifiedNew, ms: r.ms, stages: r.stages.map((s) => JSON.stringify(s).slice(0, 80)) });
   note("answer", r.reply.slice(0, 400));
-  windowPng(win.hwnd, path.join(evDir, t!.key + "-after.png"));
+  note("messageSent", r.stages.some((s) => s.stage.startsWith("send") && s.ok));
+  windowPng(win.hwnd, path.join(os.tmpdir(), "vel-desktop-" + t!.key + "-after.png"));
   if (r.ok) { status.value = "connected"; status.reason = "answered through " + (r.readVia ?? "?") + ", mode " + r.mode; }
   else {
     status.value = r.failure === "refused" ? "refused-by-guard" : r.failure === "no-input-found" ? "unconnectable" : r.failure ?? "error";
@@ -203,7 +214,8 @@ async function main() {
     note("foregroundSame", fg0 !== null && fg2 !== null && fg0.hwnd === fg2.hwnd);
     note("clipboardSame", clip0 === clipText());
     rec["finishedAt"] = new Date().toISOString();
-    fs.writeFileSync(path.join(evDir, t!.key + ".json"), JSON.stringify(rec, null, 2));
+    // A probe-only run never overwrites the record of the real message.
+    fs.writeFileSync(sentBefore ? path.join(evDir, t!.key + "-probe.json") : evidenceFile(t!.key), JSON.stringify(rec, null, 2));
     console.log(JSON.stringify(rec, null, 2));
   }
 }

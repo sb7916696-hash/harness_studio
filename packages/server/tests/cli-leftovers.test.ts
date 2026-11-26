@@ -21,7 +21,12 @@ import { fake } from "./fixtures/connectors/testbed.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_WSL: Target = { command: process.execPath, baseArgs: [path.join(here, "fixtures/connectors/fake-wsl.mjs")] };
-const win = (): ConnectorDeps => ({ ...realDeps(), platform: "win32" });
+// Programs get a filtered environment (security plan F10): the fake wsl's own switches are handed over explicitly.
+const win = (): ConnectorDeps => {
+  const d = realDeps();
+  const withFake = <T extends { env?: Record<string, string> }>(o: T): T => ({ ...o, env: { ...(Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FAKE_WSL_"))) as Record<string, string>), ...o.env } });
+  return { ...d, platform: "win32", exec: (c, a, o) => d.exec(c, a, withFake(o)), session: (c, a, o) => d.session(c, a, withFake(o ?? {})) };
+};
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "cli-left-"));
 const ok = (text: string): WayResult => ({ outcome: "ok", text, ms: 1, detail: "", approvalArgs: [] });
 

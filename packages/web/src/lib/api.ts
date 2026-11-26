@@ -349,6 +349,8 @@ export const api = {
   // ---- Routing ----
   cliRouter: () => call<CliRouterView>("GET", "/api/router/cli"),
   retryConnections: () => call<OkResponse>("POST", "/api/router/connections/retry"),
+  /** Without `confirm` only says what the test will spend; with it, allows the agent and tests it with small real prompts. */
+  testConnection: (agentId: string, confirm: boolean) => call<{ needsConfirmation: boolean; text: string }>("POST", "/api/router/connections/test", { agentId, confirm }),
   clearCooldown: (key: string) => call<CliRouterView>("POST", "/api/router/cli/cooldown/clear", { key }),
   resetProfiles: () => call<RouterView>("DELETE", "/api/router/profiles"),
   importBenchmarks: (doc: unknown) => call<{ text: string }>("POST", "/api/router/benchmarks", doc),

@@ -308,6 +308,7 @@ function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
   $chars = 0
   $truncated = $false
   $walked = 0
+  $hasPassword = $false
   $r = $root.GetUpdatedCache($cr)
   $stack = New-Object System.Collections.Stack
   $stack.Push(@($r, 0))
@@ -317,7 +318,7 @@ function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
     $e = $item[0]; $d = [int]$item[1]
     $walked++
     $c = $e.Cached
-    if ($c.IsPassword) { continue }
+    if ($c.IsPassword) { if (-not $c.IsOffscreen) { $hasPassword = $true }; continue }
     $name = [string]$c.Name
     $val = $e.GetCachedPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true)
     $value = $null
@@ -350,7 +351,7 @@ function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
       for ($i = $kids.Count - 1; $i -ge 0; $i--) { $stack.Push(@($kids[$i], ($d + 1))) }
     } elseif ($null -ne $walker.GetFirstChild($e, $cr)) { $truncated = $true }
   }
-  return @{ seq = $script:snapSeq; hwnd = [int64]$hwnd; title = [string]$r.Cached.Name; rect = (Rect-Of $r.Cached.BoundingRectangle); nodes = @($nodes); truncated = $truncated; walked = $walked }
+  return @{ seq = $script:snapSeq; hwnd = [int64]$hwnd; title = [string]$r.Cached.Name; rect = (Rect-Of $r.Cached.BoundingRectangle); nodes = @($nodes); truncated = $truncated; walked = $walked; passwordField = $hasPassword }
 }
 
 function Pids-Of($req) {

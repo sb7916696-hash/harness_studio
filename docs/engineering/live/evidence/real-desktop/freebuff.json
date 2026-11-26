@@ -1,0 +1,121 @@
+{
+  "app": "Freebuff (desktop)",
+  "key": "freebuff",
+  "startedAt": "2026-11-26T07:36:25.769Z",
+  "exe": "Freebuff.exe",
+  "foregroundBefore": {
+    "hwnd": 131564,
+    "exe": "Antigravity",
+    "pid": 20820
+  },
+  "alreadyRunning": false,
+  "frameworks": [
+    "electron:5"
+  ],
+  "plan": [
+    {
+      "mechanism": "electron-cdp",
+      "ready": "needs-relaunch",
+      "label": "relaunch with --remote-debugging-port=49825"
+    },
+    {
+      "mechanism": "clipboard-sendinput",
+      "ready": "unverified",
+      "label": "clipboard + SendInput (last resort)"
+    },
+    {
+      "mechanism": "ocr-vision",
+      "ready": "unverified",
+      "label": "OCR / vision on screenshots"
+    },
+    {
+      "mechanism": "human-like",
+      "ready": "unverified",
+      "label": "operate the window like a person (last resort)"
+    }
+  ],
+  "planUnconnectable": null,
+  "hybridOrder": [
+    "electron-cdp",
+    "uia"
+  ],
+  "startAttempt": "not running; starting it",
+  "launch": {
+    "ok": true,
+    "status": "launched",
+    "port": 49829,
+    "pid": 26460,
+    "reason": "started Freebuff.exe with a DevTools port on 127.0.0.1:49829"
+  },
+  "relaunchNeeded": true,
+  "window": {
+    "title": "Freebuff Desktop",
+    "pid": 26460,
+    "hwnd": 7000000000001,
+    "way": "electron-cdp"
+  },
+  "inspection": {
+    "connectability": "UNCONNECTABLE",
+    "authState": "unknown",
+    "controls": {
+      "messageBox": false,
+      "sendControl": false,
+      "modelPicker": false,
+      "effortControl": false
+    },
+    "controlCount": 35,
+    "reason": "The window is readable but no writable message box was found, so no prompt could be typed into it."
+  },
+  "visibleTextCount": 35,
+  "visibleTextSample": [
+    "Freebuff Desktop",
+    "Home",
+    "Settings",
+    "Archived",
+    "Join our Discord",
+    "Collapse left sidebar",
+    "Back",
+    "Forward",
+    "New thread",
+    "Toggle bottom terminal",
+    "Toggle right panel",
+    "r",
+    "eebuff",
+    "Search chats and files",
+    "New chat",
+    "Daily",
+    "—",
+    "Wallet",
+    "—",
+    "Projects",
+    "Open project",
+    "Collapse nexus",
+    "Project actions for nexus",
+    "New chat in nexus",
+    "Load threads",
+    "Collapse meshcompute-java",
+    "Project actions for meshcompute-java",
+    "New chat in meshcompute-java",
+    "Load threads",
+    "meshcompute-java",
+    "Folder does not exist",
+    "C:\\Mesh_compute\\mesh_v2\\meshcompute-java",
+    "Locate folder…",
+    "Remove project",
+    "Dismiss notification: Could not open tab: Folder does not exist"
+  ],
+  "shot": null,
+  "status": "not-sent",
+  "statusReason": "--no-send",
+  "closedPidsStartedHere": [
+    26460
+  ],
+  "foregroundAfter": {
+    "hwnd": 131564,
+    "exe": "Antigravity",
+    "pid": 20820
+  },
+  "foregroundSame": true,
+  "clipboardSame": true,
+  "finishedAt": "2026-11-26T07:36:35.083Z"
+}

@@ -71,6 +71,22 @@ export function LiveTab() {
                 <Badge tone={c.state === "connected" ? "ok" : c.state === "testing" ? "accent" : "warn"}>{c.state}</Badge>
                 <span className="text-fg">{c.name}</span>
                 {c.transport !== null && <span className="font-mono text-faint">{c.transport}</span>}
+                {c.state !== "connected" && c.state !== "testing" && (
+                  <button
+                    type="button"
+                    className={BUTTON}
+                    data-testid={"router-test-" + c.agentId}
+                    onClick={() => void api.testConnection(c.agentId, false)
+                      .then(async (r) => {
+                        if (!window.confirm(r.text)) return;
+                        await api.testConnection(c.agentId, true);
+                        toastNow("Testing " + c.name, "info");
+                      })
+                      .catch((e: unknown) => toastNow(errorText(e), "error"))}
+                  >
+                    Test connection
+                  </button>
+                )}
                 <span className={c.handshakeOk ? "text-ok" : "text-faint"}>handshake {c.handshakeOk ? "✓" : "✗"}</span>
                 <span className={c.hasUsableQuota ? "text-ok" : "text-faint"}>usable allowance {c.hasUsableQuota ? "✓" : "✗"}</span>
                 {c.answeredModel !== null && <span className="truncate font-mono text-faint">answered by {c.answeredModel}</span>}

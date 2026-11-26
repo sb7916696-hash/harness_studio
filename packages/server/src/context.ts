@@ -10,6 +10,7 @@ import { relocateSessions } from "./session/relocate.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { SessionStore, WorkspaceTrustStore, resolveRequestedMode, type PermissionMode } from "@harness-studio/harness";
 import {
@@ -31,6 +32,7 @@ import { limitsFromRegistry, QuotaLedger } from "./router/quota-policy.js";
 import { APP_REGISTRY } from "./desktop-scan.js";
 import { MCP_APPS } from "./agents.js";
 import { profileStoreAt } from "./router/connector-bridge.js";
+import { ProbeConsent } from "./router/probe-consent.js";
 import { resolveLocalEndpoint, stackConfigText } from "./router/local-endpoint.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
@@ -239,7 +241,12 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // provider list, set when the provider routes are registered.
   const modelRouter = new ModelRouter(router);
   // Tests start with none found: nothing is run against the agents on the machine.
+  // Real prompts go only to agents the user allowed (empty at first). Without it, connecting stays read-only.
+  const consent = new ProbeConsent(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "agent-consent.json"));
+  // The pool's own automatic model tests follow the same permission.
+  modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
   const connections = new Connections(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "cli-connections.json"), {
+    consent,
     // Each agent is proved with its cheapest free model (OpenCode: its own Zen models only).
     probeModel: (agentId) => {
       const models = modelPool.usableModels(agentId, 60).filter((m) => m.access === "free" || m.access === "login");
@@ -289,6 +296,8 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
       return left === null ? undefined : Math.max(0, Math.ceil(left / 60_000));
     },
     previousApp: () => router.lastKey?.split("/")[0] ?? null,
+    // The plugin's own failure records (the Gateway forwards only a coarse reason): where `npm run stack` has the plugin write them.
+    ...(process.env.VITEST === undefined ? { pluginDiagnosticsFile: process.env.VCI_ROUTER_DIAGNOSTICS ?? fileURLToPath(new URL("../../../.openclaw-harness-state/vci-router-failures.jsonl", import.meta.url)) } : {}),
     log,
   });
   modelRouter.setBrain((input) => openclaw.advise(input));

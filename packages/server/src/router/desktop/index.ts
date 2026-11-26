@@ -9,7 +9,7 @@ import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 import { CdpDriver } from "./cdp-driver.js";
-import { freePort, launchDebuggable } from "./cdp-launch.js";
+import { freePort, launchDebuggable, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
 import { planForApp } from "./connector-bridge.js";
 import { HybridDesktopDriver } from "./hybrid-driver.js";
 
@@ -22,7 +22,7 @@ export { ProfileStore, type DesktopProfile } from "./profiles.js";
 export { UiaDriver } from "./uia-driver.js";
 export { CdpDriver, CdpSession, parseChord } from "./cdp-driver.js";
 export { HybridDesktopDriver, type DesktopWay } from "./hybrid-driver.js";
-export { discoverDebugEndpoints, launchDebuggable, type LaunchResult } from "./cdp-launch.js";
+export { discoverDebugEndpoints, launchDebuggable, shutdownLaunchedDebuggables, type LaunchResult } from "./cdp-launch.js";
 
 /** The registry seed for the framework lookup (router/desktop/knowledge.ts). */
 const seedOf = (app: { id: string; desktop: { framework?: string } }) => ({ ...(app.desktop.framework !== undefined ? { framework: app.desktop.framework } : {}), source: app.id });
@@ -82,6 +82,11 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       return (await planForApp({ exePath: app.path }, { timeoutMs: 1500, seed: seedOf(app) })).plan;
     });
   }
+  // Debuggable instances an earlier run started and could not end are ended now (only recorded ones, after path and port are checked).
+  if (w.driver === undefined && w.dataDir !== null) {
+    setLaunchRegistry(path.join(w.dataDir, "cdp-launched.json"));
+    void reapStaleDebuggables().catch(() => undefined);
+  }
   return new DesktopManager({
     driver,
     ...(w.driver === undefined ? { launcher: async (app) => {
@@ -97,9 +102,12 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       }
       const wv = planned?.plan.ways.find((w) => w.mechanism === "webview2-cdp" && w.ready === "needs-relaunch");
       const hasFlagWay = planned?.plan.ways.some((w) => w.mechanism === "electron-cdp") === true;
-      const env = wv !== undefined && !hasFlagWay ? (wv.data["env"] as Record<string, string> | undefined) : undefined;
+      const planEnv = wv !== undefined && !hasFlagWay ? (wv.data["env"] as Record<string, string> | undefined) : undefined;
       const wvPort = wv !== undefined && !hasFlagWay ? (wv.data["port"] as number | undefined) : undefined;
-      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running, ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
+      // The plan's WebView2 variable allows every web origin; only the port's own loopback origin is passed on.
+      const env = planEnv === undefined ? undefined : Object.fromEntries(Object.entries(planEnv).map(([k, v]) => [k, v.replace(/--remote-allow-origins=\*/g, "--remote-allow-origins=http://127.0.0.1:" + wvPort)]));
+      const exeName = app.exe ?? app.path;
+      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running, onExit: (port) => cdp.forget(exeName, port), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       return r;
     } } : {}),

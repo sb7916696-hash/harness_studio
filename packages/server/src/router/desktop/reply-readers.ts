@@ -10,7 +10,8 @@ import type { AltReader } from "./calibrate.js";
 import type { DesktopDriver, DesktopWindow, UiaNode, WindowSnapshot } from "./driver.js";
 import { extractReply, norm } from "./heuristics.js";
 
-export type ReadVia = "uia" | "clipboard" | "ocr";
+/** "cdp" is the page text read through DevTools; "uia" the accessibility tree. */
+export type ReadVia = "uia" | "cdp" | "clipboard" | "ocr";
 
 const linesOf = (text: string): string[] => text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter((l) => l !== "");
 

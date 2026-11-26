@@ -352,10 +352,12 @@ async function helpOf(file: string, args: string[]): Promise<string> {
     if (cached !== undefined) return cached;
   }
   let text: string;
+  // Reading help needs no keys: the base variables plus the program's own vendor's (security plan F10).
+  const env = filteredEnv(process.env, file);
   try {
     const { stdout, stderr } = isShim(file)
-      ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: 15_000, windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe" } as never)
-      : await run(file, args, { encoding: "utf-8", timeout: 15_000, windowsHide: true });
+      ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: 15_000, windowsHide: true, env, shell: process.env.ComSpec ?? "cmd.exe" } as never)
+      : await run(file, args, { encoding: "utf-8", timeout: 15_000, windowsHide: true, env });
     text = String(stdout) + String(stderr);
   } catch (e) {
     const err = e as { stdout?: string; stderr?: string };

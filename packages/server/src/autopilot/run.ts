@@ -201,10 +201,12 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     const out: Array<{ id: string; ok: boolean; reason: string }> = [];
     // One at a time: each connect brings a window to the front.
     for (const r of todo) {
-      if (opts.signal.aborted) break;
+      // The off switch counts at once: it is looked at before each app, not only when the step began.
+      if (opts.signal.aborted || !deps.desktopConsent()) break;
       next.desktopAttempts[r.id] = deps.now();
       // A read-only look first (consent already holds): a window that shows no text and no message box is UNCONNECTABLE and nothing is typed into it.
       const seen = await deps.desktop.inspect?.(r.id, opts.signal).catch(() => null);
+      if (!deps.desktopConsent()) break;
       if (seen != null && seen.connectability === "UNCONNECTABLE") {
         (facts.unconnectable ??= []).push({ id: r.id, name: r.name, why: seen.reason });
         out.push({ id: r.id, ok: false, reason: "UNCONNECTABLE: " + seen.reason });

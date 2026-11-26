@@ -8,7 +8,11 @@ import path from "node:path";
 import { BENCHMARK_SCHEMA, ModelProfileRegistry, validateBenchmarkFile, type BenchmarkFile, type ModelStats } from "@harness-studio/harness";
 import type { SettingsController } from "../settings.js";
 import { isRecord } from "../settings.js";
+import registry from "../app-registry.json" with { type: "json" };
 import { isLevel, type Level } from "./levels.js";
+
+/** The apps desktop control covers by default: registry entries that carry a `desktop` block. */
+const REGISTRY_DESKTOP_IDS: ReadonlySet<string> = new Set((registry.apps as Array<{ id: string; desktop?: unknown }>).filter((a) => a.desktop !== undefined).map((a) => a.id));
 
 export type ThinkingChoice = "default" | "low" | "medium" | "high";
 
@@ -123,10 +127,13 @@ export class RouterSettings {
 
   /**
    * The master switch rules: off means no desktop app is driven, whatever the per-app choices say (so a user who turned it off is
-   * never driven by a stale per-app "on"). With the master on, an app is allowed unless the user switched that one app off.
+   * never driven by a stale per-app "on"). With the master on, an app of the built-in registry is allowed unless the user switched
+   * that one app off. Any other id (an app merely found on the computer) is never covered by the default: only its own saved "on".
    */
   desktopAllowed(appId: string): boolean {
-    return this.desktopConsentValue && this.desktopValue[appId] !== false;
+    if (!this.desktopConsentValue) return false;
+    const own = this.desktopValue[appId];
+    return REGISTRY_DESKTOP_IDS.has(appId) ? own !== false : own === true;
   }
 
   /** The user's own per-app choice, or undefined when there is none. */

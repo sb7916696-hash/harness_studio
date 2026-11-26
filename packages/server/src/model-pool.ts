@@ -289,6 +289,8 @@ export class ModelPool {
   private readonly running = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private windowTimers = new Map<string, NodeJS.Timeout>();
+  /** Whether an automatic test (a real prompt nobody asked for just now) may go to an agent. Null: yes (tests). */
+  mayAutoTest: ((agentId: string) => boolean) | null = null;
 
   constructor(
     private readonly file: string | null,
@@ -548,7 +550,8 @@ export class ModelPool {
       // Cheapest first: the fastest tier, then a low, lite, mini or nano variant, then tool support.
       const light = (x: PoolModel) => (/(^|[-_ /])(low|lite|mini|nano|small)([-_ ]|$)/i.test(x.modelId) ? 0 : /(^|[-_ /])(high|max|xhigh)([-_ ]|$)/i.test(x.modelId) ? 2 : 1);
       const pick = [...models].sort((a, b) => order[a.tier] - order[b.tier] || light(a) - light(b) || (b.tools === true ? 1 : 0) - (a.tools === true ? 1 : 0))[0];
-      if (pick !== undefined) await this.test(pick.key);
+      // A test the user did not just ask for goes only to an agent they allowed.
+      if (pick !== undefined && this.mayAutoTest?.(pick.agentId) !== false) await this.test(pick.key);
     }
   }
 
