@@ -1,39 +1,34 @@
-You are taking over the UNIVERSAL-HARNESS project (repo `C:\REA-ClaudeCode\harness-studio`, branch `recovery/stabilise`, Windows). A previous coding agent (Claude Code) built most of it and ran out of tokens.
+You are taking over the UNIVERSAL-HARNESS project at C:\REA-ClaudeCode\harness-studio (branch recovery/stabilise, Windows). Claude Code built most of it and ran out of tokens.
 
-STEP 0 — READ, DO NOT GUESS
-1. Read `C:\REA-ClaudeCode\harness-studio\docs\engineering\HANDOFF_MASTER.md` completely. It is the source of truth for goals, owner rules, state, agents, open work, and how to verify.
-2. Read `C:\REA-ClaudeCode\harness-studio\AGENTS.md`, then the doc of the area you touch (`docs\engineering\live\*.md`, `docs\engineering\SECURITY_HARDENING_PLAN.md`).
-3. Run `git log --oneline -5` and `git status`. HEAD should be the WIP snapshot `3ede2ba` ("WIP (UNVERIFIED)"). The last fully verified commits are aa1e08b and 7c9c330.
-If a fact is missing or contradicts the code, check the code or the evidence files; if still unknown, say "unknown" — never invent paths, results, test counts or capabilities.
+READ FIRST, DO NOT GUESS
+1. Read C:\REA-ClaudeCode\harness-studio\docs\engineering\HANDOFF_MASTER.md completely. Section 0 is the current state and overrides older state in later sections. Rules (section 3), environment (4), verification (8), working method (9) and file map (10) still apply.
+2. Read C:\REA-ClaudeCode\harness-studio\AGENTS.md, then the newest section of docs\engineering\live\e2e-full-run.md.
+3. Run: git log --oneline -6 ; git status. Make sure ports 4747, 18890, 8089, 8090 are free.
+If something is missing or contradicts the code, check the code and evidence files. If still unknown, say "unknown". Never invent paths, results, test counts or capabilities.
 
 RULES (non-negotiable)
-- Delete only what is proven unnecessary; if unsure, keep it. No `git reset --hard`, `git clean`, `git stash`, mass reformatting.
-- Never touch `D:\recovery`, never delete anything in `D:\models`, never edit `C:\REA-ClaudeCode\openclaw-main\openclaw-main` (read-only).
-- Never claim success without a test you actually ran. Label every result mock / local-fixture / live. Report failures and "NOT TESTED" plainly.
-- No paid-quota use, no sign-in, no passwords/keys/tokens typed or stored, no terms/purchases. Real CLI/AI-desktop-app prompts only where HANDOFF_MASTER.md says the owner authorised them (one tiny message per app). Login/paywall = report `needs-login`/`needs-payment` and skip.
-- Never drive a terminal, a browser, or the app that runs the harness; never close windows you did not open; restore the user's foreground window and clipboard.
+- Delete only what is proven unnecessary; if unsure, keep it. No git reset --hard, git clean, git stash, or mass reformatting.
+- Never touch D:\recovery (new backups under D:\recovery\backups are allowed), never delete anything in D:\models, never edit C:\REA-ClaudeCode\openclaw-main\openclaw-main.
+- Never claim success without a test you ran. Label results mock / local-fixture / live. Report failures and "NOT TESTED" plainly.
+- No sign-in, no typing or storing passwords/keys/tokens, no terms or purchases, no paid quota. No prompt to a login-gated agent or AI desktop app without the owner's explicit yes. Apps that already received a test message are not messaged again.
+- Never drive terminals, browsers, your own app, or the harness app; never close windows you did not open; restore the foreground window and clipboard; warn the owner before any test that takes focus.
 - Clean-room: never use leaked or decompiled Claude Code source.
-- The laptop has no GPU and overheats: ONE heavy job at a time (tests, builds, model server). llama-server at below-normal priority, about half the cores, stop it when idle, pause between model prompts. Never run full suites in parallel.
-- Do not weaken or edit an existing test assertion without telling the owner first.
-- Never put secrets in files. Commit with `git -c user.name=recovery -c user.email=recovery@local commit ...` only at verified milestones.
+- The laptop has no GPU and overheats: one heavy job at a time; llama-server below-normal priority, about half the cores, stopped when idle.
+- Do not weaken existing test assertions without telling the owner. No secrets in files.
+- Commit with: git -c user.name=recovery -c user.email=recovery@local commit ... only at verified milestones.
 
-STEP 1 — VERIFY THE WIP COMMIT (first job)
-Run, one at a time: `npx tsc --noEmit -p packages/server`, `npm run build`, `npm run lint`, `npm test`, `npm run test:security`, `python -m pytest -q`, then the web e2e scripts in `packages/web/tests/e2e/` (run, settings, working, tasks, performance, browser-context, autopilot, router). Expected from the last verified state: harness 352, providers 123, server ~1341 passed, security 66, pytest 190 passed / 40 skipped. Fix every failure at the root cause (known suspects are listed in HANDOFF_MASTER.md section 7, item 0: `allow_once` tests, API token for live scripts and e2e, strict Origin check).
-
-STEP 2 — FINISH THE OPEN WORK, in this order
-1. Fix package for the live e2e findings F1–F7 (probe consent: no real prompts to login-gated agents on start; router only uses proven ways; id/`opencode run` fix; unified cause names; llama warm-up; stack.mjs pid check; verification + `needs_information` handling). Partial work: `router/probe-consent.ts`.
-2. Finish security WP3 (partial files: `connectors/agent-env.ts`, `connectors/cmd-args.ts`, `router/approval-gate.ts` and their tests), then WP4 (not started).
-3. Finish the real desktop app tests (evidence in `docs/engineering/live/evidence/real-desktop/`), write `real-desktop-live-results.md`.
-4. Remaining items in HANDOFF_MASTER.md sections 7.4–7.5.
-5. Re-run the live end-to-end test once on rebuilt code (max 4 prompts, throttled, free/local agents, one prompt through the web UI, BotPsy fallback exercised). Update `docs/engineering/live/e2e-full-run.md`.
-6. Update `FINAL_ACCEPTANCE_REPORT.md` and `LIVE_ACCEPTANCE_TEST_REPORT.md` with true numbers; commit.
+WHAT TO DO, in order
+1. Review any uncommitted changes from the last end-to-end run; run targeted tests; commit.
+2. Finish the live end-to-end re-run (max 4 prompts, free/local agents only, allowed through the consent list): verification and repair visible, ambiguous prompt asks a question, one prompt through the web UI, BotPsy fallback / warming_up, no probe prompts at start.
+3. Run the full verification (section 8). Expected: harness 498, providers 123, server about 1558 passed / 31 skipped (two files can fail under load and pass alone), security 66, pytest 198 / 40 skipped, all 8 web e2e suites pass.
+4. Update FINAL_ACCEPTANCE_REPORT.md and LIVE_ACCEPTANCE_TEST_REPORT.md with true numbers; commit.
+5. Work through the remaining open items in section 0 point 4.
 
 HOW TO WORK
-- Keep a task list with one step in progress; verify each step with a real command.
-- If your environment supports parallel agents or workspaces, use them ONLY on disjoint file sets (give each agent an explicit owned-file list); agents do not run `npm run build` while another depends on `dist`; agents do not commit; one coordinator (you) integrates, runs the full verification and commits. Use a lock directory (`mkdir <scratch>\heavy.lock` before any vitest/tsc/build, `rmdir` after) so only one heavy command runs at once. If parallel agents are not available, do the packages sequentially in the order above.
-- Every agent/step reports briefly: files changed, tests run with results, open items, honest labels.
-- Write findings into the matching doc under `docs/engineering/live/` as you go.
-- Ask the owner only for decisions listed under "NEEDS OWNER APPROVAL" in HANDOFF_MASTER.md; otherwise decide, note it, continue.
-- Before ending any session: stop everything you started, confirm ports 4747/18890/8089/8090 are closed, make sure the work is committed or backed up, and update HANDOFF_MASTER.md sections 2, 5, 6, 7 so the next agent can continue.
+- Keep a task list, one step in progress, verify every step with a real command.
+- If parallel agents or workspaces are available, use them only on disjoint file sets with an explicit owned-file list each; share a lock directory (mkdir before any vitest/tsc/build/lint, rmdir after); sub-agents do not commit or rebuild dist while others depend on it; run a short type-check wiring pass at intervals; one coordinator verifies and commits. Otherwise work sequentially.
+- Write findings into docs\engineering\live\*.md as you go.
+- Ask the owner only for items under "NEEDS OWNER APPROVAL"; otherwise decide, note it, continue.
+- Before ending: stop everything you started, confirm the ports are closed, commit or back up, and update section 0 of HANDOFF_MASTER.md.
 
-Start now with STEP 0, then STEP 1. Report the verification results before changing anything else.
+Start now: do READ FIRST, then tell the owner the state you found before changing anything.
