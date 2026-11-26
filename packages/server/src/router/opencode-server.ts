@@ -23,6 +23,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { agentEnv, agentFile, CLI_AGENTS, unwrapShim } from "../agents.js";
+import { cmdJoin } from "../connectors/cmd-args.js";
 import { parseReply, parseStructured, REPLY_SCHEMA, textModePrompt } from "./cli-text.js";
 import { createRunSandbox, type RunSandbox } from "./run-sandbox.js";
 
@@ -69,7 +70,10 @@ class OpenCodeServer {
     this.sandbox?.dispose();
     this.sandbox = createRunSandbox({ taskId: "server", agentId: "opencode" });
     const sandbox = this.sandbox;
-    const child = spawn(command, args, { env: openCodeServerEnv(sandbox), windowsHide: true, stdio: ["ignore", "pipe", "pipe"], shell: unwrapped === null && /\.(cmd|bat)$/i.test(file) });
+    const isCmd = unwrapped === null && /\.(cmd|bat)$/i.test(file);
+    const child = isCmd
+      ? spawn(cmdJoin(command, args), { env: openCodeServerEnv(sandbox), windowsHide: true, stdio: ["ignore", "pipe", "pipe"], shell: process.env.ComSpec ?? "cmd.exe" })
+      : spawn(command, args, { env: openCodeServerEnv(sandbox), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     this.child = child;
     child.on("exit", () => {
       this.child = null;

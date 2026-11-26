@@ -19,6 +19,7 @@ import { AuthGuard, HARDENED_DECORATOR, isLoopbackAddress } from "./middleware/a
 import { registerStaticUi } from "./static.js";
 import { MAX_UPLOAD_BYTES } from "./uploads.js";
 import { globalRedactor } from "./vault/redactor.js";
+import { shutdownLaunchedDebuggables } from "./router/desktop/index.js";
 
 export interface BuildAppOptions extends ContextOptions {
   /** Extra allowed request origins (Vite dev server, packaged UI). */
@@ -134,6 +135,11 @@ export function buildApp(opts: BuildAppOptions): BuiltApp {
     ctx.scheduler.stop();
     ctx.terminals.shutdown();
     await shutdownBackgroundShells();
+    try {
+      shutdownLaunchedDebuggables();
+    } catch (e) {
+      ctx.log("error", `shutdownLaunchedDebuggables failed: ${(e as Error).message}`);
+    }
     try {
       await ctx.browser.close();
     } catch (e) {

@@ -19,6 +19,7 @@ import { killTree } from "@harness-studio/harness";
 import { ADAPTER_FOR, localAcpAgents } from "./router/acp-registry.js";
 import { looksLike, loadCatalog } from "./router/cli-catalog.js";
 import { assertFreshSession } from "./router/run-sandbox.js";
+import { assertNoDangerousFlag } from "./router/transports.js";
 import { filteredEnv } from "./connectors/agent-env.js";
 import { cmdJoin } from "./connectors/cmd-args.js";
 
@@ -779,7 +780,7 @@ export interface CliRunResult {
  * Runs one task with a CLI agent in `cwd`. The task text goes in a file the agent is told
  * to read, so nothing from it ever passes through a shell.
  */
-export async function runCliAgent(agentId: string, task: string, cwd: string, access: AgentAccess, signal: AbortSignal, model?: string): Promise<CliRunResult> {
+export async function runCliAgent(agentId: string, task: string, cwd: string, access: AgentAccess, signal: AbortSignal, model?: string, opts: { fullConsent?: boolean } = {}): Promise<CliRunResult> {
   const def = CLI_AGENTS.find((d) => d.id === agentId);
   if (def === undefined) throw new Error("Unknown agent: " + agentId);
   const file = await agentFile(def);
@@ -796,6 +797,7 @@ export async function runCliAgent(agentId: string, task: string, cwd: string, ac
   const args = [...def.args(prompt, access, help), ...(model !== undefined && def.modelArgs !== undefined ? def.modelArgs(model) : [])];
   if (args.some((a) => /["%&|<>^!\r\n\0]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
   assertFreshSession(agentId, args);
+  assertNoDangerousFlag(args, access, opts.fullConsent ?? false);
 
   // The agent's base variables plus its vendor's own (agentEnv, security plan F10), not the whole environment.
   const env = agentEnv(agentId);

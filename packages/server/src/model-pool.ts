@@ -26,6 +26,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { killTree } from "@harness-studio/harness";
 import { agentEnv, agentFile, CLI_AGENTS, findCliAgents, type CliAgentDef } from "./agents.js";
+import { cmdJoin } from "./connectors/cmd-args.js";
 
 let readyCache: { at: number; ready: Set<string> } | null = null;
 /** Agents whose help lists the one-shot mode THE-VEL needs (cached for a minute). */
@@ -150,13 +151,12 @@ function groupOf(agentId: string, modelId: string, access: Access): string {
   return agentId + ":" + provider + (access === "free" ? ":free" : access === "paid" ? ":paid" : "");
 }
 
-export async function textOf(file: string, args: string[], timeoutMs = 60_000): Promise<string> {
+export async function textOf(file: string, args: string[], timeoutMs = 60_000, env?: NodeJS.ProcessEnv): Promise<string> {
   const shell = /\.(cmd|bat)$/i.test(file);
-  const q = (a: string) => (/[\s"]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a);
   try {
     const { stdout, stderr } = shell
-      ? await run([file, ...args].map(q).join(" "), { encoding: "utf-8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64_000_000, shell: process.env.ComSpec ?? "cmd.exe" } as never)
-      : await run(file, args, { encoding: "utf-8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64_000_000 });
+      ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64_000_000, shell: process.env.ComSpec ?? "cmd.exe", ...(env !== undefined ? { env } : {}) } as never)
+      : await run(file, args, { encoding: "utf-8", timeout: timeoutMs, windowsHide: true, maxBuffer: 64_000_000, ...(env !== undefined ? { env } : {}) });
     return String(stdout) + String(stderr);
   } catch (e) {
     const err = e as { stdout?: string; stderr?: string; message?: string };
