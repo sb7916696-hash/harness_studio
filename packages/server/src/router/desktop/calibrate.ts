@@ -274,7 +274,11 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     const shown = contentLines(s.nodes);
     extracted = extractReply(before, shown, prompt, chromeNames(s.nodes));
     // The app says it will not answer (a used-up limit): what else appeared is interface text, not an answer.
-    const limit = shown.find((l) => l.length < 240 && LIMIT_TEXT.test(l) && !before.includes(l));
+    // If the prompt's echo was found, only consider limit messages that appear AFTER the prompt's echo.
+    const limitCandidates = extracted.echoFound
+      ? extracted.lines
+      : shown.filter((l) => !before.includes(l));
+    const limit = limitCandidates.find((l) => l.length < 240 && LIMIT_TEXT.test(l));
     if (limit !== undefined) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + limit.replace(/\s+/g, " ").slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
     readVia = "uia";
     if (extracted.text === "" && opts.altReader !== undefined && Date.now() - started >= altAfterMs) {

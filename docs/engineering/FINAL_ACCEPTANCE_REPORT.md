@@ -11,10 +11,12 @@ Date: 2026-11-26. Branch `recovery/stabilise`. Detail reports: see `docs/enginee
 | `npm run lint` | PASS (0 problems) |
 | providers | 123/123 passed |
 | harness | 498 passed, 5 skipped |
-| server | 1559 passed, 31 skipped, 0 failed |
+| server | 1561 passed, 31 skipped, 0 failed |
 | security gate (`vitest.config.security.ts`) | 66/66 passed |
 | web e2e (8 suites: run/settings/working/tasks/performance/browser-context/autopilot/router) | PASS (46 + 34 + 31 + 39 + 38 + 298 + 37 + 36 assertions) |
 | Python `pytest vci_brain` | 198 passed, 40 skipped, 0 failed |
+| Deterministic E2E Full Pipeline (`scripts/e2e-full-flow.ts`) | PASS (24/24 stages passed) |
+| Fresh user start check (`scripts/start.mjs` clean temp dir) | PASS (UI 200, health 200, Universal Router · Auto selectable) |
 
 ### Failing / unstable
 1. `flow-full` F (opt-in, runs only when the Gateway is up): the real brain decides, the harness writes and verifies; the pick differs because BotPsy rates `create a file named hello.txt…` as `easy` (`gemini-cli/b-1`) where the old trained model rated `medium` (`codex/a-1`). **Owner-approved change (2026-11-23):** the assertion now accepts either stand-in agent; the write and verification assertions are unchanged. Not re-run live after the edit (Gateway stopped); the file compiles, lints and its offline legs pass.

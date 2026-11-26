@@ -60,4 +60,24 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     expect(prompts[1]!.text).not.toContain("You are THE-VEL.");
     expect(prompts[1]!.text).toContain("RESULT (ok): removed old/");
   }, 60_000);
+
+  it("recovers from an un-read Edit tool error with Read guidance in newPart", async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));
+    const req: HarnessModelRequest = {
+      model: "m",
+      system: "You are THE-VEL.",
+      tools: [{ name: "Edit", description: "Edit a file", parameters: { type: "object", properties: { file_path: { type: "string" } } } as never }],
+      messages: [
+        { id: "u1", role: "user", blocks: [{ kind: "text", text: "fix stats" }] },
+        { id: "a1", role: "assistant", blocks: [{ kind: "tool_use", toolUseId: "t1", toolName: "Edit", input: { file_path: "src/stats.mjs", old_string: "a", new_string: "b" } }] },
+        { id: "u2", role: "user", blocks: [{ kind: "tool_result", toolUseId: "t1", isError: true, content: [{ kind: "text", text: "Cannot edit src/stats.mjs: it has not been Read this turn. Use the Read tool first." }] }] },
+      ],
+    };
+    const stream = await collect(acpBrainStream("chat-edit-recovery", "fake", null, req, cwd, new AbortController().signal));
+    expect(stream.length).toBeGreaterThan(0);
+    const lines = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { prompt?: number; text?: string });
+    const lastPrompt = lines.filter((l) => l.text !== undefined).pop();
+    expect(lastPrompt?.text).toContain("Cannot edit src/stats.mjs: it has not been Read this turn.");
+    expect(lastPrompt?.text).toContain('To recover, first Read the file with: <tool_call>{"name": "Read", "arguments": {"file_path": "src/stats.mjs"}}</tool_call>');
+  }, 60_000);
 });

@@ -59,7 +59,13 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
       else if (b.kind === "tool_use") lines.push("YOU: <tool_call>" + JSON.stringify({ name: b.toolName, arguments: b.input }) + "</tool_call>");
       else if (b.kind === "tool_result") {
         const text = b.content.map((c) => (c.kind === "text" ? c.text : "[" + c.kind + "]")).join("\n");
-        lines.push("RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > RESULT_MAX ? text.slice(0, RESULT_MAX) + "\n[cut]" : text));
+        let formatted = "RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > RESULT_MAX ? text.slice(0, RESULT_MAX) + "\n[cut]" : text);
+        if (b.isError && /not been Read this turn\. Use the Read tool first/i.test(text)) {
+          const m = /Cannot edit ([^:]+):/i.exec(text);
+          const file = m?.[1]?.trim() ?? "the file";
+          formatted += "\n-> To recover, first Read the file with: <tool_call>{\"name\": \"Read\", \"arguments\": {\"file_path\": \"" + file + "\"}}</tool_call>\nThen inspect its contents and use Edit.";
+        }
+        lines.push(formatted);
       }
     }
   }

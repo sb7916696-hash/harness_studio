@@ -12,10 +12,13 @@ Commits after the first handoff: `bd9fe4b` (type/lint fixes), `b143750` (**all w
 Full verification on current HEAD:
 - `npm run build`: PASS (0 errors across all workspaces).
 - `npm run lint`: PASS (0 problems).
-- `npm test`: PASS (harness 498 passed, 5 skipped; providers 123 passed; server 1559 passed, 31 skipped, 0 failed). Total 2180 JS/TS unit & integration tests pass.
+- `npm test`: PASS (harness 498 passed, 5 skipped; providers 123 passed; server 1561 passed, 31 skipped, 0 failed). Total 2182 JS/TS unit & integration tests pass.
 - `npm run test:security`: PASS (secrets check: 1019 files scanned, clean; 66/66 security tests passed).
 - `python -m pytest -q`: PASS (198 passed, 40 skipped).
 - Web E2E (`packages/web/tests/e2e/*.mjs`): all 8 suites PASS (run, settings, working, tasks, performance, browser-context, autopilot, router).
+- Deterministic E2E Full Pipeline (`scripts/e2e-full-flow.ts`): all 24 stages PASS (happy path, failed verification ledger, quota handover, rules fallback, benign prompt guard, harmful prompt refusal, prompt injection immunity).
+- Fresh-user check (`scripts/start.mjs` clean temp dir): PASS (UI root 200, health 200, Universal Router · Auto model selectable).
+- RLVR dataset export (`scripts/rlvr/export_dataset.ts`): PASS (dry-run and export on real records verified).
 
 All security work packages (WP1–WP6) and E2E findings (F1–F7) are fully implemented and verified.
 Ports 4747, 18890, 8089, 8090 are confirmed closed and free. Working tree is clean.

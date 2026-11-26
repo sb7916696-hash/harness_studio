@@ -131,6 +131,7 @@ export const RouterViewSchema = z.object({
   harnessOwnedWrites: z.boolean().default(true),
   /** Agents the user has let edit files themselves (snapshot before, diff after). */
   directAccess: z.record(z.string(), z.boolean()).default({}),
+  consentHighRiskApproval: z.boolean().default(false),
   scan: z.object({
     running: z.boolean(),
     step: z.string(),
@@ -264,6 +265,7 @@ export const RouterPutBodySchema = z.object({
   thinking: z.enum(["default", "low", "medium", "high"]).optional(),
   harnessOwnedWrites: z.boolean().optional(),
   directAccess: z.object({ agentId: z.string().min(1).max(80), allowed: z.boolean() }).optional(),
+  consentHighRiskApproval: z.boolean().optional(),
 });
 export const GlobalHomeResponseSchema = z.object({
   home: z.string(),

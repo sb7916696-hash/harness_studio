@@ -153,6 +153,7 @@ export class AcpClient {
   private readonly pending = new Map<number, Pending>();
   private sessionId: string | null = null;
   private output = "";
+  private thoughts = "";
   private readonly written = new Set<string>();
   models: AcpModel[] = [];
   currentModelId: string | null = null;
@@ -273,8 +274,12 @@ export class AcpClient {
 
   /** What the agent said since the last call, then forgotten: one prompt's answer in a long session. */
   takeOutput(): string {
-    const out = this.output;
+    let out = this.output;
+    if (out === "" && this.thoughts !== "") {
+      out = this.thoughts;
+    }
     this.output = "";
+    this.thoughts = "";
     return out;
   }
 
@@ -371,12 +376,14 @@ export class AcpClient {
 
   private update(update: Record<string, unknown>): void {
     const kind = update.sessionUpdate;
-    const content = update.content as { type?: string; text?: string } | undefined;
+    const content = update.content as { type?: string; text?: string; reasoning?: string } | undefined;
+    const chunkText = content?.text ?? content?.reasoning ?? "";
     if (kind === "agent_message_chunk" && content?.type === "text") {
       this.output += content.text ?? "";
       this.onProgress({ kind: "message", text: content.text ?? "" });
-    } else if (kind === "agent_thought_chunk" && content?.type === "text") {
-      this.onProgress({ kind: "thought", text: content.text ?? "" });
+    } else if ((kind === "agent_thought_chunk" || kind === "agent_reasoning_chunk" || kind === "reasoning_chunk") && chunkText !== "") {
+      this.thoughts += chunkText;
+      this.onProgress({ kind: "thought", text: chunkText });
     } else if (kind === "tool_call" && typeof update.title === "string") {
       this.onProgress({ kind: "tool", text: update.title });
     } else if (kind === "plan" && Array.isArray(update.entries)) {

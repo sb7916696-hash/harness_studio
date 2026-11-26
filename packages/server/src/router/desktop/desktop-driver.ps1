@@ -329,6 +329,8 @@ function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
     $exp = $e.GetCachedPropertyValue([System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty, $true)
     $focusable = [bool]$c.IsKeyboardFocusable
     $type = Short-Type $e
+    $isWin32Edit = [string]$c.ClassName -match '(?i)^(?:Rich)?Edit(?:\d+.*)?$|WindowsForms\d*\.EDIT'
+    if ($isWin32Edit -and $type -ne 'Edit') { $type = 'Edit'; $focusable = $true }
     if ($name -ne '' -or ($null -ne $value -and $value -ne '') -or $focusable -or $type -eq 'Edit') {
       if ($name.Length -gt 20000) { $name = $name.Substring(0, 20000); $truncated = $true }
       if ($null -ne $value -and $value.Length -gt 20000) { $value = $value.Substring(0, 20000); $truncated = $true }

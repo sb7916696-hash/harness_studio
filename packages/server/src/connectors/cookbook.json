@@ -47,7 +47,7 @@
   "patterns": {
     "login": "(not (logged|signed) in|log ?in required|please (log ?in|sign ?in)|run [`'\"]?\\S+ (auth )?login|sign[- ]in required|authentication required|unauthori[sz]ed|invalid api key|missing api key|api key (is )?(required|missing|not set)|no credentials|401\\b)",
     "payment": "(payment required|402\\b|insufficient (credits?|quota|balance|funds)|out of (credits?|quota)|quota (exceeded|exhausted)|usage limit (reached|exceeded)|upgrade (your )?(plan|subscription)|billing|you have run out)",
-    "approval": "(approval (is )?required|requires? approval|needs? (your )?(approval|permission|confirmation)|re-?run with --?[\\w-]*(yes|approve|auto)|confirm\\W{0,3}\\(y/n\\)|permission denied by policy|use --[\\w-]*(approve|yes|auto)[\\w-]*)",
+    "approval": "(approval (is )?required|requires? approval|needs? (your )?(approval|permission|confirmation)|re-?run with --?[\\w-]*(yes|approve|auto)|confirm\\W{0,3}\\(y/n\\)|permission denied by policy|use --[\\w-]*(approve|yes|auto)[\\w-]*|read-only mode|cannot write|cannot edit files|sandbox is read-only)",
     "ttyRequired": "(requires? an? (interactive )?(tty|terminal)|not a tty|stdin is not a terminal|must be run (in|from) an? (interactive )?terminal|raw mode is not supported|no tty)",
     "rateLimit": "(rate limit|429\\b|too many requests)"
   },

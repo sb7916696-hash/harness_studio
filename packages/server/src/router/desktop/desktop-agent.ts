@@ -19,6 +19,7 @@ import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./dr
 import { chooseWindow, withoutEchoedCalls } from "./heuristics.js";
 import { humanLikeAsk, type HumanLikeFailure, type HumanLikeMode, type HumanLikeResult } from "./human-like.js";
 import { inspectSnapshot, notRunningInspection, type DesktopInspection } from "./inspect.js";
+import { checkAccessibilityWake } from "./a11y-wake.js";
 import type { DesktopProfile, ProfileStore } from "./profiles.js";
 
 /** The data an app's registry entry may carry for this transport (app-registry.json `desktop`). Every field is optional. */
@@ -472,6 +473,10 @@ export class DesktopManager {
         let verdict = inspectSnapshot(id, found.win, await this.guard(this.o.driver.snapshot(found.win)), now);
         for (let i = 0; i < 3 && !verdict.inspectable; i++) {
           await new Promise<void>((resolve) => setTimeout(resolve, this.o.timing?.settleMs ?? 700));
+          verdict = inspectSnapshot(id, found.win, await this.guard(this.o.driver.snapshot(found.win)), now);
+        }
+        if (!verdict.inspectable && this.o.driver.wakeAccessibility !== undefined) {
+          await checkAccessibilityWake(this.o.driver, found.win, { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
           verdict = inspectSnapshot(id, found.win, await this.guard(this.o.driver.snapshot(found.win)), now);
         }
         return verdict;

@@ -92,6 +92,7 @@ function view(ctx: ServerContext): RouterView {
     thinking: ctx.routerSettings.thinking,
     harnessOwnedWrites: ctx.routerSettings.harnessOwnedWrites,
     directAccess: ctx.routerSettings.directAccess,
+    consentHighRiskApproval: ctx.routerSettings.highRiskApprovalConsent,
     scan: {
       ...scan,
       // An app the user allowed and connected as a desktop chat is "ready (desktop)": a way in beyond the assisted note.
@@ -195,6 +196,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (body.thinking !== undefined) ctx.routerSettings.setThinking(body.thinking);
     if (body.harnessOwnedWrites !== undefined) ctx.routerSettings.setHarnessOwnedWrites(body.harnessOwnedWrites);
     if (body.directAccess !== undefined) ctx.routerSettings.setDirectAccess(body.directAccess.agentId, body.directAccess.allowed);
+    if (body.consentHighRiskApproval !== undefined) ctx.routerSettings.setHighRiskApprovalConsent(body.consentHighRiskApproval);
     return sendParsed(reply, RouterViewSchema, view(ctx));
   });
 

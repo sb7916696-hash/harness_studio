@@ -12,11 +12,14 @@ Run by the coordinator on 2026-11-26 (all workspaces built cleanly first):
 |---|---|
 | `npm run build` | PASS (0 TypeScript errors across all workspaces) |
 | `npm run lint` | PASS (0 problems) |
-| providers / harness / server (vitest) | 123 / 498 / **1559 passed, 31 skipped, 0 failed** |
+| providers / harness / server (vitest) | 123 / 498 / **1561 passed, 31 skipped, 0 failed** |
 | security gate (`vitest.config.security.ts`) | **66 passed, 0 failed** |
 | Python `pytest vci_brain` | **198 passed, 40 skipped** (40 skips: 13 blocked by lost v0 tokenizer artifact, 27 waiting on owner blue_oak.json download approval), 0 failed |
 | web e2e: run / settings / working / tasks | PASS 46 / 34 / 31 / 39 assertions |
 | web e2e: performance / browser-context / autopilot / router | PASS 38 / 298 / 37 / 36 assertions |
+| Deterministic E2E Full Pipeline (`scripts/e2e-full-flow.ts`) | **PASS 24/24 stages** (pipeline, write, verify, repair, quota handover, rules fallback, safety guard) |
+| Fresh user start check (`scripts/start.mjs` clean temp dir) | **PASS** (UI 200, health 200, Universal Router · Auto selectable) |
+| RLVR dataset export (`scripts/rlvr/export_dataset.ts`) | **PASS** (verified on real records, format aligned, schema valid) |
 Mock integration inside these: fake Gateway, stand-in CLI agents, scripted MockProvider, fake pages. They prove wiring and logic, not live behaviour.
 
 ## 2. Real AI applications (class X) — `live/real-apps.md`

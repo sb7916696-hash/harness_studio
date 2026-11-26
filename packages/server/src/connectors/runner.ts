@@ -145,14 +145,23 @@ async function runAcp(t: ResolvedTarget, inv: Invocation, ctx: RunContext, deps:
     if (pr === null) return done("timeout", "", "no session/prompt answer");
     if (pr.error !== undefined) return done(classifyFailureText(JSON.stringify(pr.error)), "", "session/prompt error " + JSON.stringify(pr.error).slice(0, 120));
     let text = "";
+    let reasoning = "";
     for (const l of s.lines()) {
       try {
-        const m = JSON.parse(l) as { method?: string; params?: { update?: { sessionUpdate?: string; content?: { text?: string } } } };
-        if (m.method === "session/update" && m.params?.update?.sessionUpdate === "agent_message_chunk") text += m.params.update.content?.text ?? "";
+        const m = JSON.parse(l) as { method?: string; params?: { update?: { sessionUpdate?: string; content?: { text?: string; reasoning?: string } } } };
+        if (m.method === "session/update") {
+          const u = m.params?.update;
+          if (u?.sessionUpdate === "agent_message_chunk") {
+            text += u.content?.text ?? "";
+          } else if (u?.sessionUpdate === "agent_thought_chunk" || u?.sessionUpdate === "agent_reasoning_chunk" || u?.sessionUpdate === "reasoning_chunk") {
+            reasoning += u.content?.text ?? u.content?.reasoning ?? "";
+          }
+        }
       } catch {
         /* skip */
       }
     }
+    if (text === "" && reasoning !== "") text = reasoning;
     if (text === "") return done("failed", "", "stopReason " + String(pr.result?.["stopReason"]) + " but no message text");
     if (ctx.expect !== undefined && !text.includes(ctx.expect)) return done("failed", text, "answer lacks the token");
     return done("ok", text, "stopReason " + String(pr.result?.["stopReason"]));

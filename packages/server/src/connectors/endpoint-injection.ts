@@ -97,6 +97,12 @@ export function deriveEndpointInjection(input: InjectionInput): InjectionPlan {
     const file = join(input.sandboxDir, "config." + (format === "yaml" ? "yaml" : format));
     // A flag documented as `<key=value>` (Codex's `-c, --config <key=value>`) takes one override, not a file: never given the generated file.
     const takesFile = (f: string) => !new RegExp(f.replace(/-/g, "\\-") + "[^\\n]{0,40}<\\s*key\\s*=", "i").test(help) && !/(?:-c,?\s*)?--config\s*<\s*key\s*=/i.test(help);
+    const kvFlag = (hasFlag(help, "-c") && /-c,?\s*--config\s*<\s*key\s*=/i.test(help)) ? "-c" : (hasFlag(help, "--config") && /--config\s*<\s*key\s*=/i.test(help)) ? "--config" : undefined;
+    if (kvFlag !== undefined && keyMatch !== null) {
+      args.push(kvFlag, `${keyMatch[0]}=${input.baseUrl}`);
+      if (input.model !== undefined && /\bmodel\b/i.test(help)) args.push(kvFlag, `model=${input.model}`);
+      return { via: "flag", confidence: "documented", env, args, files, notes: ["config override " + kvFlag + " passed with " + keyMatch[0]] };
+    }
     const configFlag = E.configFlags.find((f) => hasFlag(help, f) && !/^-c$/.test(f) && takesFile(f)) ?? (hasFlag(help, "-c") && /-c,?\s*--config/.test(help) && takesFile("-c") ? "-c" : undefined);
     const configEnv = [...new Set(help.match(new RegExp(E.configEnvRegex, "g")) ?? [])].find((v) => /CONFIG(_FILE)?$/.test(v));
     if (configFlag !== undefined) {

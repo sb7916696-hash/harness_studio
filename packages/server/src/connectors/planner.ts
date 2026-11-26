@@ -118,7 +118,13 @@ export function planCli(ev: CliEvidence, profile: ConnectorProfile | null = null
     status = profile.blocked.outcome;
     explanation.push("last try ended '" + profile.blocked.outcome + "': sign in / pay in the app's own way, then retry");
   }
-  if (ways.length === 0) explanation.push("no way found from help text or probes (" + (ev.notes.join("; ") || "no notes") + ")");
+  if (ways.length === 0) {
+    if (ev.pty?.available === true) {
+      explanation.push("no headless or ACP way found; pseudo-terminal is available for interactive-only / PTY session");
+    } else {
+      explanation.push("no way found from help text or probes (" + (ev.notes.join("; ") || "no notes") + ")");
+    }
+  }
   else explanation.push("ways, easiest first: " + ways.map((w) => w.mechanism + (w.confirmed === false ? "(handshake failed)" : "")).join(" > "));
   return { subject: "cli", status, ways, tools, unconnectable: null, explanation };
 }

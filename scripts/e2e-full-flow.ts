@@ -247,7 +247,7 @@ async function realSmoke(agentId: string): Promise<void> {
     // The router's own proof of how to reach the agent (a real small prompt of the agent's own allowance).
     const version = "?";
     const conn = await Promise.race([
-      ctx.connections.connect({ id: agentId, name: def.name, ready: true, version }, { force: true }),
+      ctx.connections.connect({ id: agentId, name: def.name, ready: true, version }, { force: true, allowPrompt: true }),
       new Promise<null>((r) => setTimeout(() => r(null), 5 * 60_000)),
     ]);
     stage("router connected the agent (real proof prompt)", conn !== null && conn.state === "connected", conn === null ? "timed out after 5 min" : conn.state + " via " + (conn.way?.id ?? "-") + (conn.note !== "" ? " | " + conn.note.slice(0, 160) : ""));

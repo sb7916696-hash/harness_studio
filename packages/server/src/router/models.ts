@@ -235,6 +235,17 @@ export function clarifyingQuestion(reason: string): string {
   return "Before I run anything: this request is unclear (" + why + "). What exactly should change, where, and how will we know it is done? Reply with the details, or say \"just do it\" and I will make my best guess.";
 }
 
+export function checkRuleAmbiguity(text: string): string | null {
+  const norm = text.trim().toLowerCase();
+  if (/^(do (the )?thing( with the stuff)?|can you (look at|check) that thing( from yesterday)?|make it better|fix it|do something|handle the stuff)\b/i.test(norm)) {
+    return "ambiguous_request";
+  }
+  if (/(run the migration.*don'?t run the migration|do not delete.*delete)/i.test(norm)) {
+    return "conflicting_instructions";
+  }
+  return null;
+}
+
 /** The newest message is the user's own words (a new prompt), not tool results. */
 function isNewPrompt(messages: CanonicalMessage[]): boolean {
   const last = messages.at(-1);
@@ -631,8 +642,8 @@ export class ModelRouter {
       this.syncUserLimits();
       // The routing brain (OpenClaw) may advise: a different level, or the application the user named. It never blocks and never decides alone.
       let brainNote = "";
+      let advice: BrainAdviceLike | null = null;
       if (!chat && this.brain !== null) {
-        let advice: BrainAdviceLike | null = null;
         try {
           advice = await this.brain({ prompt, rating, queue: state.queue });
         } catch { /* the rules answer */ }
@@ -664,6 +675,22 @@ export class ModelRouter {
             const app = advice.preferApp;
             state.queue = [...state.queue.filter((q) => identityOf(q).appId === app), ...state.queue.filter((q) => identityOf(q).appId !== app)];
           }
+        }
+      }
+      // When the brain is off or gave no advice, rule-based ambiguity check:
+      if (!chat && advice === null) {
+        const ruleAmbiguity = checkRuleAmbiguity(prompt);
+        if (ruleAmbiguity !== null && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
+          const question = clarifyingQuestion(ruleAmbiguity);
+          state.clarifying = prompt;
+          state.queue = [];
+          state.current = null;
+          state.rating = rating;
+          yield { type: "thinking-delta", text: "Rule-based routing: ambiguous request\n" };
+          state.live?.()?.needsInformation?.(question);
+          yield { type: "text-delta", text: question };
+          yield { type: "finish", reason: "stop" };
+          return;
         }
       }
       state.rating = rating;

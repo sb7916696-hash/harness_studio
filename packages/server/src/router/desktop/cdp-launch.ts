@@ -286,6 +286,8 @@ export interface LaunchOptions {
   env?: Record<string, string>;
   /** Do not add `--remote-debugging-port` to the command line (the port is opened through `env` instead). */
   noFlag?: boolean;
+  /** Enable accessibility tree in Chromium renderers from start. */
+  accessibility?: boolean;
   /** Called with the child so a test can clean up exactly it. */
   onChild?: (pid: number) => void;
   /** Called when the started process has exited. */
@@ -310,7 +312,8 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
   let exited: number | null = null;
   const flag = o.noFlag !== true;
   const start: NonNullable<LaunchOptions["spawnProcess"]> = o.spawnProcess ?? spawn;
-  const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
+  const a11y = o.accessibility === true ? ["--force-renderer-accessibility"] : [];
+  const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port, ...a11y] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
   const gone = (code: number) => {
     exited = code;
     if (child.pid !== undefined) drop(child.pid);

@@ -220,4 +220,13 @@ describe("the router", () => {
     expect(prompt).toBe("now add a dark mode");
     expect(task).toMatch(/Earlier in this conversation[\s\S]*make a calculator[\s\S]*Done: index.html[\s\S]*The user's request now:\s+now add a dark mode/);
   });
+
+  it("detects ambiguous requests and conflicting instructions when brain is off", async () => {
+    const { checkRuleAmbiguity } = await import("../src/router/models.js");
+    expect(checkRuleAmbiguity("do the thing with the stuff")).toBe("ambiguous_request");
+    expect(checkRuleAmbiguity("can you look at that thing from yesterday")).toBe("ambiguous_request");
+    expect(checkRuleAmbiguity("make it better")).toBe("ambiguous_request");
+    expect(checkRuleAmbiguity("Run the migration, and don't run the migration")).toBe("conflicting_instructions");
+    expect(checkRuleAmbiguity("implement a function that parses CSV lines")).toBeNull();
+  });
 });
