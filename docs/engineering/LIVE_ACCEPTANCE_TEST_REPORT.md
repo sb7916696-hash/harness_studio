@@ -7,16 +7,16 @@ Status words: **PASS / FAIL / NOT TESTED / BLOCKED**. Evidence classes are kept 
 **Overall: NOT fully accepted.** The local live chain and the internet browser flow work with the limits below. No paid app and no desktop app was run (no permission), so the chain "real coding agent → result → harness write → verify" is PASS only for free/local agents and only partly for them.
 
 ## 1. Unit and mock integration (class U / M)
-Run by the coordinator after all agents finished (build rebuilt first):
+Run by the coordinator on 2026-11-26 (all workspaces built cleanly first):
 | Suite | Result |
 |---|---|
-| `npm run build` | PASS (0 TypeScript errors) |
+| `npm run build` | PASS (0 TypeScript errors across all workspaces) |
 | `npm run lint` | PASS (0 problems) |
-| providers / harness / server (vitest) | 123 / 290 / **1190 passed, 20 skipped, 0 failed** |
-| security gate (`vitest.config.security.ts`) | 66 passed |
-| Python `pytest vci_brain` | 188 passed, 40 skipped (13 blocked: lost tokenizer v0; 27 blocked: `blue_oak.json` needs download approval), 0 failed |
-| web e2e: run / settings / working | PASS 46 / 34 / 31 assertions |
-| web e2e: tasks / performance / browser-context / autopilot | PASS 33 / 38 / 298 / 37 (autopilot fixed here: consent switch is now optimistic, reverts on a failed save) |
+| providers / harness / server (vitest) | 123 / 498 / **1559 passed, 31 skipped, 0 failed** |
+| security gate (`vitest.config.security.ts`) | **66 passed, 0 failed** |
+| Python `pytest vci_brain` | **198 passed, 40 skipped** (40 skips: 13 blocked by lost v0 tokenizer artifact, 27 waiting on owner blue_oak.json download approval), 0 failed |
+| web e2e: run / settings / working / tasks | PASS 46 / 34 / 31 / 39 assertions |
+| web e2e: performance / browser-context / autopilot / router | PASS 38 / 298 / 37 / 36 assertions |
 Mock integration inside these: fake Gateway, stand-in CLI agents, scripted MockProvider, fake pages. They prove wiring and logic, not live behaviour.
 
 ## 2. Real AI applications (class X) — `live/real-apps.md`
