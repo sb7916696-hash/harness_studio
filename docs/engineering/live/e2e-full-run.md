@@ -67,3 +67,29 @@ Harness, Gateway, llama-server stopped; ports 4747/18890/8089/8090 verified clos
 
 ## What remains
 Opt-in connect and a router consent gate (F1/F2); fix discovery of OpenCode headless way and the `auto-` id (F3); enforce needs_information (W2); run verification for acting agents or surface "unverified" prominently (W1); re-run with a harness-owned-write agent (OpenCode ACP, Aider local) for the write/verify/repair loop; BotPsy fallback brain; UI-driven prompt.
+
+## 2026-11-26 re-run on the rebuilt code (live, STOPPED EARLY by the coordinator: token limit)
+
+Setup: `npm run build` clean. Qwen3.5 4B llama-server `-t 4 -tb 4 -c 16384 -b 256 -ub 128 --parallel 1`, BelowNormal; Gateway via `stack.mjs --no-llama --no-harness` (healthy 119 s, brain ready 121 s later); harness on 4747 started by hand, scan ON, scratch data dir and workspace, real HOME, key/token env vars stripped, aider pointed at the local endpoint through OPENAI_API_BASE / AIDER_* variables.
+
+### Verified live
+- API without token: 401. With the data dir's api-token: works. `/api/openclaw/check`: plugin reachable, health ok, warm-up ok (5.9 s).
+- F1 fixed: empty consent list, all 15 agents `not tested` (the stored "connected" records, agy included, were dropped), no recent pool probes. Process watcher saw only --version / --help / model listings (plus agy's own background updater) from scanned agents; no prompt-bearing command and no ACP session before consent.
+- F2 fixed (ranking preview, all three levels): only OpenCode candidates; the others left out as "no proved way in"; Aider left out because its way may edit files and direct access is off for it.
+- Consent flow: test without `confirm` returns the spend text; `confirm:true` for opencode and aider only.
+- OpenCode connected over ACP, own changes refused (harness-owned writes), 33 s, deepseek-v4.1-flash-free. Four `opencode serve` ways failed first with "Free usage exceeded".
+- Aider 0.86.2 connected headless (`--dry-run`, 65 s); llama-server log shows it served the request (local model). The connection record does not mark it as local ("doesn't report which model").
+
+### Prompt 1 (bug fix, failing test): INCOMPLETE
+- A first send without `providerId` failed at once: an API-created session defaults to Anthropic ("needs an API key"), not the router. Resent with router/auto (mode acceptEdits).
+- Routed to OpenCode `opencode/beam-free` over ACP. First answer at 47 s: an `Edit` on src/stats.mjs with the right fix, but the harness tool result was an error (83 chars; cause not read, possibly the read-before-edit rule). Turn 2 was still streaming thinking at 337 s when the run was stopped. File unchanged; task record left RUNNING in the scratch data dir. No verification or repair ran.
+- Brain decision for this prompt was not inspected.
+
+### NOT done
+Verification and repair round; prompt 2 (ambiguous, needs_information); prompt 3 (web UI in the browser); prompt 4 (brain down / warming up); BotPsy fallback model.
+
+### Code changes
+None. No tests run.
+
+### Cleanup
+Harness, Gateway, llama-server, CPU sampler and process watcher stopped; ports 4747/18890/8089/8090 confirmed closed. `~/.harness` JSON files restored from the pre-run backup and compared equal; `agent-consent.json` (did not exist before) removed. CPU never stayed above 85 percent for 60 s. Logs and backups are in the session scratchpad. Nothing committed.

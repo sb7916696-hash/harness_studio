@@ -15,7 +15,7 @@ Now DONE (was open in section 7): the "verify the WIP commit" job; e2e findings 
 
 Behaviour changes to know: no prompt is sent to an agent unless it is on `~/.harness/agent-consent.json` ("Test connection" button / `POST /api/router/connections/test`); routing uses only proved connections; changed files are verified, with no test command the task is NEEDS_REVIEW; `needs_information` suspends with a question; apps launched with a debug port are closed on server exit; default desktop consent covers only registry apps with a `desktop` entry.
 
-Agents: none should be running. All earlier work packages finished. The last one, "live end-to-end re-run" (current code, throttled, free/local agents, max 4 prompts), was told to stop early because of the token limit: read the newest dated section of `live/e2e-full-run.md`; treat anything not recorded there as NOT DONE. Check ports are closed and that `~/.harness` consent/pool files were restored.
+Agents: NONE running (final report: stopped early; processes stopped, ports closed, ~/.harness restored; no code changed). Live passed: API token, F1, F2, consent, OpenCode and Aider connect. Prompt 1 incomplete (harness Edit errored, so verify/repair not reached: investigate first); prompts 2-4 and BotPsy not run. All earlier work packages finished. The last one, "live end-to-end re-run" (current code, throttled, free/local agents, max 4 prompts), was told to stop early because of the token limit: read the newest dated section of `live/e2e-full-run.md`; treat anything not recorded there as NOT DONE. Check ports are closed and that `~/.harness` consent/pool files were restored.
 
 REMAINING WORK, in order:
 1. Check `git status`; review and commit the e2e agent's notes/fixes after targeted tests.
