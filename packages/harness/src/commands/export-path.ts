@@ -75,8 +75,10 @@ export function safeExportTarget(roots: string[], name: string, opts: { overwrit
     if (afterDrive.includes(":")) return { ok: false, error: "/export: ':' (alternate data streams) is not allowed in the name." };
     if (/[<>"|?*]/.test(raw)) return { ok: false, error: "/export: the file name has characters Windows does not allow." };
   }
+  const root0 = roots[0];
+  if (!root0) return { ok: false, error: "/export writes inside the workspace only." };
   const realRoots = roots.map((r) => realOrNull(path.resolve(r)) ?? path.resolve(r));
-  const workspace = path.resolve(roots[0]);
+  const workspace = path.resolve(root0);
   let target = path.resolve(workspace, raw);
   if (path.extname(target).toLowerCase() !== ".md") target += ".md";
   const lexicalRoot = roots.map((r) => path.resolve(r)).find((r) => inside(r, target));

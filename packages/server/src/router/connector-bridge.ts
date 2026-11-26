@@ -19,7 +19,6 @@ import {
   discoverCli,
   mechanismById,
   newProfile,
-  profileKey,
   targetKey,
   ProfileStore,
   realDeps,
