@@ -22,6 +22,7 @@ import { assertFreshSession } from "./router/run-sandbox.js";
 import { assertNoDangerousFlag } from "./router/transports.js";
 import { filteredEnv } from "./connectors/agent-env.js";
 import { cmdJoin } from "./connectors/cmd-args.js";
+import { NO_BROWSER } from "./quiet-processes.js";
 
 const run = promisify(execFile);
 
@@ -706,7 +707,7 @@ export function agentEnv(agentId?: string, cwd?: string): NodeJS.ProcessEnv {
   // accepted its own "Login to OpenRouter?" offer and opened openrouter.ai on every connection
   // test. BROWSER is the standard setting (Python's webbrowser, xdg-open, many CLIs); it is set
   // to a command that succeeds and does nothing, so no real browser is tried after it.
-  env.BROWSER = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem" : "true";
+  env.BROWSER = NO_BROWSER;
   const lean = agentId === undefined ? null : leanConfig(agentId, cwd ?? process.cwd());
   return lean === null ? env : { ...env, ...lean };
 }

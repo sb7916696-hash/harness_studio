@@ -11,6 +11,9 @@
  *   HARNESS_PORT=4747      override the port
  *   HARNESS_WORKSPACE=dir  workspace the agent operates on
  *   HARNESS_NO_OPEN=1      do not launch a browser
+ *   HARNESS_NO_BRAIN=1     do not start the local brain (model server + OpenClaw Gateway); routing is then rule based
+ *
+ * The brain starts next to the server, hidden, and is stopped again when the server ends (only what this launch started).
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -75,8 +78,40 @@ if (process.argv.includes("--background")) {
     const bg = spawn(process.execPath, args, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
     bg.unref();
   }
+  if (process.env.HARNESS_NO_BRAIN !== "1") {
+    spawn(process.execPath, [path.join(root, "scripts", "stack.mjs"), "start", "--no-harness", "--configure"], { cwd: root, env, detached: true, windowsHide: true, stdio: "ignore" }).unref();
+  }
   console.log(`THE-VEL: running in the background on http://localhost:${port}; log: ${logFile}`);
   process.exit(0);
+}
+
+const stackScript = path.join(root, "scripts", "stack.mjs");
+const brainWanted = process.env.HARNESS_NO_BRAIN !== "1";
+
+/** Model server + Gateway, in the background: the UI never waits for it, and a failure only means rule-based routing. */
+function startBrain() {
+  console.log("THE-VEL: starting the local brain (model + OpenClaw Gateway) in the background…");
+  const brain = spawn(process.execPath, [stackScript, "start", "--no-harness", "--configure"], { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  let last = "";
+  let startedAny = false;
+  const relay = (chunk) => {
+    for (const line of String(chunk).split(/\r?\n/)) {
+      if (line.trim() === "") continue;
+      last = line.trim();
+      if (/^(llama|gateway):\s+started/.test(last)) startedAny = true;
+      if (/^(llama|gateway|harness|stack|wait):/.test(last)) console.log("brain  " + last);
+    }
+  };
+  brain.stdout.on("data", relay);
+  brain.stderr.on("data", relay);
+  brain.on("error", (e) => console.warn("THE-VEL: the brain could not be started: " + e.message));
+  brain.on("exit", (code) => {
+    if (stopping) return;
+    if (code === 0) console.log("THE-VEL: the brain is ready.");
+    else console.warn("THE-VEL: the brain is not available (" + last + "). Routing is rule based until it is; details: npm run stack:status");
+  });
+  brain.startedAny = () => startedAny;
+  return brain;
 }
 
 console.log(`THE-VEL: starting on http://localhost:${port} …`);
@@ -88,6 +123,19 @@ const child = spawn(process.execPath, args, {
 });
 
 let stopping = false;
+let brain = null;
+// The stack script reuses a model server or Gateway that is already listening, so there is never a second one.
+if (brainWanted) brain = startBrain();
+
+/** Stops the brain processes the stack script started (its pid file); anything the user started stays. */
+function stopBrain() {
+  if (brain === null) return;
+  brain.kill();
+  // A brain that was already running before this launch is left running.
+  if (brain.startedAny()) spawnSync(process.execPath, [stackScript, "stop"], { cwd: root, env, windowsHide: true, stdio: "inherit", timeout: 30_000 });
+  brain = null;
+}
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     if (stopping) return;
@@ -108,6 +156,7 @@ child.on("error", (error) => {
 });
 
 child.on("exit", (code, signal) => {
+  stopBrain();
   if (signal && !stopping) {
     console.error(`THE-VEL: server exited on ${signal}`);
     process.exit(1);

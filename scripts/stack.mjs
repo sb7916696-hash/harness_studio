@@ -6,6 +6,7 @@
  *   npm run stack:status               what is running (ports, pids, health, brain ready, harness OpenClaw status)
  *   npm run stack:stop                 stop only the processes this script started (pid file in the state folder)
  *   npm run stack -- --no-harness      Gateway only
+ *   npm run stack -- --no-harness --configure   (used by `npm start`) start the brain, then point the already-starting harness at it
  *   npm run stack -- --no-llama        do not start the BotPsy llama-server
  *   npm run stack -- --isolated <dir>  run the harness with an isolated home/data/PATH inside <dir> (for tests)
  *   npm run stack -- --dry-run         print the plan, change nothing
@@ -376,6 +377,25 @@ async function configureHarness() {
   if (check.status !== 200) say("harness: WARNING POST /api/openclaw/check answered " + (check.status || check.error));
 }
 
+/**
+ * `npm start` runs the harness itself and calls this script for the brain only. Once the harness answers, point it at the Gateway:
+ * everything on a first run, only the (current) token when it is already on. A brain the user switched off stays off.
+ */
+async function configureRunningHarness() {
+  const t0 = Date.now();
+  let view = null;
+  while ((view = await harnessOpenClaw()) === null) {
+    if (Date.now() - t0 > 120_000) { say("harness: WARNING not answering on " + harnessUrl + "; the brain runs, but the harness was not configured"); return; }
+    await sleep(1000);
+  }
+  if (view.status?.tokenConfigured !== true) { await configureHarness(); return; }
+  if (view.settings?.enabled !== true || view.settings?.useBrain !== true) { say("harness: the brain is switched off in Settings; left off"); return; }
+  const put = await http("PUT", harnessUrl + "/api/openclaw", { body: { token: readToken() }, timeoutMs: 15000 });
+  if (put.status !== 200) say("harness: WARNING could not update the Gateway token (HTTP " + put.status + ")");
+  const check = await fetch(harnessUrl + "/api/openclaw/check", { method: "POST", headers: harnessAuth(harnessUrl), signal: AbortSignal.timeout(90_000) }).then((r) => r.status).catch(() => 0);
+  say(check === 200 ? "harness: connected to the brain" : "harness: WARNING the brain check answered " + check);
+}
+
 async function harnessOpenClaw() {
   const r = await http("GET", harnessUrl + "/api/openclaw", { timeoutMs: 4000 });
   return r.status === 200 ? r.json : null;
@@ -470,7 +490,7 @@ else if (command === "start") {
     if (!flag("no-harness")) {
       await startHarness();
       await configureHarness();
-    }
+    } else if (flag("configure")) await configureRunningHarness();
     const s = await status();
     if (!s.gwHealth || s.brain.state !== "ready") process.exit(1);
   }

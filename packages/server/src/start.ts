@@ -33,6 +33,7 @@ import { closeHttpServers } from "./router/connector-streams.js";
 import { initialWorkspace, rememberWorkspace } from "./workspace-state.js";
 import { generateApiToken, readTokenFromFile, writeApiTokenFile } from "./middleware/api-token.js";
 import { globalRedactor } from "./vault/redactor.js";
+import { installQuietProcesses } from "./quiet-processes.js";
 
 export interface CliOptions {
   workspace: string;
@@ -188,6 +189,8 @@ function openBrowser(url: string): void {
 }
 
 async function main(): Promise<void> {
+  // Before anything is started: no flashing console windows, and no agent may open the browser.
+  installQuietProcesses();
   const options = parseArgs(process.argv.slice(2));
   // Named on the command line, it stands. Otherwise reopen where the user was working.
   if (!process.argv.slice(2).some((arg, i, all) => !arg.startsWith("--") && !VALUE_OPTIONS.test(all[i - 1] ?? ""))) {

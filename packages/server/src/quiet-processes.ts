@@ -1,0 +1,47 @@
+/**
+ * Everything THE-VEL starts stays in the background: no console window flashes up and no program opens the user's browser.
+ *
+ * `BROWSER`: the standard setting (Python's webbrowser, xdg-open, many CLIs). The `%s` matters on Windows: without it Python treats
+ * the whole string as one program name, fails to start it and falls back to the default browser (Aider opened openrouter.ai that way).
+ */
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import process from "node:process";
+
+export const NO_BROWSER = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem %s" : "true";
+
+type AnyFn = (...args: unknown[]) => unknown;
+
+/** The same call with `windowsHide: true` unless the caller set it. Handles (file, args?, options?, callback?). */
+export function hiddenArgs(args: unknown[], optionsAt: 1 | 2): unknown[] {
+  const out = [...args];
+  // spawn/execFile take an optional argument list before the options; exec does not.
+  const at = optionsAt === 2 && Array.isArray(out[1]) ? 2 : optionsAt === 2 && out[1] === undefined && out.length > 2 ? 2 : 1;
+  const current = out[at];
+  if (typeof current === "function") out.splice(at, 0, { windowsHide: true });
+  else if (current === undefined || current === null) out[at] = { windowsHide: true };
+  else if (typeof current === "object") out[at] = { windowsHide: true, ...(current as object) };
+  return out;
+}
+
+let installed = false;
+
+/** Called once by the server's entry point, before anything is started. */
+export function installQuietProcesses(): void {
+  if (installed) return;
+  installed = true;
+  process.env.BROWSER = NO_BROWSER;
+  if (process.platform !== "win32") return;
+  const target = childProcess as unknown as Record<string, AnyFn>;
+  const shapes: Array<[string, 1 | 2]> = [["spawn", 2], ["spawnSync", 2], ["execFile", 2], ["execFileSync", 2], ["exec", 1], ["execSync", 1]];
+  for (const [name, optionsAt] of shapes) {
+    const original = target[name]!;
+    const wrapped: AnyFn = (...args: unknown[]) => original(...hiddenArgs(args, optionsAt));
+    // `promisify(execFile)` and `promisify(exec)` resolve to { stdout, stderr } through this symbol: keep it, hidden too.
+    const custom = Symbol.for("nodejs.util.promisify.custom");
+    const promised = (original as unknown as Record<symbol, AnyFn | undefined>)[custom];
+    if (promised !== undefined) (wrapped as unknown as Record<symbol, AnyFn>)[custom] = (...args: unknown[]) => promised(...hiddenArgs(args, optionsAt));
+    target[name] = wrapped;
+  }
+  syncBuiltinESMExports();
+}

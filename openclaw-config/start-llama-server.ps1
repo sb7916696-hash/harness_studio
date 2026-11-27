@@ -20,5 +20,6 @@ New-Item -ItemType Directory -Force $logs | Out-Null
 $args = @("--model", $gguf, "--alias", $m.alias, "--host", "127.0.0.1", "--port", $Port, "--ctx-size", $Ctx, "--jinja", "--reasoning", "off", "--threads", $Threads, "-ngl", "0") + @($m.sampler)
 $p = Start-Process -FilePath $exe -ArgumentList $args -WindowStyle Hidden -PassThru -RedirectStandardOutput "$logs\llama-server.out.log" -RedirectStandardError "$logs\llama-server.err.log"
 $p.Id | Out-File -Encoding ascii "$logs\llama-server.pid"
+try { $p.PriorityClass = "BelowNormal" } catch {}
 for ($i = 0; $i -lt $WaitSeconds; $i++) { Start-Sleep 1; if ($p.HasExited) { throw "llama-server exited early (code $($p.ExitCode)); see $logs" }; try { if ((Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 2).status -eq "ok") { "llama-server ($Model) ready on $Port (pid $($p.Id))"; exit 0 } } catch {} }
 throw "llama-server did not become healthy within $WaitSeconds s; see $logs"
