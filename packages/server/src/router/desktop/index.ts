@@ -32,10 +32,13 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppIn
   return () => {
     const found = scan();
     return APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a) => {
-      const hit = found.find((f) => f.id === a.id);
-      const exe = a.desktop!.exe ?? (hit?.path != null && /\.exe$/i.test(hit.path) ? path.basename(hit.path) : null);
+      // A product with a command line too is found twice under one id: the window's program is the one to start and drive.
+      const hits = found.filter((f) => f.id === a.id);
+      const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path);
+      const hit = hits.find((f) => f.kind !== "cli" && isExe(f)) ?? hits.find(isExe) ?? hits[0];
+      const exe = a.desktop!.exe ?? (hit !== undefined && isExe(hit) ? path.basename(hit.path!) : null);
       const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
-      return { id: a.id, name: a.name, exe, installed, running: hit?.running === true, desktop: a.desktop!, path: hit?.path != null && /\.exe$/i.test(hit.path) ? hit.path : null };
+      return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: hit !== undefined && isExe(hit) ? hit.path : null };
     });
   };
 }
@@ -63,6 +66,7 @@ export interface DesktopWiring {
   scan?: () => DiscoveredApp[];
   driver?: DesktopDriver;
   timing?: DesktopManagerOptions["timing"];
+  onDemand?: DesktopManagerOptions["onDemand"];
 }
 
 /**
@@ -115,6 +119,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     grants: w.grants,
     apps: appList,
     ...(w.timing !== undefined ? { timing: w.timing } : {}),
+    ...(w.onDemand !== undefined ? { onDemand: w.onDemand } : {}),
   });
 }
 

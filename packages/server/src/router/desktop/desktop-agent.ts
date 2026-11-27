@@ -133,6 +133,13 @@ function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string
 
 export interface DesktopManagerOptions {
   driver: DesktopDriver;
+  /**
+   * Whether a prompt may open and connect an installed app that is closed or not connected yet (automatic connections). Off: only
+   * apps already connected are offered, and nothing is started for a prompt.
+   */
+  onDemand?: () => boolean;
+  /** How long a started app gets to show its window. */
+  openWaitMs?: number;
   profiles: ProfileStore;
   grants: { allowed(appId: string): boolean; set(appId: string, on: boolean): void; consent?(): boolean; setConsent?(on: boolean): void };
   apps: () => DesktopAppInfo[];
@@ -165,6 +172,10 @@ export function desktopPrompt(req: HarnessModelRequest): string {
     textModePrompt(req),
   ].join("\n");
 }
+
+/** How long a failed app is left alone before a prompt may open it again, and how long a started app gets to show its window. */
+const ON_DEMAND_RETRY_MS = 15 * 60_000;
+const OPEN_WAIT_MS = 20_000;
 
 export class DesktopManager {
   private readonly lastConnect = new Map<string, NonNullable<DesktopAppView["lastConnect"]>>();
@@ -238,6 +249,52 @@ export class DesktopManager {
       const way = this.ways.get(a.id)?.way ?? this.o.profiles.get(a.id)?.way;
       return { id: a.id, name: a.name, ...(way !== undefined ? { way } : {}) };
     });
+  }
+
+  /** Whether a prompt may open this app and connect it now. Starts nothing. */
+  isOpenable(id: string): boolean {
+    const app = this.app(id);
+    if (this.o.onDemand?.() !== true || app === undefined || app.installed !== true || !this.allowed(id) || !this.o.driver.supported().ok) return false;
+    if (this.o.profiles.get(id) !== null) return false;
+    if (HOST_APP_IDS.has(id)) return false;
+    const exe = baseName(app.exe ?? app.desktop.exe ?? "");
+    if (exe !== "" && (DENIED_EXES.has(exe) || DENIED_PATTERN.test(exe)) && !(this.o.unsafeAllowExes ?? []).map(baseName).includes(exe)) return false;
+    // A closed app has to be startable.
+    if (!app.running && (this.o.launcher === undefined || app.path == null)) return false;
+    // One that just failed (signed out, no message box...) is left alone for a while, so prompts don't keep opening it.
+    const last = this.lastConnect.get(id);
+    return last === undefined || last.ok || last.status === "stopped" || Date.now() - last.at >= ON_DEMAND_RETRY_MS;
+  }
+
+  /** Installed apps the router may open and connect when a prompt needs them. */
+  openableApps(): Array<{ id: string; name: string }> {
+    return this.o.apps().filter((a) => this.isOpenable(a.id)).map((a) => ({ id: a.id, name: a.name }));
+  }
+
+  /** After a start: waits until the app shows a window (an app opens its debugging port before its window). */
+  private async waitForWindow(id: string, signal: AbortSignal): Promise<{ win: DesktopWindow; exe: string }> {
+    const deadline = Date.now() + (this.o.openWaitMs ?? OPEN_WAIT_MS);
+    for (;;) {
+      try {
+        return await this.windowFor(id);
+      } catch (e) {
+        if (!(e instanceof DesktopRunError) || e.code !== "NOT_RUNNING" || Date.now() >= deadline || signal.aborted) throw e;
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  /** The app's window; a closed app is started first (the same refusals apply before anything is started). */
+  private async openWindow(id: string, signal: AbortSignal): Promise<{ win: DesktopWindow; exe: string }> {
+    try {
+      return await this.windowFor(id);
+    } catch (e) {
+      const app = this.app(id);
+      if (!(e instanceof DesktopRunError) || e.code !== "NOT_RUNNING" || this.o.launcher === undefined || app === undefined) throw e;
+      const l = await this.o.launcher(app);
+      if (!l.ok) throw new DesktopRunError("NOT_RUNNING", e.message + " (starting it failed: " + l.reason + ")");
+      return this.waitForWindow(id, signal);
+    }
   }
 
   removeProfile(id: string): boolean {
@@ -508,6 +565,7 @@ export class DesktopManager {
         if (exe !== null) await this.assertDrivable(id, exe, []);
         const l = await this.o.launcher(app);
         if (l.ok) {
+          await this.exclusive(id, opts.signal, (s) => this.waitForWindow(id, s)).catch(() => undefined);
           const second = await this.connectOnce(id, opts);
           if (second.ok) return second;
           return { ...second, reason: second.reason + " (a debuggable instance was started: " + l.reason + ")" };
@@ -571,16 +629,7 @@ export class DesktopManager {
     let result: HumanLikeResult;
     try {
       result = await this.exclusive(id, signal, async (s) => {
-        let found: { win: DesktopWindow; exe: string };
-        try {
-          found = await this.windowFor(id);
-        } catch (e) {
-          const app = this.app(id);
-          if (!(e instanceof DesktopRunError) || e.code !== "NOT_RUNNING" || this.o.launcher === undefined || app === undefined) throw e;
-          const l = await this.o.launcher(app);
-          if (!l.ok) throw new DesktopRunError("NOT_RUNNING", e.message + " (starting it failed: " + l.reason + ")");
-          found = await this.windowFor(id);
-        }
+        const found = await this.openWindow(id, s);
         return humanLikeAsk(this.o.driver, found.win, prompt, { signal: s, assertDrivable: (w) => this.assertDrivable(id, found.exe, [w]), ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
       });
     } catch (e) {
@@ -625,6 +674,16 @@ export class DesktopManager {
       yield { type: "error", error: { kind: "invalid_request", detail: id + " is switched off (Routing > Autopilot: Allow desktop control, or this app's own switch); nothing was sent" } };
       return;
     }
+    if (this.isOpenable(id)) {
+      // Said first: opening and testing an app takes a while, and the router stops a step that stays silent.
+      yield { type: "thinking-delta", text: "Opening " + (this.app(id)?.name ?? id) + " and connecting it\u2026\n" };
+      const connected = await this.connect(id, { signal });
+      if (signal.aborted) return;
+      if (!connected.ok) {
+        yield { type: "error", error: { kind: "invalid_request", detail: id + " could not be connected: " + connected.reason } };
+        return;
+      }
+    }
     const profile = this.o.profiles.get(id);
     if (profile === null) {
       yield { type: "error", error: { kind: "invalid_request", detail: id + " is not connected yet (press Connect in Routing > Apps); nothing was sent" } };
@@ -640,7 +699,8 @@ export class DesktopManager {
     let reply: string;
     try {
       reply = await this.exclusive(id, signal, async (s) => {
-        const { win } = await this.windowFor(id);
+        // A connected app the user has closed is started again.
+        const { win } = this.o.onDemand?.() === true ? await this.openWindow(id, s) : await this.windowFor(id);
         const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, newChatShortcut: opts.newChat === true ? (profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null) : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
         // What worked this time is kept (a send way that changed, a new quiet period).
         this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}) });

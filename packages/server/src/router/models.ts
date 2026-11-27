@@ -13,6 +13,7 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import { APP_REGISTRY } from "../desktop-scan.js";
 import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-guard.js";
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
 import { classifyUnavailable, describeUnavailable, type Unavailable } from "./availability.js";
@@ -556,6 +557,20 @@ export class ModelRouter {
         const fit = fitFor(level, lv.level);
         const recent = this.router.recentUse(d.id);
         keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4, why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
+      }
+    }
+    // Installed desktop apps that are closed or not connected yet: opened and connected when picked. Never for small talk, and not
+    // while the same product answers over its command line; a command line that needs a sign-in falls back to the app here.
+    if (this.desktop !== null && opts.conversation !== true && !limits.localOnly) {
+      const overCli = new Set(out.flatMap((c) => (c.kind === "cli-text" ? [c.agentId] : [])));
+      for (const d of this.desktop.openableApps?.() ?? []) {
+        const cli = APP_REGISTRY.find((a) => a.id === d.id)?.cli;
+        if (cli !== undefined && overCli.has(cli)) continue;
+        const key = d.id + "/chat";
+        if (this.router.restOf(key) !== undefined) continue;
+        const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
+        const fit = fitFor(level, lv.level);
+        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4, why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(undefined));
       }
     }
     out.sort((a, b) => b.score - a.score);
