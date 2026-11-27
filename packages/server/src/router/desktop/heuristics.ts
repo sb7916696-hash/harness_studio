@@ -130,7 +130,7 @@ export function matchInput(sig: InputSignature, nodes: UiaNode[]): UiaNode | nul
 }
 
 /** Buttons that must never be pressed to send a message. */
-const NOT_SEND = /attach|upload|voice|dictat|micro|record|add|plus|more|option|menu|setting|stop|cancel|regenerat|retry|try again|redo|copy|share|search|new chat|history|sign|log ?in|delete|remove|clear|like|thumb|feedback|speak|read aloud|edit|tool|model|upgrade|help|close|minimi|maximi|back|forward|reload|refresh/i;
+const NOT_SEND = /attach|upload|voice|dictat|micro|record|add|plus|more|option|menu|setting|stop|cancel|regenerat|retry|try again|redo|copy|share|search|new chat|history|sign|log ?in|delete|remove|clear|like|thumb|feedback|speak|read aloud|edit|tool|model|upgrade|help|close|minimi|maximi|back|forward|reload|refresh|choose|select|switch|agent|project|folder|workspace|branch|session|context|toggle|jump|details|\b[a-z]:/i;
 const SEND_NAME = /^(send|submit|ask|go|run)\b|send (message|prompt)|^send$/i;
 
 export interface SendButton {
@@ -144,7 +144,8 @@ export function sendButtons(nodes: UiaNode[], input: UiaNode): SendButton[] {
   const named = buttons.filter((b) => SEND_NAME.test(b.name.trim())).map((node) => ({ node, basis: "name" as const }));
   const [il, it, ir, ib] = input.rect;
   const near = buttons
-    .filter((b) => !SEND_NAME.test(b.name.trim()) && b.focusable)
+    // A send button beside the box is an icon or a short word; a long or numbered name is a picker (an agent, a model).
+    .filter((b) => !SEND_NAME.test(b.name.trim()) && b.focusable && b.name.trim().length <= 16 && !/\d/.test(b.name))
     .filter((b) => {
       const [l, t, r, bt] = b.rect;
       const rightOf = l >= ir - 8 && t < ib && bt > it;
@@ -170,6 +171,14 @@ export const PAYMENT_ERROR = /(unexpected status|status code|http( error)?|error
 /** The line in which the app says it will not answer (a used-up limit or a payment), or null. */
 export function refusalLine(lines: string[]): string | null {
   return lines.find((l) => (l.length < 240 && LIMIT_TEXT.test(l)) || (l.length < 600 && PAYMENT_ERROR.test(l))) ?? null;
+}
+
+/**
+ * The app took the message and is still handing it over: it shows it is working, or its Send button went dead while the text is
+ * still in the box. Nothing else should be pressed yet.
+ */
+export function looksSubmitting(nodes: UiaNode[]): boolean {
+  return looksBusy(nodes) || nodes.some((n) => n.type === "Button" && !n.enabled && !n.offscreen && SEND_NAME.test(n.name.trim()));
 }
 
 /** The chat is still working: a visible Stop / Cancel-generating button, or a transient status line ("Starting chat"). */

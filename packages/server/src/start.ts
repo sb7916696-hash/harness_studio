@@ -29,6 +29,7 @@ import { connectMcpApp, MCP_APPS, mcpAppConnected } from "./agents.js";
 import { bridgeEntry, connectScanned, prepareAgents } from "./routes/router.js";
 import { warmKeeperFor, type WarmKeeper } from "./routes/warm-agents.js";
 import { automaticConnections } from "./context.js";
+import { autopilotFor } from "./autopilot/index.js";
 import { closeWarmAcp } from "./acp.js";
 import { closeAllBrains } from "./router/acp-brain.js";
 import { closeHttpServers } from "./router/connector-streams.js";
@@ -280,7 +281,7 @@ async function main(): Promise<void> {
     ctx.router.setPreparation(prepared.usable.catch(failed), () => step);
     warm = warmKeeperFor(ctx, { file: path.join(ctx.userHome, ".harness", "router-last-agent.json"), log: (line) => console.log("THE-VEL: " + line) });
     warm.start([(l) => ctx.router.onChange(l), (l) => ctx.connections.onChange(l)]);
-    void prepared.done.catch(failed).then(() => {
+    const firstConnection = prepared.done.catch(failed).then(() => {
       console.log("THE-VEL: agents read.");
       // Model lists are read again every 15 minutes (they were just read, so not now).
       setInterval(() => void ctx.modelPool.refresh().catch(() => undefined), 15 * 60_000).unref();
@@ -288,15 +289,16 @@ async function main(): Promise<void> {
       // it as a model and tries it once; kept until the agent's version changes. Every 30 minutes
       // agents that were busy, not signed in or new are tried again. With automatic connections off,
       // only agents the user allowed are sent a prompt.
-      const connect = () => {
-        void connectScanned(ctx).then(() => {
+      const connect = () =>
+        connectScanned(ctx).then(() => {
           console.log("THE-VEL: CLI connections: " + ctx.connections.view().map((c) => c.name + " " + c.state).join(", "));
           return warm?.update();
         });
-      };
-      connect();
-      setInterval(connect, 30 * 60_000).unref();
+      setInterval(() => void connect(), 30 * 60_000).unref();
+      return connect();
     });
+    // The autopilot (new apps and models, public benchmark scores, model levels) runs after the first connections, then on its timer.
+    autopilotFor(ctx)?.schedule(firstConnection);
     // Agents that can only work as MCP workers (Freebuff) get THE-VEL in their MCP settings,
     // merged in with a backup of the file, so they can pull tasks as soon as they are opened.
     for (const m of automaticConnections(ctx.routerSettings) ? MCP_APPS.filter((a) => a.present !== undefined && a.present() && !mcpAppConnected(a)) : []) {

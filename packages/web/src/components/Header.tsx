@@ -105,7 +105,7 @@ export function Header() {
             {detail?.title ?? "Untitled session"}
           </button>
         )}
-        <div className="flex items-center gap-1.5 truncate px-1 font-mono text-[10px] text-faint">
+        <div className="flex items-center gap-1.5 truncate px-1 font-mono text-[10px] text-faint max-[720px]:hidden">
           <span className="truncate" title={workspace?.path}>
             {workspace?.path ?? ""}
           </span>
@@ -147,11 +147,11 @@ export function Header() {
         className="group flex items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted hover:border-line-strong hover:text-fg"
         data-testid="usage-pill"
       >
-        <span>
+        <span className="max-[720px]:hidden">
           {formatTokens(used)}
           {contextWindow > 0 ? " / " + formatTokens(contextWindow) : ""}
         </span>
-        <span className="relative h-1 w-10 overflow-hidden rounded-full bg-surface-3">
+        <span className="relative h-1 w-10 overflow-hidden rounded-full bg-surface-3 max-[720px]:hidden">
           <span
             className={
               "absolute inset-y-0 left-0 rounded-full " +
@@ -164,7 +164,7 @@ export function Header() {
       </button>
 
       <span
-        className="rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted"
+        className="rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted max-[720px]:hidden"
         data-testid="session-cost"
         title="Running session cost"
       >
@@ -181,7 +181,7 @@ export function Header() {
           title="Revert to a checkpoint"
         >
           <Icon name="refresh" size={10} />
-          Checkpoints
+          <span className="max-[720px]:hidden">Checkpoints</span>
           <span className="text-faint">{detail?.checkpoints.length ?? 0}</span>
         </button>
         {revertOpen && (

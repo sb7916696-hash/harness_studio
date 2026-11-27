@@ -52,8 +52,34 @@ function first(data: Record<string, string>, keys: string[]): string | undefined
   return undefined;
 }
 
+/**
+ * Skills already read, by file. Every screen load and session start scans them again, and hundreds of installed skills cost
+ * seconds of reading; an unchanged one (same file and folder times, same size) is not read twice.
+ */
+const parsedSkills = new Map<string, { stamp: string; body: SkillBody }>();
+
+function stampOf(file: string): string | null {
+  try {
+    const f = fs.statSync(file);
+    return f.mtimeMs + ":" + f.ctimeMs + ":" + f.size + ":" + fs.statSync(path.dirname(file)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads one SKILL.md; returns null when unreadable (caller warns). */
 export function parseSkillSource(id: string, file: string, source: SkillHeader["source"]): SkillBody | null {
+  const stamp = stampOf(file);
+  const key = source + "\n" + id + "\n" + file;
+  const known = parsedSkills.get(key);
+  if (stamp !== null && known?.stamp === stamp) return { ...known.body, files: [...known.body.files] };
+  const body = readSkill(id, file, source);
+  if (stamp !== null && body !== null) parsedSkills.set(key, { stamp, body: { ...body, files: [...body.files] } });
+  else parsedSkills.delete(key);
+  return body;
+}
+
+function readSkill(id: string, file: string, source: SkillHeader["source"]): SkillBody | null {
   let raw: string;
   try {
     raw = fs.readFileSync(file, "utf-8");

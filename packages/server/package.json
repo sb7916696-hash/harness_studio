@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"require('fs').copyFileSync('src/router/desktop/desktop-driver.ps1','dist/router/desktop/desktop-driver.ps1');require('fs').copyFileSync('src/connectors/cookbook.json','dist/connectors/cookbook.json');require('fs').copyFileSync('src/no-open.cjs','dist/no-open.cjs')\"",
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').copyFileSync('src/router/desktop/desktop-driver.ps1','dist/router/desktop/desktop-driver.ps1');require('fs').copyFileSync('src/connectors/cookbook.json','dist/connectors/cookbook.json');require('fs').copyFileSync('src/no-open.cjs','dist/no-open.cjs');require('fs').existsSync('src/benchmarks/snapshot.json')&&require('fs').copyFileSync('src/benchmarks/snapshot.json','dist/benchmarks/snapshot.json')\"",
     "dev": "tsx watch src/start.ts",
     "start": "node dist/start.js",
     "test": "vitest run"

@@ -1,9 +1,10 @@
 /**
  * Desktop apps as models: the DESKTOP transport (docs/engineering/DESKTOP_AGENTS.md).
  */
+import { foundId, judgeable, loadVerdicts, type Verdicts } from "./discovered.js";
 import { spawn } from "node:child_process";
 import { appHistoryDir } from "../../routes/app-history.js";
-import { brainChoice } from "./brain-choice.js";
+import { brainChoice, brainPick } from "./brain-choice.js";
 import { appsHidden, BACKGROUND_ARGS, hideStarted } from "./hidden-launch.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -76,10 +77,16 @@ export function startForUia(file: string, why: string, start: typeof spawn = spa
 }
 
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
-export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
+export function desktopAppsFrom(scan: () => DiscoveredApp[], verdicts: () => Verdicts = () => ({})): () => DesktopAppInfo[] {
   return () => {
     const found = scan();
-    return APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a) => {
+    // Programs the registry does not know that the local model judged to be AI chat apps (discovered.ts): off until switched on.
+    const judged = verdicts();
+    const discovered: DesktopAppInfo[] = judgeable(found).filter((a) => judged[a.path!.toLowerCase()]?.aiChat === true).map((a) => {
+      const program = resolveStarter(resolveAlias(a.path!));
+      return { id: foundId(a.id), name: a.name, exe: path.basename(program), installed: true, running: a.running, desktop: { capabilities: { files: false } }, path: program };
+    });
+    return [...APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a): DesktopAppInfo => {
       // A product with a command line too is found twice under one id: the window's program is the one to start and drive.
       const hits = found.filter((f) => f.id === a.id);
       const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path);
@@ -88,7 +95,7 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppIn
       const exe = a.desktop!.exe ?? (program !== null ? path.basename(program) : null);
       const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
       return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: program };
-    });
+    }), ...discovered];
   };
 }
 
@@ -109,6 +116,9 @@ export function desktopManager(): DesktopManager | null {
   return current;
 }
 
+/** Where the local model's verdicts on unknown programs are kept, in the data folder. */
+export const VERDICTS_FILE = "app-judgments.json";
+
 export interface DesktopWiring {
   dataDir: string | null;
   grants: DesktopManagerOptions["grants"];
@@ -125,7 +135,7 @@ export interface DesktopWiring {
 export function createDesktopManager(w: DesktopWiring): DesktopManager {
   const cdp = new CdpDriver();
   const driver = w.driver ?? new HybridDesktopDriver(new UiaDriver(), cdp);
-  const appList = desktopAppsFrom(w.scan ?? (() => scanSource()));
+  const appList = desktopAppsFrom(w.scan ?? (() => scanSource()), () => loadVerdicts(w.dataDir === null ? null : path.join(w.dataDir, VERDICTS_FILE)));
   // A program that is already running and never relaunched has no plan from the launcher: compute it at first use from the install folder
   // (read-only, no driver call, so no recursion into window listing) and keep it as that program's order.
   if (w.driver === undefined && driver instanceof HybridDesktopDriver) {
@@ -182,7 +192,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     ...(w.timing !== undefined ? { timing: w.timing } : {}),
     ...(w.onDemand !== undefined ? { onDemand: w.onDemand } : {}),
     // Only the real driver: a test's own driver gets no brain and no folder.
-    ...(w.driver === undefined ? { assist: { folder: (appId: string) => appHistoryDir({ appId }), choose: (goal: string, options: string[]) => brainChoice(goal, options) } } : {}),
+    ...(w.driver === undefined ? { assist: { folder: (appId: string) => appHistoryDir({ appId }), choose: (goal: string, options: string[]) => brainChoice(goal, options), pick: brainPick } } : {}),
   });
 }
 

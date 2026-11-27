@@ -39,7 +39,6 @@ import {
   normalizeHookSettings,
   removePlugin,
   scanClaudeConfig,
-  scanSkillCatalog,
   setPluginEnabled,
   setPluginOptions,
   skillRoots,
@@ -48,6 +47,7 @@ import {
 import type { ServerContext } from "../context.js";
 import { badRequest, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
 import { readJson } from "../settings.js";
+import { scanSkills } from "../skill-scan.js";
 
 const NameParams = z.object({ name: z.string().min(1) });
 const IdParams = z.object({ id: z.string().min(1) });
@@ -114,7 +114,7 @@ export function registerExtensionRoutes(app: FastifyInstance, ctx: ServerContext
 
   app.get("/api/extensions", async (_request, reply) => {
     const plugins = enabledPluginComponents(home);
-    const skills = scanSkillCatalog([...plugins.skillRoots, ...skillRoots(workspace(), home)]);
+    const skills = await scanSkills([...plugins.skillRoots, ...skillRoots(workspace(), home)]);
     const userDir = path.resolve(userSkillsDir(home)) + path.sep;
     const commands = loadCustomCommands([...plugins.commandRoots, ...commandRoots(workspace(), home)]);
     const agents = loadAgents(workspace(), home, plugins.agentDirs);

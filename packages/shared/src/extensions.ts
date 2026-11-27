@@ -189,6 +189,8 @@ export const ModelPoolViewSchema = z.object({
     /** Five-level classification (server router/levels.ts); `tier` is the catalog's three-tier value. */
     level: z.enum(["low", "medium", "high", "max", "extra"]).optional(),
     levelBasis: z.enum(["override", "benchmark", "estimate"]).optional(),
+    /** The public benchmark score (0 to 100) behind a "benchmark" level. */
+    levelScore: z.number().optional(),
     quotaGroup: z.string(),
     contextWindow: z.number().nullable(),
     tools: z.boolean().nullable(),

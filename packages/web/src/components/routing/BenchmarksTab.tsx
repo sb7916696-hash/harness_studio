@@ -68,7 +68,7 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
           <button type="button" className={BUTTON + " ml-auto"} disabled={busy !== null} onClick={() => refresh(false)} data-testid="benchmarks-refresh">{busy === "refresh" ? "Fetching…" : "Refresh"}</button>
         </div>
         <p className="text-[11px] leading-4 text-muted">
-          Where models stand on several public leaderboards (general and coding); a model's score is the mean of its standing in each one that lists it clearly. It is only fetched when you press Refresh, kept as numbers with their source, and used to
+          Where models stand on several public leaderboards (general and coding); a model's score is the mean of its standing in each one that lists it clearly. It is fetched by itself on start and once a day (and when you press Refresh); a saved copy that ships with the app is used until then. The scores are kept as numbers with their source and used to
           calibrate each model's level (LOW to EXTRA). A model the leaderboard does not list clearly stays unmeasured; names are never guessed.
         </p>
         {status.sourceStatus.every((s) => s.ok === null) && <div className="text-[11px] text-faint">Nothing fetched yet.</div>}

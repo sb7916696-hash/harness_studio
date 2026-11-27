@@ -548,7 +548,8 @@ export class BrowserController {
     this.lastSelection = null;
     this.lastCrop = null;
     if (this.page === null) return;
-    await this.page.evaluate<void>(CLEAR_SELECTION_SCRIPT);
+    // A page that is loading or going away takes its highlight with it: that is not a failure.
+    await this.page.evaluate<void>(CLEAR_SELECTION_SCRIPT).catch(() => undefined);
   }
 
   /** What can be acted on, one line each, tagged with refs the other actions accept. */

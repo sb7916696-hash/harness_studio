@@ -1,7 +1,7 @@
 /**
- * Minimal, dependency-free Markdown renderer for plan approval cards and
- * command output. Supports headings, fenced code, lists, blockquotes, inline
- * code and bold — everything the ExitPlanMode prompt produces, nothing more.
+ * Minimal, dependency-free Markdown renderer for replies in the chat, plan
+ * approval cards and command output. Supports headings, fenced code, bulleted
+ * and numbered lists, blockquotes, inline code and bold, nothing more.
  * Never uses innerHTML (spec 16 §Edge cases: no half-rendered/injected HTML).
  */
 import type { ReactNode } from "react";
@@ -54,7 +54,9 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   return out;
 }
 
-export function Markdown({ text, testId }: { text: string; testId?: string }) {
+/** `chat`: a reply read as running text (larger, full colour) instead of a card's quieter print. */
+export function Markdown({ text, testId, chat = false }: { text: string; testId?: string | undefined; chat?: boolean }) {
+  const size = chat ? "text-[13px] leading-6" : "text-[12px] leading-5";
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -91,9 +93,9 @@ export function Markdown({ text, testId }: { text: string; testId?: string }) {
     if (heading !== null) {
       const level = heading[1]?.length ?? 1;
       const content = heading[2] ?? "";
-      const size = level === 1 ? "text-[14px]" : level === 2 ? "text-[13px]" : "text-[12px]";
+      const headingSize = level === 1 ? "text-[14px]" : level === 2 ? "text-[13px]" : "text-[12px]";
       blocks.push(
-        <div key={"h" + key++} className={"mt-1.5 mb-0.5 font-semibold text-fg " + size}>
+        <div key={"h" + key++} className={"mt-1.5 mb-0.5 font-semibold text-fg " + headingSize}>
           {inline(content, "h" + key)}
         </div>,
       );
@@ -102,17 +104,22 @@ export function Markdown({ text, testId }: { text: string; testId?: string }) {
     }
 
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      // A numbered list keeps its numbers; a change of kind starts another list.
+      const numbered = /^\s*\d+\./.test(line);
+      const start = numbered ? Number(/\d+/.exec(line)![0]) : 1;
+      const same = numbered ? /^\s*\d+\.\s+/ : /^\s*[-*]\s+/;
       const items: string[] = [];
-      while (index < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[index] ?? "")) {
-        items.push((lines[index] ?? "").replace(/^\s*([-*]|\d+\.)\s+/, ""));
+      while (index < lines.length && same.test(lines[index] ?? "")) {
+        items.push((lines[index] ?? "").replace(same, ""));
         index += 1;
       }
+      const List = numbered ? "ol" : "ul";
       blocks.push(
-        <ul key={"ul" + key++} className="my-0.5 flex list-disc flex-col gap-0.5 pl-4 text-[12px]">
+        <List key={"ul" + key++} {...(numbered ? { start } : {})} className={"my-0.5 flex flex-col gap-0.5 " + (numbered ? "list-decimal pl-5 " : "list-disc pl-4 ") + size}>
           {items.map((item, itemIndex) => (
             <li key={itemIndex}>{inline(item, "li" + key + "-" + itemIndex)}</li>
           ))}
-        </ul>,
+        </List>,
       );
       continue;
     }
@@ -121,7 +128,7 @@ export function Markdown({ text, testId }: { text: string; testId?: string }) {
       blocks.push(
         <blockquote
           key={"q" + key++}
-          className="my-1 border-l-2 border-line-strong pl-2 text-[12px] text-muted"
+          className={"my-1 border-l-2 border-line-strong pl-2 text-muted " + size}
         >
           {inline(line.replace(/^>\s?/, ""), "q" + key)}
         </blockquote>,
@@ -143,14 +150,14 @@ export function Markdown({ text, testId }: { text: string; testId?: string }) {
       index += 1;
     }
     blocks.push(
-      <p key={"p" + key++} className="my-0.5 whitespace-pre-wrap text-[12px] leading-5">
+      <p key={"p" + key++} className={"my-0.5 whitespace-pre-wrap break-words " + size}>
         {inline(paragraph.join("\n"), "p" + key)}
       </p>,
     );
   }
 
   return (
-    <div className="text-muted" data-testid={testId}>
+    <div className={chat ? "text-fg" : "text-muted"} data-testid={testId}>
       {blocks}
     </div>
   );

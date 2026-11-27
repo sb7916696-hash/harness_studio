@@ -271,7 +271,7 @@ function PoolModelRow({ model, running, onTest }: { model: PoolModelView; runnin
           <span className="font-mono text-[10px] text-faint">{model.modelId}</span>
           <Badge tone={model.access === "free" ? "ok" : model.access === "paid" ? "warn" : "neutral"}>{model.access === "login" ? "with sign-in" : model.access}</Badge>
           <Badge tone="neutral">{model.tier}</Badge>
-          <LevelControl modelKey={model.key} modelId={model.modelId} level={(model as { level?: string }).level} basis={(model as { levelBasis?: string }).levelBasis} />
+          <LevelControl modelKey={model.key} modelId={model.modelId} level={(model as { level?: string }).level} basis={(model as { levelBasis?: string }).levelBasis} score={(model as { levelScore?: number }).levelScore} />
           {model.contextWindow !== null && <span className="text-[10px] text-faint">{Math.round(model.contextWindow / 1000)}k ctx</span>}
           {model.tools === true && <span className="text-[10px] text-faint">tools</span>}
           <Badge tone={MODEL_STATE_TONE[model.state]}>{running ? "processing…" : model.state}</Badge>
@@ -293,20 +293,20 @@ function PoolModelRow({ model, running, onTest }: { model: PoolModelView; runnin
 const LEVEL_IDS = ["low", "medium", "high", "max", "extra"] as const;
 
 /** The five-level class of a model with a manual override ("auto" = derived from benchmark scores or the catalog). */
-export function LevelControl({ modelKey, modelId, level, basis }: { modelKey: string; modelId: string; level: string | undefined; basis: string | undefined }) {
+export function LevelControl({ modelKey, modelId, level, basis, score }: { modelKey: string; modelId: string; level: string | undefined; basis: string | undefined; score?: number | undefined }) {
   const toastNow = useApp((s) => s.toastNow);
   if (level === undefined) return null;
   return (
     <select
       value={basis === "override" ? level : "auto"}
       onChange={(e) => void api.setLevelOverride(modelKey || modelId, e.target.value === "auto" ? null : e.target.value).catch((err: unknown) => toastNow(errorText(err), "error"))}
-      title={"Level " + level.toUpperCase() + (basis === "override" ? " (set by you)" : basis === "benchmark" ? " (from benchmark scores)" : " (estimated from catalog data, not measured)")}
+      title={"Level " + level.toUpperCase() + (basis === "override" ? " (set by you)" : basis === "benchmark" ? " (from benchmark scores" + (score !== undefined ? ": " + score + " of 100" : "") + ")" : " (no benchmark score: estimated from catalog data, not measured)")}
       className="h-5 rounded-sm border border-line bg-surface-2 px-0.5 text-[10px] text-fg"
       data-testid="model-level"
       data-level={level}
       data-basis={basis}
     >
-      <option value="auto">{level.toUpperCase()}{basis === "estimate" ? " (est.)" : ""}</option>
+      <option value="auto">{level.toUpperCase()}{basis === "estimate" ? " (no score)" : basis === "benchmark" && score !== undefined ? " · " + score : ""}</option>
       {LEVEL_IDS.map((l) => (
         <option key={l} value={l}>{l.toUpperCase()}{basis === "override" && l === level ? " · set" : ""}</option>
       ))}

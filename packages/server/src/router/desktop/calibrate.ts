@@ -7,7 +7,7 @@ import { describeActivity, readActivity } from "./activity.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
 import { fenced } from "./file-reply.js";
 import { chatMemory } from "./harness-chat.js";
-import { chooseWindow, chromeNames, contentLines, extractReply, findInput, looksBusy, looksSent, matchInput, norm, refusalLine, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
+import { chooseWindow, chromeNames, contentLines, extractReply, findInput, looksBusy, looksSent, looksSubmitting, matchInput, norm, refusalLine, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
 import type { DesktopProfile } from "./profiles.js";
 
 export const PROBE_PROMPT = "Reply with exactly one word: PONG";
@@ -125,6 +125,8 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
 }
 
 const FOREGROUND_TRIES = 6;
+/** How long an app that has the message gets to empty its box. */
+const SLOW_SEND_MS = 30_000;
 
 /** Windows refuses to bring a window forward while the user is busy in another one: asked a few times before giving up. */
 async function foregroundWindow(driver: DesktopDriver, win: DesktopWindow, pauseMs: number, signal?: AbortSignal): Promise<void> {
@@ -269,6 +271,11 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
         buttonsAdded = true;
         snap = await guarded(driver.snapshot(win));
         input = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes) ?? input;
+        // A chat that is still answering something else holds the message back: no other button is pressed to force it.
+        if (looksBusy(snap.nodes)) {
+          await guarded(driver.clear(snap.seq, input.id)).catch(() => false);
+          throw new DesktopRunError("NO_SEND", "the app is still working on an earlier request, so the message was not sent; it was removed from the message box");
+        }
         for (const b of sendButtons(snap.nodes, input!).slice(0, 3)) add({ method: "button", button: { name: b.node.name, automationId: b.node.automationId } });
       }
       if (w >= ways.length) break;
@@ -289,8 +296,15 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
       const sent = await stage("send (" + way.method + (way.button !== undefined ? ': "' + way.button.name + '"' : "") + ")", async () => {
         await sendNow();
         const t0 = Date.now();
-        while (Date.now() - t0 < 2500) {
+        // Some apps take seconds to open a conversation before the box empties: when the app shows it has the message, wait.
+        let limit = 2500;
+        while (Date.now() - t0 < limit) {
           await sleep(400, signal);
+          if (limit === 2500 && Date.now() - t0 >= 1600) {
+            snap = await guarded(driver.snapshot(win));
+            input = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes) ?? input;
+            if (looksSubmitting(snap.nodes)) limit = Math.min(SLOW_SEND_MS, timing.replyTimeoutMs);
+          }
           // Read the box; if it has no readable value, read the conversation instead.
           let value: string | null = null;
           if (way.method !== "button") value = await guarded(driver.readValue(snap.seq, input!.id)).catch(() => null);

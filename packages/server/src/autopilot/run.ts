@@ -131,9 +131,10 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     const last = deps.benchmarks.lastAttemptAt();
     const age = last === null ? Infinity : startedAt - last;
     const stale = age >= BENCHMARK_FRESH_MS;
-    const wanted = stale || (newModelsUnmeasured > 0 && age >= BENCHMARK_RETRY_MS);
+    const failedBefore = deps.benchmarks.lastAttemptFailed?.() === true;
+    const wanted = stale || ((newModelsUnmeasured > 0 || failedBefore) && age >= BENCHMARK_RETRY_MS);
     if (!wanted) return { status: "skipped", summary: "public benchmarks refreshed " + (last === null ? "never" : minutes(age) + " min ago") + "; no new unmeasured model", details: { newUnmeasured: newModelsUnmeasured } };
-    const why = stale ? (last === null ? "no data yet" : "data older than 24 h") : newModelsUnmeasured + " new model(s) without a measurement";
+    const why = stale ? (last === null ? "no data yet" : "data older than 24 h") : failedBefore ? "the last attempt fetched nothing" : newModelsUnmeasured + " new model(s) without a measurement";
     const r = await deps.benchmarks.refresh(opts.signal);
     benchErrors = r.errors;
     for (const id of r.refreshed) next.sourceFailures[id] = 0;
@@ -185,6 +186,7 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
   // 6. desktop wiring: "Allow desktop control" is on by default (owner decision); off by the user means nothing here, and a per-app switch can still exclude one app.
   await run("desktop-wiring", async () => {
     if (deps.desktop === null) return { status: "skipped", summary: "desktop driver not available", details: {} };
+    if (deps.desktopOnDemand === true && opts.trigger !== "manual") return { status: "skipped", summary: "desktop apps are connected when a prompt needs one (or by Run now)", details: {} };
     const rows = await deps.desktop.list();
     facts.desktopApps = rows.filter((r) => r.installed !== false).length;
     if (!deps.desktopConsent()) return { status: "skipped", summary: facts.desktopApps > 0 ? "Allow desktop control is switched off (by you): " + facts.desktopApps + " desktop app(s) left alone" : "Allow desktop control is switched off, and no desktop app found", details: { desktopApps: facts.desktopApps } };

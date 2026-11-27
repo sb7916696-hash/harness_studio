@@ -577,8 +577,10 @@ export class ModelRouter {
         keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4, why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(undefined));
       }
     }
-    out.sort((a, b) => b.score - a.score);
-    // Equal policy scores are ordered by the outcome ledger's reliability, and by nothing else.
+    // Between equal policy scores the higher public benchmark score goes first (a model without one counts as lowest).
+    const measured = (c: ModelCandidate): number => c.meta?.levelResult.score ?? -1;
+    out.sort((a, b) => b.score - a.score || measured(b) - measured(a));
+    // Then the outcome ledger's reliability reorders equal policy scores: what really worked here outranks a public score.
     const ordered = this.tieBreak(out, level);
     // Last resort: an agent doing the whole task itself, only if the user let it edit files.
     if (opts.conversation !== true && !limits.localOnly) {

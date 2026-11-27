@@ -12,7 +12,9 @@ import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBo
 import { automaticConnections, rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
 import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
-import { desktopControlFor, setDesktopScanSource } from "../router/desktop/index.js";
+import { desktopControlFor, setDesktopScanSource, VERDICTS_FILE } from "../router/desktop/index.js";
+import { brainPick } from "../router/desktop/brain-choice.js";
+import { judgePrograms } from "../router/desktop/discovered.js";
 import { LEVEL_TABLE, LEVELS, levelResolver, type Level } from "../router/levels.js";
 import { explainCandidate, rankWithExplanation, selectForTask } from "../router/ranking.js";
 import { analyzeTask } from "../router/task-analysis.js";
@@ -38,7 +40,7 @@ const scan = { running: false, step: "Not scanned yet", done: 0, total: 0, finis
 
 /** Finds the CLI agents on this machine and how each can be reached. Runs at start and when asked. */
 let scanning: Promise<void> = Promise.resolve();
-export function startScan(_ctx: Omit<ServerContext, "app">): Promise<void> {
+export function startScan(ctx: Omit<ServerContext, "app">): Promise<void> {
   if (scan.running) return scanning;
   scan.running = true;
   scanning = (async () => {
@@ -50,6 +52,9 @@ export function startScan(_ctx: Omit<ServerContext, "app">): Promise<void> {
       }, { handshakes, extraPaths: addedPaths });
       scan.agents = lastAgents;
       scan.step = "Done";
+      // Unknown programs that look like AI apps: the local model says which are chat apps. In the background; asked once each,
+      // and again at a later scan while the model is not up. Tests never ask it.
+      if (process.env.VITEST === undefined) void judgePrograms(scan.apps, { file: path.join(ctx.dataDir, VERDICTS_FILE), ask: brainPick }).catch((e: unknown) => ctx.log("warn", "judging unknown apps failed: " + (e as Error).message));
     } catch (error) {
       scan.step = "Scan failed: " + (error as Error).message;
     } finally {
@@ -165,7 +170,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     platform: ctx.desktop.driver.supported(),
     consent: ctx.desktop.consent,
     consentText: "On by default and nothing asks you: THE-VEL may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
-    apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis }; }) } })),
+    apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) } })),
   });
   const desktopApp = (request: { params: unknown }) => {
     const { id } = parseParams(z.object({ id: z.string().min(1).max(80) }), request.params);
@@ -293,7 +298,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   const poolView = () => {
     const v = ctx.modelPool.view();
     // `level`: the five-level classification (router/levels.ts); `tier` stays the catalog's three-tier value.
-    return { ...v, agents: v.agents.map((a) => ({ ...a, minutesLeft: ctx.modelPool.minutesLeft(a.agentId) })), models: v.models.map((m) => { const r = levelResolver.resolve({ key: m.key, modelId: m.modelId, legacyTier: m.tier, contextWindow: m.contextWindow, free: m.access === "free" }); return { ...m, level: r.level, levelBasis: r.basis }; }) };
+    return { ...v, agents: v.agents.map((a) => ({ ...a, minutesLeft: ctx.modelPool.minutesLeft(a.agentId) })), models: v.models.map((m) => { const r = levelResolver.resolve({ key: m.key, modelId: m.modelId, legacyTier: m.tier, contextWindow: m.contextWindow, free: m.access === "free" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) };
   };
   app.get("/api/router/pool", async (_request, reply) => sendParsed(reply, ModelPoolViewSchema, poolView()));
   app.post("/api/router/pool/refresh", async (_request, reply) => {

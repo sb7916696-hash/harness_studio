@@ -45,6 +45,12 @@ const TIERS: Tier[] = [
 
 const hasVariant = isVariantSuffix;
 
+/**
+ * Effort words an application appends to a model id ("gemini-3.8-flash-high"). "max", "mini" and the like are left out: they
+ * name models. The words are only dropped when the whole id matched nothing and what is left still carries a version number.
+ */
+const ID_EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh", "thinking"]);
+
 interface Group { base: BenchmarkEntry | null; variants: BenchmarkEntry[] }
 
 /** Entries grouped by their name without the "(High)"-style suffix. */
@@ -78,6 +84,17 @@ export class SourceIndex {
   match(modelId: string, threshold = THRESHOLD): MatchResult | null {
     const t = tokens(modelId);
     if (t.length === 0) return null;
+    const whole = this.lookup(t, [], threshold);
+    if (whole !== undefined) return whole;
+    const stem = [...t];
+    const effort: string[] = [];
+    while (stem.length > 1 && ID_EFFORTS.has(stem[stem.length - 1]!)) effort.unshift(stem.pop()!);
+    if (effort.length === 0 || !stem.some((x) => /^\d+$/.test(x))) return null;
+    return this.lookup(stem, effort, threshold) ?? null;
+  }
+
+  /** The match for these name tokens; undefined when no benchmark name has them at any strictness. `effort`: words taken off the id. */
+  private lookup(t: string[], effort: string[], threshold: number): MatchResult | null | undefined {
     for (let i = 0; i < TIERS.length; i++) {
       const tier = TIERS[i]!;
       const hits = this.byTier[i]!.get(tier.key(t));
@@ -85,12 +102,18 @@ export class SourceIndex {
       // Two different benchmark models collapsing to one key is ambiguous: do not pick one.
       if (hits.length !== 1) return null;
       const g = hits[0]!;
-      let confidence = tier.confidence;
+      let confidence = effort.length === 0 ? tier.confidence : Math.round((tier.confidence - 0.05) * 100) / 100;
       let name: string;
       let rating: number;
       let variants: number;
-      let how = tier.how;
-      if (g.base !== null) {
+      let how = effort.length === 0 ? tier.how : tier.how + "; effort \"" + effort.join(" ") + "\" taken off the model id";
+      // The source's own entry for that effort, when it lists one.
+      const same = effort.length === 0 ? undefined : g.variants.find((v) => effort.every((w) => tokens(v.name).includes(w)));
+      if (same !== undefined) {
+        name = same.name;
+        rating = same.rating;
+        variants = 1;
+      } else if (g.base !== null) {
         name = g.base.name;
         rating = g.base.rating;
         variants = 1;
@@ -104,6 +127,6 @@ export class SourceIndex {
       }
       return confidence >= threshold ? { name, sourceId: this.source.id, confidence, rating, variants, how } : null;
     }
-    return null;
+    return undefined;
   }
 }

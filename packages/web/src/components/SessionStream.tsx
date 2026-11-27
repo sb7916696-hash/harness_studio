@@ -12,6 +12,7 @@ import { ActivityGlyph } from "./ActivityGlyph";
 import { ToolCard } from "./ToolCard";
 import { Icon } from "./icons";
 import { Badge, EmptyState, Skeleton } from "./primitives";
+import { Markdown } from "./Markdown";
 
 export function SessionStream() {
   const parts = useSession((s) => s.parts);
@@ -117,17 +118,13 @@ export function SessionStream() {
 function PartView({ part, workspace }: { part: TranscriptPart; workspace: string | null }) {
   switch (part.kind) {
     case "user":
-      return <UserTurn part={part} />;
+      return <UserPartView part={part} />;
     case "thinking":
       return <ThinkingBlock part={part} />;
     case "text":
       return (
-        <div
-          className="whitespace-pre-wrap break-words text-[13px] leading-6 text-fg"
-          data-testid="assistant-text"
-          data-hs-part="text"
-        >
-          {part.text}
+        <div className="min-w-0 break-words" data-testid="assistant-text" data-hs-part="text">
+          <Markdown text={part.text} chat />
           {part.live && <span className="hs-caret" />}
         </div>
       );
@@ -239,6 +236,23 @@ function WorkGroup({
       )}
     </div>
   );
+}
+
+/** How the harness marks the message it writes when a long conversation is shortened (harness context/compaction.ts). */
+const SUMMARY_MARK = /^\[Context compaction summary[^\]]*\]\s*/;
+
+/** The harness's own summary of earlier turns: not something the user typed, so it is folded away and named for what it is. */
+function SummaryTurn({ text }: { text: string }) {
+  return (
+    <details className="mt-2 rounded-md border border-dashed border-line px-2.5 py-1.5" data-testid="summary-turn">
+      <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wide text-faint hover:text-fg">earlier conversation, summarised</summary>
+      <div className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-muted">{text}</div>
+    </details>
+  );
+}
+
+function UserPartView({ part }: { part: UserPart }) {
+  return SUMMARY_MARK.test(part.text) ? <SummaryTurn text={part.text.replace(SUMMARY_MARK, "")} /> : <UserTurn part={part} />;
 }
 
 function UserTurn({ part }: { part: UserPart }) {

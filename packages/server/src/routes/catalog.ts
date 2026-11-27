@@ -13,12 +13,12 @@ import {
   loadAgents,
   loadPermissionRules,
   permissionRuleSources,
-  scanSkillCatalog,
   skillRoots,
   type Rule,
 } from "@harness-studio/harness";
 import type { ServerContext } from "../context.js";
 import { sendParsed } from "../errors.js";
+import { scanSkills } from "../skill-scan.js";
 
 /**
  * The DTO narrows rule sources to builtin/project/session; user/local rules
@@ -40,7 +40,7 @@ export function registerCatalogRoutes(app: FastifyInstance, ctx: ServerContext):
     router.setMcpPrompts(ctx.mcp.promptCommands());
 
     const agents = loadAgents(workspaceRoot, ctx.userHome);
-    const skills = scanSkillCatalog(skillRoots(workspaceRoot, ctx.userHome));
+    const skills = await scanSkills(skillRoots(workspaceRoot, ctx.userHome));
     router.setSkills(skills.bodies.values());
 
     const rules: Rule[] = [

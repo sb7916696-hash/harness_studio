@@ -51,6 +51,7 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
     inventory: async () => (await inventory.get(true)).apps.filter((a) => a.installed).map((a) => ({ appId: a.appId, appName: a.appName, efforts: a.effortLevels, models: a.models.map((m) => ({ id: m.id, efforts: m.efforts ?? [] })) })),
     benchmarks: {
       lastAttemptAt: () => store.status().lastAttempt?.at ?? null,
+      lastAttemptFailed: () => { const tried = Object.values(store.status().lastAttempt?.sources ?? {}); return tried.length > 0 && tried.every((s) => !s.ok); },
       hasScore: (modelId) => store.scoreFor(modelId) !== null,
       refresh: async () => {
         const r = await store.refresh((url, init) => fetch(url, init));
@@ -63,6 +64,8 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
     },
     connections: { view: () => ctx.connections.view().map((c) => { const b = blockedOf(c); return { agentId: c.agentId, name: c.name, state: c.state, note: c.note, ...(b !== null ? { blocked: b } : {}), ...(c.explain !== undefined ? { explain: c.explain } : {}) }; }), connect: (a) => ctx.connections.connect(a) },
     desktop: desktopServiceFrom(ctx.desktop),
+    // Connecting types into an app's window: a run nobody asked for leaves that to the first prompt that needs the app.
+    desktopOnDemand: true,
     desktopConsent: () => ctx.routerSettings.desktopConsent,
     catalog: () => liveExposure(ctx, inventory),
     quota: () => ctx.router.resting(),

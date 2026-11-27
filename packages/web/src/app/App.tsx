@@ -126,12 +126,16 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-canvas text-fg" data-testid="app-shell">
-      {railOpen && <SessionRail />}
+    <div className="relative flex h-full w-full overflow-hidden bg-canvas text-fg" data-testid="app-shell">
+      {railOpen && (
+        <div className="flex shrink-0 max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:shadow-xl">
+          <SessionRail />
+        </div>
+      )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {mode === "bypass" && (
               <div
@@ -166,7 +170,11 @@ export function App() {
               <WorkPanel />
             </Suspense>
           )}
-          {inspectorOpen && workPanel === null && <Inspector />}
+          {inspectorOpen && workPanel === null && (
+            <div className="flex shrink-0 max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:right-0 max-[720px]:z-20 max-[720px]:shadow-xl">
+              <Inspector />
+            </div>
+          )}
         </div>
       </div>
 

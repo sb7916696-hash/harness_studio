@@ -110,6 +110,8 @@ export interface AutopilotDeps {
   benchmarks: {
     /** When the last refresh was attempted (any outcome), or null. */
     lastAttemptAt(): number | null;
+    /** True when the last attempt fetched nothing at all (no network): it is tried again soon, not a day later. */
+    lastAttemptFailed?(): boolean;
     /** True when the benchmark data matches this model. */
     hasScore(modelId: string): boolean;
     refresh(signal: AbortSignal): Promise<BenchmarkRefreshOutput>;
@@ -121,6 +123,8 @@ export interface AutopilotDeps {
   };
   /** null: the desktop driver is not available in this build. */
   desktop: DesktopService | null;
+  /** Desktop apps are connected only by a run the user started; otherwise when a prompt needs one. */
+  desktopOnDemand?: boolean;
   desktopConsent(): boolean;
   brain(): Promise<BrainOutput>;
   /**

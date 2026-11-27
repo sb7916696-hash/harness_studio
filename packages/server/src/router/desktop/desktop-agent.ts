@@ -10,6 +10,7 @@
  *  - one run at a time over the whole screen (there is one foreground window), a stop control, hard timeouts;
  *  - what the app writes is untrusted data.
  */
+import { chooseMode, type Pick } from "./mode-choice.js";
 import { unblockApp } from "./app-assistant.js";
 import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
 import { makeControl } from "./desktop-control.js";
@@ -20,7 +21,7 @@ import { parseReply, textModePrompt } from "../cli-text.js";
 import type { AppModel } from "../control.js";
 import { calibrate, converse, DesktopRunError, readyWindow, type CalibrationResult, type Stage, type Timing } from "./calibrate.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./driver.js";
-import { chooseWindow, withoutEchoedCalls } from "./heuristics.js";
+import { chooseWindow, withoutEchoedCalls, looksBusy } from "./heuristics.js";
 import { humanLikeAsk, type HumanLikeFailure, type HumanLikeMode, type HumanLikeResult } from "./human-like.js";
 import { inspectSnapshot, notRunningInspection, type DesktopInspection } from "./inspect.js";
 import { checkAccessibilityWake } from "./a11y-wake.js";
@@ -145,7 +146,7 @@ export interface DesktopManagerOptions {
   /** How long a started app gets to show its window. */
   openWaitMs?: number;
   /** Getting past an app's own screens (app-assistant.ts): the project folder to give it, and the brain's choice between buttons. */
-  assist?: { folder: (appId: string) => string; choose?: (goal: string, options: string[]) => Promise<number | null>; loadMs?: number; settleMs?: number };
+  assist?: { folder: (appId: string) => string; choose?: (goal: string, options: string[]) => Promise<number | null>; pick?: Pick; loadMs?: number; settleMs?: number };
   profiles: ProfileStore;
   grants: { allowed(appId: string): boolean; set(appId: string, on: boolean): void; consent?(): boolean; setConsent?(on: boolean): void };
   apps: () => DesktopAppInfo[];
@@ -266,6 +267,11 @@ export class DesktopManager {
 
   app(id: string): DesktopAppInfo | undefined {
     return this.o.apps().find((a) => a.id === id);
+  }
+
+  /** Whether the chat on screen is still answering an earlier request: a new one is started instead of waiting behind it. */
+  private async busyChat(win: DesktopWindow): Promise<boolean> {
+    return this.o.driver.snapshot(win).then((s) => looksBusy(s.nodes), () => false);
   }
 
   allowed(id: string): boolean {
@@ -667,7 +673,7 @@ export class DesktopManager {
               const keep = this.o.profiles.get(id);
               // A just-started app draws its controls late: choosing a chat before they are there would leave the user's chat open.
               await readyWindow(this.o.driver, win, signal).catch(() => undefined);
-              const chat = await ensureHarnessChat(this.o.driver, win, keep?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, ...(keep?.newChatButton !== undefined ? { newChatHint: keep.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200 }).catch(() => null);
+              const chat = await ensureHarnessChat(this.o.driver, win, keep?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, ...(keep?.newChatButton !== undefined ? { newChatHint: keep.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, fresh: await this.busyChat(win) }).catch(() => null);
               if (chat?.state === "kept" || chat?.state === "reopened") marker = keep?.chat?.marker ?? null;
               else if (chat?.state === "current" && (keep?.chat !== undefined || chat.occupied === true)) return fail("failed", "THE-VEL's own chat is not open and no control to start a new one was found; no test message was sent (open a new chat in the app and connect again)");
               // A new chat, or the app's empty start screen when it has no control for one: from now on it is THE-VEL's.
@@ -803,7 +809,7 @@ export class DesktopManager {
         let marker = profile.chat?.marker ?? null;
         if (ownChat) {
           await readyWindow(this.o.driver, win, s);
-          const chat = await ensureHarnessChat(this.o.driver, win, profile.chat ?? null, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, fresh: opts.newChat === true });
+          const chat = await ensureHarnessChat(this.o.driver, win, profile.chat ?? null, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, fresh: opts.newChat === true || (await this.busyChat(win)) });
           if (chat.state === "new") {
             marker = newMarker();
             progress.push("started a new chat for UNIVERSAL-HARNESS");
@@ -822,6 +828,12 @@ export class DesktopManager {
             .catch((e: unknown) => { if (s.aborted) throw e; return { ok: false, selected: null, effort: null, note: (e as Error).message }; });
           if (chosen.ok) answeredModel = chosen.selected;
           progress.push(chosen.ok ? "model " + (chosen.selected ?? "(the app's own)") + (chosen.effort !== null ? ", effort " + chosen.effort : "") : "could not choose " + [opts.model, opts.effort].filter(Boolean).join(" / ") + " (" + (chosen.note ?? "not verified") + "); using the app's own");
+        }
+        // An app with a mode switch by its message box: the local model picks the mode for this request.
+        const pick = this.o.assist?.pick;
+        if (pick !== undefined) {
+          const mode = await chooseMode(this.o.driver, win, asked, pick).catch(() => null);
+          if (mode !== null) progress.push("mode " + mode);
         }
         const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, onProgress: (line) => progress.push(line), newChatShortcut: !ownChat && opts.newChat === true ? shortcut : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
         // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).

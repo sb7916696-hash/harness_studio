@@ -177,6 +177,9 @@ interface AppState {
   dismissToast: () => void;
 }
 
+/** Too narrow for side columns beside the chat (the same width the layout's styles use). */
+const narrowScreen = (): boolean => typeof window !== "undefined" && window.matchMedia?.("(max-width: 720px)").matches === true;
+
 export const useApp = create<AppState>()((set, get) => ({
   booted: false,
   bootError: null,
@@ -193,8 +196,9 @@ export const useApp = create<AppState>()((set, get) => ({
   activeSessionId: null,
   theme: "dark",
   density: "compact",
-  railOpen: true,
-  inspectorOpen: true,
+  // On a phone-width screen both side columns start closed and open over the chat, one at a time.
+  railOpen: !narrowScreen(),
+  inspectorOpen: !narrowScreen(),
   settingsOpen: false,
   workspaceDialogOpen: false,
   modelPickerOpen: false,
@@ -276,12 +280,14 @@ export const useApp = create<AppState>()((set, get) => ({
     // The shell needs only these: it is shown as soon as they are here. Provider lists (read live from each
     // provider) and MCP servers can take a while, so they arrive behind it.
     try {
-      const [health, catalog, workspace] = await Promise.all([api.health(), api.catalog(), api.workspace()]);
-      set({ health, catalog, workspace, booted: true, bootError: null });
+      const [health, workspace] = await Promise.all([api.health(), api.workspace()]);
+      set({ health, workspace, booted: true, bootError: null });
     } catch (error) {
       set({ bootError: errorText(error), booted: false });
       return;
     }
+    // The command catalog is large and only the message box reads it: it arrives behind the shell.
+    void api.catalog().then((catalog) => set({ catalog })).catch((error: unknown) => get().toastNow(errorText(error), "error"));
     const providersRead = get().refreshProviders();
     void get().refreshMcp();
 
@@ -357,7 +363,7 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   selectSession(id) {
-    set({ activeSessionId: id });
+    set({ activeSessionId: id, ...(narrowScreen() ? { railOpen: false } : {}) });
     writeHash(id);
   },
 
@@ -434,12 +440,12 @@ export const useApp = create<AppState>()((set, get) => ({
     set({ density });
   },
 
-  toggleRail: () => set((s) => ({ railOpen: !s.railOpen })),
+  toggleRail: () => set((s) => ({ railOpen: !s.railOpen, ...(!s.railOpen && narrowScreen() ? { inspectorOpen: false } : {}) })),
   // The right column holds one thing at a time: the terminal/browser panel or
   // the todo/file inspector. This button always brings the inspector forward.
   toggleInspector: () =>
     set((s) =>
-      s.workPanel !== null ? { workPanel: null, inspectorOpen: true } : { inspectorOpen: !s.inspectorOpen },
+      s.workPanel !== null ? { workPanel: null, inspectorOpen: true } : { inspectorOpen: !s.inspectorOpen, ...(!s.inspectorOpen && narrowScreen() ? { railOpen: false } : {}) },
     ),
   setSettingsOpen: (open) => set({ settingsOpen: open }),
   setWorkspaceDialogOpen: (open) => set({ workspaceDialogOpen: open }),

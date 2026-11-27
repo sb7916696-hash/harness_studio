@@ -143,7 +143,49 @@ export function parseReply(reply: string): { text: string; calls: Array<{ name: 
     }
     return "";
   });
-  return { text: text.trim(), calls };
+  return { text: misclosed(text, calls).trim(), calls };
+}
+
+/** Where the JSON object that starts at `from` ends (the index after its last brace), or -1 when it is not complete. */
+function objectEnd(text: string, from: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Some models write the command and then close it with their own markup instead of `</tool_call>`. A complete command object that
+ * is followed by nothing but closing tags (or the next command) is still a command; a cut-off one, or one inside prose, is not.
+ */
+function misclosed(text: string, calls: Array<{ name: string; args: unknown }>): string {
+  let rest = text;
+  for (let at = rest.indexOf("<tool_call>"); at >= 0; ) {
+    const open = rest.indexOf("{", at);
+    const end = open >= 0 && rest.slice(at + 11, open).trim() === "" ? objectEnd(rest, open) : -1;
+    const tail = end >= 0 ? /^(?:\s*<\/[^<>]{0,60}>)*\s*(?=$|<tool_call>)/.exec(rest.slice(end)) : null;
+    let taken = false;
+    if (tail !== null) {
+      try {
+        const parsed = JSON.parse(rest.slice(open, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
+        if (typeof parsed.name === "string") {
+          calls.push({ name: parsed.name, args: parsed.arguments ?? parsed.input ?? {} });
+          rest = rest.slice(0, at) + rest.slice(end + tail[0].length);
+          taken = true;
+        }
+      } catch { /* not a command: left in the text */ }
+    }
+    at = rest.indexOf("<tool_call>", taken ? at : at + 11);
+  }
+  return rest;
 }
 
 /**

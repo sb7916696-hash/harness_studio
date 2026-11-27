@@ -5,7 +5,32 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0d. 2026-11-27 late night: non-passing apps retried and fixed (newest; supersedes 0c where they differ)
+## 0e. 2026-11-28 night: benchmarks, unknown apps, app modes, UI (newest)
+
+* Benchmarks: the autopilot is now scheduled from `start.ts` (it never was): public scores on first start and every 24 h, a
+  failed fetch retried after 1 h; `benchmarks/snapshot.json` (openly licensed sources only, `scripts/benchmarks-snapshot.mjs`;
+  re-check each source's terms before publishing) scores models offline; effort suffixes ("-high") match; benchmark score breaks
+  ties between equal policy scores; the model list shows the score or "(no score)". OpenRouter's coding and agentic indices are
+  empty at the source. Coverage on this machine: 363 of 688 model names.
+* Autopilot on start and timer leaves desktop windows alone (Run now connects them).
+* Unknown AI desktop apps: judged by the local model from name and file description (`router/desktop/discovered.ts`, verdicts in
+  `<data>/app-judgments.json`), listed as `found-*`, OFF until the user switches them on.
+* App modes: the local model picks a radio-group mode by the message box (`router/desktop/mode-choice.ts`); planning and
+  self-running modes only when the request names them. Mock tests only: no live app run switched a mode.
+* UI: screen no longer waits for the command catalog; skill scan cached and run in a worker (requests had frozen 3 to 7 s);
+  replies rendered as Markdown; compaction summary no longer shown as a user message; phone-width layout; score labels.
+* MCP: `playwright` and `windows-mcp` (shell, registry, file and process tools excluded, telemetry off) added to the owner's
+  Claude Code user config.
+* Live through the harness and the local model after these changes: antigravity-cli application PASS (a busy model was replaced
+  by another), opencode website PASS (needed a parser fix: a command closed with the model's own markup is now read).
+  opencode-desktop website NOT PASSED: fixed on the way (a busy chat gets a new one; pickers are never pressed as Send; an app
+  that has the message gets 30 s to empty its box), last run could not bring the window forward while the owner was working.
+* OPEN: opencode-desktop opens whatever project was last used (seen: `C:\`), not the harness's own; its switcher is named after
+  the project, so the app assistant does not recognise it. gemini-app and freebuff were not rerun (focus; update needed).
+* Deferred by the owner: install-time setup and removal of fixed paths (`D:\models`, `C:\REA-ClaudeCode\openclaw-main`).
+  OpenClaw 2026.11.3 is published on npm and exports `plugin-sdk/decisions` (not yet tried with the plugin).
+
+## 0d. 2026-11-27 late night: non-passing apps retried and fixed (supersedes 0c where they differ)
 
 Error log with causes and fixes: `docs/engineering/live/ERROR_LOG_2026-11-27.md`. All runs went through the harness and the local
 OpenClaw brain.

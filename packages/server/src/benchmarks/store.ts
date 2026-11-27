@@ -10,6 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defaultDataDir } from "@harness-studio/harness";
 import { SourceIndex, THRESHOLD } from "./match.js";
 import { CAPABILITIES, bestStatus, buildRecords, effectiveStatus, freshnessOf, metaFor, migrateCache, reage, scoredCapability, type BenchmarkRecord, type Freshness } from "./records.js";
@@ -117,12 +118,26 @@ export class BenchmarkStore {
   private indexes = new Map<string, SourceIndex>();
   private sortedRatings = new Map<string, number[]>();
 
-  constructor(private readonly file: string | null, private readonly now: () => number = Date.now) {
+  /** `seed`: a saved copy of public scores shipped with the app, used for each source that has no fetched data yet. */
+  constructor(private readonly file: string | null, private readonly now: () => number = Date.now, seed?: string) {
     this.load();
+    if (seed !== undefined) this.addSeed(seed);
   }
 
-  static inDataDir(dataDir: string, now?: () => number): BenchmarkStore {
-    return new BenchmarkStore(path.join(dataDir, "benchmarks", "cache.json"), now);
+  static inDataDir(dataDir: string, now?: () => number, seed?: string): BenchmarkStore {
+    return new BenchmarkStore(path.join(dataDir, "benchmarks", "cache.json"), now, seed);
+  }
+
+  /** So that a first start with no network still routes by scores. Fetched data always wins; the copy keeps its own date. */
+  private addSeed(seed: string): void {
+    try {
+      const copy = migrateCache(JSON.parse(fs.readFileSync(seed, "utf-8")), this.now());
+      if (copy === null) return;
+      const missing = Object.entries(copy.sources).filter(([id]) => this.cache.sources[id] === undefined);
+      if (missing.length === 0) return;
+      this.cache.sources = { ...this.cache.sources, ...Object.fromEntries(missing) };
+      this.cache.records = buildRecords(this.cache.sources, this.now());
+    } catch { /* no saved copy: scores come with the first refresh */ }
   }
 
   private load(): void {
@@ -390,6 +405,9 @@ export class BenchmarkStore {
   }
 }
 
+/** The shipped copy of openly licensed scores (scripts/benchmarks-snapshot.mjs writes it). */
+export const SNAPSHOT_FILE = fileURLToPath(new URL("./snapshot.json", import.meta.url));
+
 /* A default store for callers with no handle on the context (the routes set it to the server's data dir). */
 const stores = new Map<string, BenchmarkStore>();
 let defaultDir: string | null = null;
@@ -397,7 +415,8 @@ let defaultDir: string | null = null;
 export function benchmarkStoreFor(dataDir: string): BenchmarkStore {
   let s = stores.get(dataDir);
   if (s === undefined) {
-    s = BenchmarkStore.inDataDir(dataDir);
+    // Tests start with no scores unless they ask for them.
+    s = BenchmarkStore.inDataDir(dataDir, undefined, process.env.VITEST === undefined ? SNAPSHOT_FILE : undefined);
     stores.set(dataDir, s);
   }
   return s;

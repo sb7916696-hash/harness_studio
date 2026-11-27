@@ -1,6 +1,8 @@
 /** Getting past an app's own screens to its message box. In-memory app (mock). */
 import { describe, expect, it } from "vitest";
 import { forwardControls, unblockApp } from "../src/router/desktop/app-assistant.js";
+import { chooseMode, modeSwitch } from "../src/router/desktop/mode-choice.js";
+import { looksSubmitting, sendButtons } from "../src/router/desktop/heuristics.js";
 import { brainChoice } from "../src/router/desktop/brain-choice.js";
 import { resolveStarter } from "../src/router/desktop/index.js";
 import { copiedReply, fragmented } from "../src/router/desktop/reply-readers.js";
@@ -117,5 +119,59 @@ describe("a reply with code, read from a web view", () => {
   it("is known by its many tiny pieces", () => {
     expect(fragmented(Array.from({ length: 60 }, () => ":"))).toBe(true);
     expect(fragmented(["A normal sentence of an answer."])).toBe(false);
+  });
+});
+
+describe("an app's mode switch", () => {
+  const box: UiaNode = { ...base, id: "in", type: "Edit", name: "Message", value: "", readOnly: false, rect: [0, 300, 400, 380] };
+  const mode = (name: string, i: number, selected = false): UiaNode => ({ ...base, id: "m" + i, type: "RadioButton", name, selected, rect: [i * 60, 390, i * 60 + 50, 410] });
+  const nodes = [box, mode("Build", 1, true), mode("Plan", 2), mode("Ask", 3), mode("Mission", 4)];
+  const app = (pressed: string[]) => ({ snapshot: async () => ({ seq: 1, hwnd: 1, title: "App", rect: [0, 0, 1, 1], nodes, truncated: false, walked: 4 }), invoke: async (_w: unknown, _s: number, id: string) => (pressed.push(id), id) }) as unknown as DesktopDriver;
+
+  it("is the radio group by the message box", () => {
+    expect(modeSwitch(nodes).map((n) => n.name)).toEqual(["Build", "Plan", "Ask", "Mission"]);
+    expect(modeSwitch([box, mode("Build", 1), mode("Plan", 2)])).toEqual([]);
+    expect(modeSwitch([box, mode("Free", 1, true), mode("Upgrade to Pro", 2)])).toEqual([]);
+  });
+
+  it("follows the model, and offers planning and self-running modes only when asked for", async () => {
+    const asked: string[][] = [];
+    const pressed: string[] = [];
+    const second = async (_s: string, _q: string, options: string[]) => (asked.push(options), 1);
+    expect(await chooseMode(app(pressed), window(1), "build a to-do website", second)).toBe("Ask");
+    expect(await chooseMode(app(pressed), window(1), "write a plan for the website", second)).toBe("Plan");
+    expect(asked).toEqual([["Build", "Ask"], ["Build", "Plan", "Ask"]]);
+    expect(pressed).toEqual(["m3", "m2"]);
+  });
+
+  it("stays as it is when the model gives no answer", async () => {
+    const pressed: string[] = [];
+    expect(await chooseMode(app(pressed), window(1), "build it", async () => null)).toBe("Build");
+    expect(pressed).toEqual([]);
+  });
+});
+
+describe("buttons that could send", () => {
+  it("are never a picker or a project menu beside the message box", () => {
+    const box: UiaNode = { ...base, id: "in", type: "Edit", name: "Prompt", rect: [280, 690, 990, 735] };
+    const at = (name: string, left: number): UiaNode => ({ ...base, id: name, type: "Button", name, rect: [left, 743, left + 28, 771] });
+    const found = sendButtons([box, at("Choose agent", 320), at("C C:", 400), at("C:", 440), at("Select model", 470), at("Open project", 500), at("", 960)], box);
+    expect(found.map((b) => b.node.name)).toEqual([""]);
+  });
+});
+
+describe("an app that has the message but is slow", () => {
+  const send = (enabled: boolean): UiaNode => ({ ...button("Send", 1), enabled });
+
+  it("is known by a dead Send button or a Stop button, and left alone", () => {
+    expect(looksSubmitting([send(false)])).toBe(true);
+    expect(looksSubmitting([button("Stop", 2)])).toBe(true);
+    expect(looksSubmitting([send(true)])).toBe(false);
+  });
+
+  it("never has its model picker pressed as send", () => {
+    const box: UiaNode = { ...base, id: "in", type: "Edit", name: "Prompt", rect: [280, 690, 990, 735] };
+    const picker: UiaNode = { ...base, id: "m", type: "Button", name: "DeepSeek V4.1 Flash Free", rect: [320, 743, 480, 771] };
+    expect(sendButtons([box, picker], box)).toEqual([]);
   });
 });
