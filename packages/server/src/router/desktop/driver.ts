@@ -115,6 +115,8 @@ export interface DesktopDriver {
   /** The process chain from `pid` up to the root, pid first. */
   ancestors(pid: number): Promise<Array<{ pid: number; exe: string }>>;
   foregroundInfo(): Promise<ForegroundInfo>;
+  /** Hides the windows of programs THE-VEL started (and their children), giving focus back to `restore`. */
+  hideWindows?(pids: number[], restore?: number): Promise<{ hidden: number }>;
   /** Brings the window to the front; `ok` says whether it is there now. */
   foreground(window: DesktopWindow): Promise<{ ok: boolean; foreground: ForegroundInfo }>;
   snapshot(window: DesktopWindow, limits?: SnapshotLimits): Promise<WindowSnapshot>;

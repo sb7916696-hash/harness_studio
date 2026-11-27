@@ -105,6 +105,14 @@ describe("the model picker of a chat app", () => {
     expect(events.filter((e) => e.type === "thinking-delta").map((e) => e.text).join("")).toContain("could not choose GPT-5 Pro");
   }, 60_000);
 
+  it("a 'model variant' dropdown is the effort control, the button naming the model is the picker", () => {
+    const node = (name: string, x: number, extra: Partial<UiaNode> = {}): UiaNode => ({ id: name, type: "Button", name, automationId: "", className: "", focusable: true, enabled: true, offscreen: false, depth: 1, rect: [x, 422, x + 90, 450], ...extra });
+    const nodes = [{ ...node("Prompt", 200), type: "Edit", rect: [200, 370, 900, 414] as [number, number, number, number], readOnly: false }, node("DeepSeek V4.1 Flash Free", 310), node("Choose model variant", 513, { expanded: false })];
+    const win = { hwnd: 5, pid: 1, title: "", className: "", rect: [0, 0, 1000, 800] as [number, number, number, number], visible: true, exePath: "x", version: "" };
+    expect(findPicker(nodes, undefined, win, "model")?.name).toBe("DeepSeek V4.1 Flash Free");
+    expect(findPicker(nodes, undefined, win, "effort")?.name).toBe("Choose model variant");
+  });
+
   it("a chat in the history list whose title reads like a model is never taken for the picker", () => {
     const link: UiaNode = { id: "h", type: "Hyperlink", name: "Try the max plan", automationId: "", className: "", focusable: true, enabled: true, offscreen: false, depth: 1, rect: [10, 40, 200, 60] };
     expect(findPicker([link], undefined, { hwnd: 5, pid: 1, title: "", className: "", rect: [0, 0, 1000, 800], visible: true, exePath: "x", version: "" }, "model")).toBeNull();

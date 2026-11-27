@@ -1,0 +1,27 @@
+/**
+ * Apps THE-VEL opens for a prompt stay out of sight: their windows are hidden as soon as they appear and the user's window keeps
+ * the focus. Only programs THE-VEL started are touched. HARNESS_SHOW_APPS=1 shows them.
+ */
+import type { DesktopDriver } from "./driver.js";
+
+/** A hidden Chromium window keeps working at full speed. */
+export const BACKGROUND_ARGS = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion"];
+
+export const appsHidden = (env: NodeJS.ProcessEnv = process.env): boolean => env["HARNESS_SHOW_APPS"] !== "1";
+
+/** Hides the started program's windows, waiting for them to appear and looking once more for late ones (splash, then main). */
+export async function hideStarted(driver: DesktopDriver, pid: number, restore: number | undefined, opts: { waitMs?: number; pollMs?: number } = {}): Promise<number> {
+  if (driver.hideWindows === undefined) return 0;
+  const pause = () => new Promise<void>((resolve) => setTimeout(resolve, opts.pollMs ?? 500));
+  const deadline = Date.now() + (opts.waitMs ?? 12_000);
+  let total = 0;
+  let quiet = 0;
+  while (Date.now() < deadline && quiet < 4) {
+    const { hidden } = await driver.hideWindows([pid], restore).catch(() => ({ hidden: 0 }));
+    total += hidden;
+    // Done once something was hidden and a few more looks found it still gone or hidden again.
+    quiet = total > 0 ? quiet + 1 : 0;
+    await pause();
+  }
+  return total;
+}

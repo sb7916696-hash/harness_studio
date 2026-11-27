@@ -226,6 +226,10 @@ export class UiaDriver implements DesktopDriver {
     return this.call("foreground", { hwnd: window.hwnd });
   }
 
+  hideWindows(pids: number[], restore?: number): Promise<{ hidden: number }> {
+    return this.call<{ hidden: number }>("hide", { pids, ...(restore !== undefined && restore !== 0 ? { restore } : {}) });
+  }
+
   snapshot(window: DesktopWindow, limits: SnapshotLimits = {}): Promise<WindowSnapshot> {
     return this.call<WindowSnapshot>("snapshot", { hwnd: window.hwnd, ...limits });
   }

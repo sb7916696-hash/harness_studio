@@ -5,6 +5,12 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
+## 0b. 2026-11-27 evening (newest)
+
+LIVE through OpenClaw (Qwen 3.5 4B brain, `scripts/live/build-project.mjs`, which now requires the brain unless --no-brain): OpenCode CLI website PASS with one repair round (brain 2 decisions, 0 fallbacks, 176 s); OpenCode desktop website PASS (opened by the harness, about 416 s); OpenCode CLI application PASS (earlier, rule routing); ChatGPT needs-payment. Desktop apps THE-VEL starts are now hidden (`router/desktop/hidden-launch.ts`, HARNESS_SHOW_APPS=1 shows them; hiding verified on a throwaway Chrome fixture; not watched on a real AI app). Remaining features built (lazy loading, history folder, loading states, browser, auto-connect switch). Verification: lint, harness 537, providers 123, server 1630/31 skipped, security 66, e2e run/desktop/router/autopilot/remaining-features (others passed earlier the same day); pytest not re-run.
+
+NOT DONE: live tests of the other CLIs (antigravity-cli, copilot-cli, auto-vibe, codex, claude-code, gemini-cli, qwen-code, goose, aider, auggie, iflow, cline, freebuff) and desktop apps (freebuff, gemini-app); OpenCode desktop send used a button named "Choose agent" and its connect check may have read the side bar: inspect; UIA-only apps still need the foreground; owner rule: app testing runs through the harness and OpenClaw, not through Claude agents.
+
 ## 0a. 2026-11-27 owner UI session (newest; supersedes section 0 where they differ)
 
 Done and tested (lint, harness 498, providers 123, server 1569 passed / 31 skipped, security 66, e2e tasks/performance/autopilot/browser-context/ui-features, plus run/settings/working/router earlier the same day; pytest not re-run):

@@ -42,6 +42,8 @@ export interface AltReader {
 }
 
 const BUSY_TIMEOUT_FACTOR = 4;
+/** How long a view without a message box is watched after a send before it counts as something covering the chat. */
+const VIEW_CHANGE_MS = 30_000;
 const PROGRESS_EVERY_MS = 15_000;
 
 export interface ConverseOptions {
@@ -107,8 +109,8 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 /** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) to have one. */
 export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
-  // A DevTools page that has just been started (an app launched a moment ago) shows only its title for several seconds: while the tree is that empty, wait longer (about 20 s) instead of giving up after 4 s.
-  for (let i = 0; i < 6 || (i < 28 && win.className === "Chrome_CDP" && snap !== null && snap.nodes.length <= 2); i++) {
+  // A DevTools page that has just been started (an app launched a moment ago) shows its title or a loading frame for several seconds: with nothing readable on it, wait longer (about 20 s) instead of giving up after 4 s.
+  for (let i = 0; i < 6 || (i < 28 && win.className === "Chrome_CDP"); i++) {
     checkStop(signal);
     snap = await guarded(driver.snapshot(win));
     // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
@@ -201,14 +203,17 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
    */
   const boxGone = async (): Promise<UiaNode | null> => {
     const first = norm(prompt.split(/\r?\n/)[0] ?? "").slice(0, 30);
-    for (let i = 0; i < 10; i++) {
+    // A view that opens for the new conversation can take a good while to draw anything.
+    const until = Date.now() + Math.min(VIEW_CHANGE_MS, timing.replyTimeoutMs);
+    do {
       snap = await guarded(driver.snapshot(win));
       if (looksSent(first, null, before, contentLines(snap.nodes))) return null;
       const back = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
       if (back !== null) return back;
       await sleep(400, signal);
-    }
-    const shown = contentLines(snap.nodes).filter((l) => !before.includes(l));
+    } while (Date.now() < until);
+    const covering = snap.nodes;
+    const shown = contentLines(covering).filter((l) => !before.includes(l));
     const refusal = refusalLine(shown);
     // Escape closes a dialog; the message that is still in the box is then removed.
     await guarded(driver.press(win, "ESCAPE")).catch(() => undefined);
@@ -216,7 +221,9 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     snap = await guarded(driver.snapshot(win));
     const box = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
     if (box !== null && isOwnText((await guarded(driver.readValue(snap.seq, box.id)).catch(() => null)) ?? "")) await guarded(driver.clear(snap.seq, box.id)).catch(() => false);
-    const says = shown.map(norm).filter((l) => l !== "").slice(0, 4).join(" / ").slice(0, 240);
+    const text = shown.map(norm).filter((l) => l !== "").slice(0, 4).join(" / ").slice(0, 240);
+    // A view with no new text still says something by its buttons.
+    const says = text !== "" ? text : [...chromeNames(covering)].slice(0, 8).join(", ").slice(0, 240);
     if (refusal !== null) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + norm(refusal).slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
     throw new DesktopRunError("NO_INPUT", "the message box was covered after sending was tried; nothing more was sent" + (says !== "" ? " (the app shows: \"" + says + "\")" : ""));
   };

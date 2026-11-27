@@ -39,7 +39,7 @@ const LOCK_BADGE = /^(pro|plus|max|team|enterprise|upgrade|locked|premium|paid)$
 const LOCK_TEXT = /upgrade|locked|subscri|\b(pro|plus|max|team|enterprise|premium) (plan|subscription|only|users)\b|requires? (a )?(paid|pro|plus|max)|not available|unavailable|coming soon/i;
 /** A label that reads like a model name or its effort: an id with a slash or digits, an effort word, or a common model word. */
 const LOOKS_LIKE_MODEL = /\/|\b[a-z]+-?\d|\d\.\d|\b(auto|fast|mini|nano|pro|flash|turbo|sonnet|opus|haiku|gpt|claude|gemini|llama|qwen|grok|deepseek|mistral|free|low|medium|high|max|extra|minimal|thinking|reasoning)\b/i;
-const EFFORT_CONTROL = /effort|thinking|reasoning|think longer|think harder/i;
+const EFFORT_CONTROL = /effort|thinking|reasoning|think longer|think harder|model variant/i;
 
 interface Open {
   /** The popup's own controls (new since the picker was opened), in order. */
@@ -62,6 +62,8 @@ export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win:
       if (/model/i.test(text)) score += 100;
       else if (LOOKS_LIKE_MODEL.test(n.name)) score += 50;
       if (EFFORT_CONTROL.test(n.name) && !/model/i.test(text)) score -= 200;
+      // "Choose model variant" sets how the chosen model works; the model itself is another control.
+      if (/\bvariants?\b/i.test(text)) score -= 200;
     } else {
       if (EFFORT_CONTROL.test(text)) score += 100;
       else return { n, score: -1 };

@@ -1,6 +1,7 @@
 /**
  * Desktop apps as models: the DESKTOP transport (docs/engineering/DESKTOP_AGENTS.md).
  */
+import { appsHidden, BACKGROUND_ARGS, hideStarted } from "./hidden-launch.js";
 import fs from "node:fs";
 import path from "node:path";
 import { APP_REGISTRY, type DiscoveredApp } from "../../desktop-scan.js";
@@ -126,8 +127,15 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // The plan's WebView2 variable allows every web origin; only the port's own loopback origin is passed on.
       const env = planEnv === undefined ? undefined : Object.fromEntries(Object.entries(planEnv).map(([k, v]) => [k, v.replace(/--remote-allow-origins=\*/g, "--remote-allow-origins=http://127.0.0.1:" + wvPort)]));
       const exeName = app.exe ?? app.path;
-      const r = await launchDebuggable({ exePath: app.path, alreadyRunning: app.running, onExit: (port) => cdp.forget(exeName, port), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
+      // Out of sight: an app opened for a prompt never appears in front of the user. A copy the user already has open is untouched.
+      const hidden = appsHidden();
+      const front = hidden ? await driver.foregroundInfo().catch(() => null) : null;
+      // Hiding starts with the process, so its window barely shows while it loads.
+      let early: Promise<unknown> = Promise.resolve();
+      const r = await launchDebuggable({ ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: app.running, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
+      await early;
+      if (r.ok && hidden && r.pid !== undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
       return r;
     } } : {}),
     // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.

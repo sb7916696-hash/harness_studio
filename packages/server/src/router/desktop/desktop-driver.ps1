@@ -411,6 +411,29 @@ function Handle($req) {
       return @{ chain = @($chain) }
     }
     'foregroundInfo' { return (Foreground-Info) }
+    'hide' {
+      # Windows of programs THE-VEL itself started (and their child processes) are hidden, not moved or closed.
+      $ids = New-Object 'System.Collections.Generic.HashSet[int]'
+      foreach ($p in @($req.pids)) { if ($null -ne $p) { [void]$ids.Add([int]$p) } }
+      $procs = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId)
+      do { $added = $false; foreach ($p in $procs) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added = $true } } } while ($added)
+      $front = [Win]::GetForegroundWindow()
+      [uint32]$frontPid = 0
+      [void][Win]::GetWindowThreadProcessId($front, [ref]$frontPid)
+      $hidden = 0
+      $kids = $UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+      foreach ($k in $kids) {
+        $cur = $k.Current
+        if (-not $ids.Contains([int]$cur.ProcessId)) { continue }
+        $h = [IntPtr][int64]$cur.NativeWindowHandle
+        if ($h -eq [IntPtr]::Zero) { continue }
+        [void][Win]::ShowWindow($h, 0)
+        $hidden++
+      }
+      # The program took the focus when it started: give it back to the window the user was in.
+      if ($req.restore -and $ids.Contains([int]$frontPid)) { [void](Set-Foreground $req.restore) }
+      return @{ hidden = $hidden }
+    }
     'foreground' {
       $ok = Set-Foreground $req.hwnd
       return @{ ok = $ok; foreground = (Foreground-Info) }

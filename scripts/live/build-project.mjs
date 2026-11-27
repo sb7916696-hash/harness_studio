@@ -3,7 +3,10 @@
  * LIVE: asks ONE chosen app (CLI agent or desktop app) to build a small project through the whole harness (router, agent loop,
  * harness-owned writes, verification), then checks the result with a test the app did not write. Spends that app's allowance.
  *
- *   node scripts/live/build-project.mjs --app <id> [--task website|application] [--minutes 12] [--list]
+ *   node scripts/live/build-project.mjs --app <id> [--task website|application] [--minutes 12] [--list] [--no-brain]
+ *
+ * The routing brain is OpenClaw with the local model: start it first (`node scripts/stack.mjs start --no-harness`). Without it
+ * the run stops, unless --no-brain asks for rule-based routing.
  *
  * --list prints the apps that can be targeted, sends nothing. Needs `npm run build`. Commands the model asks to run are denied
  * (only file edits are accepted). Result: docs/engineering/live/data/build-project/<app>-<task>.json
@@ -81,7 +84,8 @@ const dataDir = path.join(base, "data");
 fs.mkdirSync(workspace);
 fs.mkdirSync(dataDir);
 fs.writeFileSync(path.join(workspace, "check.mjs"), TASKS[task].check);
-fs.writeFileSync(path.join(workspace, "package.json"), JSON.stringify({ name: "built-by-" + (target ?? "list"), type: "module", private: true, scripts: { test: "node check.mjs" } }, null, 2));
+const packageJson = JSON.stringify({ name: "built-by-" + (target ?? "list"), type: "module", private: true, scripts: { test: "node check.mjs" } }, null, 2);
+fs.writeFileSync(path.join(workspace, "package.json"), packageJson);
 
 const t0 = Date.now();
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(7) + "s", ...a);
@@ -122,9 +126,24 @@ const finish = async (result, code) => {
   process.exit(code);
 };
 
+/** Points this run's harness at the OpenClaw Gateway the stack started; false when the brain is not answering. */
+const useBrain = async () => {
+  const tokenFile = path.join(root, ".openclaw-harness-state", ".gateway-token");
+  if (!fs.existsSync(tokenFile)) return false;
+  const put = await inject("PUT", "/api/openclaw", { enabled: true, useBrain: true, baseUrl: "http://127.0.0.1:18890", brainAgentId: "brain", timeoutMs: 30000, token: fs.readFileSync(tokenFile, "utf8").trim() });
+  if (put.status !== 200) return false;
+  await inject("POST", "/api/openclaw/check", {});
+  const view = (await inject("GET", "/api/openclaw")).body;
+  log("brain: gateway", view?.status?.health?.ok === true ? "healthy" : "NOT healthy", "| plugin reachable:", String(view?.status?.pluginReachable));
+  return view?.status?.health?.ok === true;
+};
+
 let connection = null;
 let connectMs = 0;
 try {
+  if (!list && !process.argv.includes("--no-brain") && !(await useBrain())) {
+    await finish({ app: target, task, status: "brain-unavailable", error: "start it with: node scripts/stack.mjs start --no-harness", ms: Date.now() - t0 }, 1);
+  }
   log("finding apps and reading their model lists (read only)…");
   // Waits for the whole preparation (the agents and every model list): `done` where it returns { usable, done }.
   const preparing = prepareAgents(ctx, () => undefined);
@@ -154,7 +173,9 @@ try {
     const limit = Number(arg("connect-minutes", "15")) * 60_000;
     let timer;
     const inTime = await Promise.race([
-      ctx.connections.connectAll([{ id: scanned.id, name: scanned.name, ready: scanned.ready, version: agent?.version ?? "?" }], { force: true }).then(() => true),
+      // Only this agent (connectAll would forget every other saved connection). A proof from the last hours is reused, as in the
+      // app itself, with no new test prompt; --fresh proves it again.
+      ctx.connections.connect({ id: scanned.id, name: scanned.name, ready: scanned.ready, version: agent?.version ?? "?" }, { force: process.argv.includes("--fresh") }).then(() => true),
       new Promise((r) => { timer = setTimeout(() => r(false), limit); }),
     ]);
     clearTimeout(timer);
@@ -164,6 +185,14 @@ try {
     log("connection:", c?.state ?? "unknown", c?.transport ?? "", c?.note ?? "");
     if (!inTime || c?.state !== "connected") await finish({ app: target, task, status: inTime ? "not-connected" : "connect-timed-out", connection: c ?? null, ms: Date.now() - t0 }, 1);
     connection = { transport: c.transport, way: c.way?.id ?? null, model: c.way?.model ?? null, answeredModel: c.answeredModel, tried: c.tried, connectMs };
+  }
+  // A desktop app is opened (hidden) and connected first: the router only offers it unconnected when its command line is not.
+  if (isDesktop) {
+    log("opening and connecting", target, "(one small test message)…");
+    const r = await ctx.desktop.connect(target, { onStage: (x) => log("   ", x.stage, x.ok ? "ok" : "failed", Math.round(x.ms / 1000) + "s", String(x.detail).slice(0, 150)) });
+    connectMs = Date.now() - t0;
+    log("connection:", r.status, r.reason.slice(0, 200));
+    if (!r.ok) await finish({ app: target, task, kind: "desktop", status: "not-connected", connection: r, ms: Date.now() - t0 }, 1);
   }
   // The router may only pick the chosen app, so the result is that app's.
   const rank = ctx.modelRouter.rank.bind(ctx.modelRouter);
@@ -187,6 +216,11 @@ try {
     await new Promise((r) => setTimeout(r, 3000));
     detail = (await inject("GET", "/api/sessions/" + id)).body;
     for (const p of detail.pendingApprovals ?? []) {
+      // The one command let through is the check this script wrote, and only while package.json is still the one it wrote.
+      if (String(p.input?.command ?? "").trim() === "npm test" && fs.readFileSync(path.join(workspace, "package.json"), "utf8") === packageJson) {
+        await inject("POST", "/api/permissions/" + p.requestId, { decision: "allow_once" });
+        continue;
+      }
       denied.push(p.toolName ?? p.requestId);
       await inject("POST", "/api/permissions/" + p.requestId, { decision: "deny", feedback: "Commands are not approved in this test. Write the files only." });
     }
@@ -210,6 +244,7 @@ try {
   const passed = check.status === 0;
   await finish({
     app: target, task, kind: isDesktop ? "desktop" : "cli",
+    brain: process.argv.includes("--no-brain") ? "off (rule-based)" : await inject("GET", "/api/openclaw").then((r) => ({ decisions: r.body?.status?.decisions, fallbacks: r.body?.status?.fallbacks })),
     status: passed ? "passed" : timedOut ? "timed-out" : files.length === 0 ? "no-files" : "check-failed",
     ms: Date.now() - t0,
     buildMs: Date.now() - sentAt,

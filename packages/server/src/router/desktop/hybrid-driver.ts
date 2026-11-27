@@ -174,6 +174,10 @@ export class HybridDesktopDriver implements DesktopDriver {
     return checkAccessibilityWake(this.uia, window);
   }
 
+  hideWindows(pids: number[], restore?: number): Promise<{ hidden: number }> {
+    return this.uia.hideWindows?.(pids, restore) ?? Promise.resolve({ hidden: 0 });
+  }
+
   wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {
     return isCdpWindow(window) || this.uia.wakeAccessibility === undefined ? this.noReader() : this.uia.wakeAccessibility(window);
   }

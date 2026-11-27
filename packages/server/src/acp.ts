@@ -277,9 +277,9 @@ export class AcpClient {
   /** What the agent said since the last call, then forgotten: one prompt's answer in a long session. */
   takeOutput(): string {
     let out = this.output;
-    if (out === "" && this.thoughts !== "") {
-      out = this.thoughts;
-    }
+    // Thoughts are not an answer: taken as one, a turn that did nothing read as a finished reply. Only commands an agent put in
+    // its reasoning count; the rest leaves the answer empty, which the router repairs or hands over.
+    if (out.trim() === "") out = (this.thoughts.match(/<tool_call>[\s\S]*?<\/tool_call>/g) ?? []).join("\n");
     this.output = "";
     this.thoughts = "";
     return out;

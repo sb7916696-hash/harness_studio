@@ -19,9 +19,26 @@ Opened by THE-VEL and closed after. Failed in Connect: "the message box disappea
 
 Follow-up without sending anything (LIVE, `desk-inspect.mjs`, a scratch script): the new-session screen has a "Prompt" box and a "Send" button; the sidebar is collapsed, so "New session" is off screen (the harness did not use it); the box still held the harness's own test message, so it never left (that draft was cleared). Probable cause: sending covered the composer (a dialog), and the harness then pressed keys on a stale control id and did not say what the app showed.
 
+### opencode-desktop, website, attempt 2 (LIVE, 19:07-19:11, build 24a1ae2)
+
+Used "New session" in the collapsed side bar, typed the test message and sent it; then "the message box was covered after sending was tried; nothing more was sent". Afterwards (read-only look) the box was empty and no session of the harness's was listed. Two harness weaknesses found and fixed after this run (MOCK, 142 desktop tests pass): the harness gave up after 4 s on a still-loading DevTools view and after about 5 s on a view that changes after sending (now 20 s and 30 s), and its error showed nothing when the covering view has only buttons (now lists them). Also: "Choose model variant" was taken for the model picker (the picker is the button naming the model).
+
 ## What a chat app can do (owner, 2026-11-27)
 
 Chat applications (ChatGPT chat, Gemini, other chatbots) cannot create files on this computer. File ability is a capability (`app-registry.json` `desktop.capabilities.files`, absent = no). A chat app passes a build test when **the harness writes working files from its reply** through the normal Write tool, permissions and verification. Coding / cowork apps may act themselves only under the direct-edit permission, judged by the real diff.
+
+## Fixed after the first attempts (committed in 24a1ae2; MOCK and LOCAL-FIXTURE, 141 desktop tests passed before the commit)
+
+| Bug | Fix | Test |
+|---|---|---|
+| A chat app was asked to send Write commands only; a rendered reply shows no code fences | `file-reply.ts`: "File: path" + code block becomes a normal Write (workspace paths only; nothing inside a file is run); code blocks are marked by the DevTools snapshot and given back fenced; apps that may not edit are told to answer this way | `desktop-file-reply.test.ts`, `desktop-reply-render.test.ts` |
+| No file ability recorded per app | `app-registry.json` `desktop.capabilities.files`; `stream` option `mayAct` honoured only when true (the router does not pass it yet) | same |
+| After a failed send, a key went to a stale control id; a covering dialog was reported as "message box disappeared" | no more keys; the dialog's text (or its limit line) is the error; Escape, then the own draft is removed | `desktop-chat-activity.test.ts` |
+| An unsent test message left in the box blocked every later run | text that is only THE-VEL's is removed first; anything else is left alone | same |
+| "New session" in a collapsed side bar was ignored | off-screen new-chat controls are used (DOM click) | same |
+| No new-chat control: the open chat was used even when it held a conversation | only an empty start screen is adopted (and marked); otherwise nothing is sent | same |
+| Model picker: nothing offered to the router; models under "More models" missing or not selectable | list read after Connect and kept in the profile; `readyApps()` carries `models`; `stream` takes `model`/`effort`, selected and verified before sending; plain history links are never taken for the picker | `desktop-models.test.ts` |
+| A cache folder named `copilot` counted as the Copilot app | a window app needs a program in its folder | `desktop-scan.test.ts` |
 
 ## Found by review before the first live prompt
 

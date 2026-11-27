@@ -828,7 +828,7 @@ export class Connections {
       if (probed !== null && uh !== undefined) recordProof(uh, (probed as UnknownCliResult).discovered, way, { ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) }, this.now());
       tried.push({ way: way.id, transport: way.transport ?? "CLI-HEADLESS", command: commandOf(file, way), ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}), ...(result.answeredModel !== undefined ? { answeredModel: result.answeredModel } : {}) });
       // Shown while the next way is tried: a connection can take several minutes, and silence reads as a hang.
-      if (!result.ok) record({ state: "testing", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: "Tried " + tried.length + " of " + order.length + " ways; the last gave no correct answer. Trying the next", tried: [...tried] });
+      if (!result.ok) record({ state: "testing", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: "Still looking for a way in: " + tried.length + " tr" + (tried.length === 1 ? "y has" : "ies have") + " given no correct answer so far (" + order.length + " way" + (order.length === 1 ? "" : "s") + " to try)", tried: [...tried] });
       // The provider's host cannot be reached: every way of this agent needs it, so the others are not spent minutes on.
       // Said after two tries agree, never "no way found" (which reads as a broken app).
       const unreachable = !result.ok && tried.filter((t) => !t.ok && NETWORK_DOWN.test(t.error ?? "")).length >= 2 && NETWORK_DOWN.test(result.error ?? "");

@@ -37,6 +37,11 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       say("s1", "The write was rejected. Let me retry.");
       return send({ id: m.id, result: { stopReason: "end_turn" } });
     }
+    // Ends its turn with reasoning only (a model whose own command was refused did this), with or without a command in it.
+    if (text.includes("THOUGHTS ONLY")) {
+      think("s1", "I need to write the files. Let me write them." + (text.includes("WITH COMMAND") ? '\n<tool_call>{"name": "Bash", "arguments": {"command": "ls"}}</tool_call>' : ""));
+      return send({ id: m.id, result: { stopReason: "end_turn" } });
+    }
     think("s1", "Planning the change. ");
     if (prompts === 1) {
       // Tries to run a command itself: THE-VEL must refuse it.

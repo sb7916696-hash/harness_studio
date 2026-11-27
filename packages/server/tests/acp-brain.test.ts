@@ -94,6 +94,17 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     expect(proposedCommands({ kind: "execute", rawInput: { command: "rm -rf ." } }, cwd, all)).toEqual([]);
   });
 
+  it("does not pass reasoning off as the answer; a command written inside it still counts", async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-think-"));
+    const ask = (text: string): HarnessModelRequest => ({ model: "m", system: "", tools, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text }] }] });
+    const empty = await collect(acpBrainStream("chat-think", "fake", null, ask("THOUGHTS ONLY"), cwd, new AbortController().signal));
+    expect(empty.filter((e) => e.type === "text-delta")).toEqual([]);
+    expect(empty.at(-1)).toMatchObject({ type: "error", error: { detail: "empty answer over ACP" } });
+    const command = await collect(acpBrainStream("chat-think-2", "fake", null, ask("THOUGHTS ONLY WITH COMMAND"), cwd, new AbortController().signal));
+    expect(command.filter((e) => e.type === "tool-call")).toHaveLength(1);
+    expect(command.filter((e) => e.type === "text-delta")).toEqual([]);
+  }, 60_000);
+
   it("recovers from an un-read Edit tool error with Read guidance in newPart", async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));
     const req: HarnessModelRequest = {
