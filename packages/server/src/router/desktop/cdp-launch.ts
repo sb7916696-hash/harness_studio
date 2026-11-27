@@ -326,7 +326,7 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
     record({ pid: child.pid, exePath: o.exePath, port, flag, startedAt: Date.now(), owner: process.pid });
     o.onChild?.(child.pid);
   }
-  const deadline = Date.now() + (o.waitMs ?? 20_000);
+  const deadline = Date.now() + (o.waitMs ?? 60_000);
   while (Date.now() < deadline) {
     if (await probe(port, 800)) return { ok: true, status: "launched", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: "started " + path.basename(o.exePath) + " with a DevTools port on 127.0.0.1:" + port };
     if (exited !== null && o.alreadyRunning === true) break;
@@ -336,7 +336,7 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
     ok: false, status: o.alreadyRunning === true || exited !== null ? "NOT_DEBUGGABLE" : "FAILED", port,
     reason: o.alreadyRunning === true
       ? path.basename(o.exePath) + " is already running and handed the new start over to the running copy (single-instance lock), so no DevTools port opened. THE-VEL did not close your running copy: quit it yourself and press Connect again to start it with the port, or use another way."
-      : path.basename(o.exePath) + " did not open a DevTools port within " + Math.round((o.waitMs ?? 20_000) / 1000) + " s (it may not be an Electron/Chromium app, or it ignores the flag).",
+      : path.basename(o.exePath) + " did not open a DevTools port within " + Math.round((o.waitMs ?? 60_000) / 1000) + " s (it may not be an Electron/Chromium app, or it ignores the flag).",
   };
 }
 

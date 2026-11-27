@@ -2,6 +2,7 @@
  * Talking to a chat window, generically: `converse` sends one message and reads the reply, `calibrate` proves it with a
  * harmless probe and works out the profile. Both go only through the DesktopDriver; they never click anything found in a reply.
  */
+import { copiedReply, fragmented } from "./reply-readers.js";
 import { describeActivity, readActivity } from "./activity.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
 import { fenced } from "./file-reply.js";
@@ -109,8 +110,8 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 /** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) to have one. */
 export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
-  // A DevTools page that has just been started (an app launched a moment ago) shows its title or a loading frame for several seconds: with nothing readable on it, wait longer (about 20 s) instead of giving up after 4 s.
-  for (let i = 0; i < 6 || (i < 28 && win.className === "Chrome_CDP"); i++) {
+  // A DevTools page that has just been started (an app launched a moment ago) shows its title or a loading frame for several seconds: with nothing readable on it, wait longer (about a minute) instead of giving up after 4 s.
+  for (let i = 0; i < 6 || (i < 85 && win.className === "Chrome_CDP"); i++) {
     checkStop(signal);
     snap = await guarded(driver.snapshot(win));
     // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
@@ -123,8 +124,15 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
   throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: " + (win.className === "Chrome_CDP" ? "the DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.");
 }
 
-async function foregroundWindow(driver: DesktopDriver, win: DesktopWindow): Promise<void> {
-  const r = await guarded(driver.foreground(win));
+const FOREGROUND_TRIES = 6;
+
+/** Windows refuses to bring a window forward while the user is busy in another one: asked a few times before giving up. */
+async function foregroundWindow(driver: DesktopDriver, win: DesktopWindow, pauseMs: number, signal?: AbortSignal): Promise<void> {
+  let r = await guarded(driver.foreground(win));
+  for (let attempt = 1; attempt < FOREGROUND_TRIES && !r.ok; attempt++) {
+    await sleep(pauseMs, signal);
+    r = await guarded(driver.foreground(win));
+  }
   if (!r.ok) throw new DesktopRunError("FOREGROUND", "could not bring the window to the front (the foreground belongs to " + r.foreground.exe + "); nothing was sent");
 }
 
@@ -160,7 +168,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     }
   };
 
-  if (opts.background !== true) await stage("foreground", () => foregroundWindow(driver, win), () => "the app's window is in front");
+  if (opts.background !== true) await stage("foreground", () => foregroundWindow(driver, win, timing.pollMs * 6, signal), () => "the app's window is in front");
   let snap = await stage("snapshot", () => readyWindow(driver, win, signal, opts.wake), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
@@ -389,6 +397,13 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   }
   if (extracted.text === "" && opts.altReader !== undefined && before.length === 0 && !opts.altReader.sawText) throw new DesktopRunError("UNREADABLE", "the message was sent, but the window's reply cannot be read: UI Automation shows no text, no Copy control gave any text and OCR saw none (or is unavailable)");
   if (extracted.text === "") throw new DesktopRunError("NO_REPLY", "no reply appeared within " + Math.round(timing.replyTimeoutMs / 1000) + " s");
+  if (readVia === "uia" && !timedOut && fragmented(extracted.lines)) {
+    const copied = await copiedReply(driver, win, prompt, extracted.text).catch(() => null);
+    if (copied !== null) {
+      extracted = { text: copied, lines: copied.split("\n"), echoFound: extracted.echoFound };
+      readVia = "clipboard";
+    }
+  }
   opts.onStage?.({ stage: "reply", ok: true, detail: (timedOut ? "partial (timed out): " : "") + extracted.text.slice(0, 80).replace(/\s+/g, " "), ms: Date.now() - started });
   return {
     input: signature,

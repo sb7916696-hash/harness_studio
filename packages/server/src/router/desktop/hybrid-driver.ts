@@ -174,6 +174,11 @@ export class HybridDesktopDriver implements DesktopDriver {
     return checkAccessibilityWake(this.uia, window);
   }
 
+  /** A folder box is a Windows dialog whichever way the app itself is driven. */
+  chooseFolder(window: DesktopWindow, folder: string): Promise<{ chosen: boolean; title?: string }> {
+    return this.uia.chooseFolder?.(window, folder) ?? Promise.resolve({ chosen: false });
+  }
+
   hideWindows(pids: number[], restore?: number): Promise<{ hidden: number }> {
     return this.uia.hideWindows?.(pids, restore) ?? Promise.resolve({ hidden: 0 });
   }

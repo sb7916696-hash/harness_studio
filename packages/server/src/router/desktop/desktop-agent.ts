@@ -10,6 +10,7 @@
  *  - one run at a time over the whole screen (there is one foreground window), a stop control, hard timeouts;
  *  - what the app writes is untrusted data.
  */
+import { unblockApp } from "./app-assistant.js";
 import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
 import { makeControl } from "./desktop-control.js";
 import { FILE_INSTRUCTIONS, parseFileBlocks, workspacePath } from "./file-reply.js";
@@ -143,6 +144,8 @@ export interface DesktopManagerOptions {
   onDemand?: () => boolean;
   /** How long a started app gets to show its window. */
   openWaitMs?: number;
+  /** Getting past an app's own screens (app-assistant.ts): the project folder to give it, and the brain's choice between buttons. */
+  assist?: { folder: (appId: string) => string; choose?: (goal: string, options: string[]) => Promise<number | null>; loadMs?: number; settleMs?: number };
   profiles: ProfileStore;
   grants: { allowed(appId: string): boolean; set(appId: string, on: boolean): void; consent?(): boolean; setConsent?(on: boolean): void };
   apps: () => DesktopAppInfo[];
@@ -229,7 +232,7 @@ async function* relay(job: Promise<unknown>, lines: string[], name: string, hear
 
 /** How long a failed app is left alone before a prompt may open it again, and how long a started app gets to show its window. */
 const ON_DEMAND_RETRY_MS = 15 * 60_000;
-const OPEN_WAIT_MS = 20_000;
+const OPEN_WAIT_MS = 60_000;
 
 export class DesktopManager {
   private readonly lastConnect = new Map<string, NonNullable<DesktopAppView["lastConnect"]>>();
@@ -654,6 +657,10 @@ export class DesktopManager {
         result = await this.exclusive(id, opts.signal, async (signal) => {
           try {
             const { win, exe } = await this.windowFor(id);
+            const assist = this.o.assist;
+            if (this.o.onDemand?.() === true && assist !== undefined) {
+              await unblockApp(this.o.driver, win, { folder: () => assist.folder(id), ...(assist.choose !== undefined ? { choose: assist.choose } : {}), ...(assist.loadMs !== undefined ? { loadMs: assist.loadMs } : {}), ...(assist.settleMs !== undefined ? { settleMs: assist.settleMs } : {}), native: (this.o.driver as { uia?: DesktopDriver }).uia ?? this.o.driver, signal, onStep: (detail) => opts.onStage?.({ stage: "app assistant", ok: true, detail, ms: 0 }) }).catch(() => false);
+            }
             // With automatic connections the test message goes into a chat of its own, not into whatever the user has open.
             let marker: string | null = null;
             if (this.o.onDemand?.() === true) {

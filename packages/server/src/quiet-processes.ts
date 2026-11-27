@@ -6,9 +6,20 @@
  */
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
+import fs from "node:fs";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
 export const NO_BROWSER = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem %s" : "true";
+
+const guard = fileURLToPath(new URL("./no-open.cjs", import.meta.url)).replace(/\\/g, "/");
+
+/** NODE_OPTIONS that make Node programs (which ignore BROWSER on Windows) unable to open a web address. */
+export function withNoOpen(existing: string | undefined): string | undefined {
+  if (!fs.existsSync(guard)) return existing;
+  const option = '--require "' + guard + '"';
+  return existing === undefined || existing === "" ? option : existing.includes(guard) ? existing : existing + " " + option;
+}
 
 type AnyFn = (...args: unknown[]) => unknown;
 
@@ -31,6 +42,8 @@ export function installQuietProcesses(): void {
   if (installed) return;
   installed = true;
   process.env.BROWSER = NO_BROWSER;
+  const options = withNoOpen(process.env.NODE_OPTIONS);
+  if (options !== undefined) process.env.NODE_OPTIONS = options;
   if (process.platform !== "win32") return;
   const target = childProcess as unknown as Record<string, AnyFn>;
   const shapes: Array<[string, 1 | 2]> = [["spawn", 2], ["spawnSync", 2], ["execFile", 2], ["execFileSync", 2], ["exec", 1], ["execSync", 1]];

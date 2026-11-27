@@ -152,6 +152,8 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
     const tag = el.tagName;
     const native = tag === 'INPUT' || tag === 'TEXTAREA';
     const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+    // A message box that offers suggestions calls itself a combo box: it is still somewhere to type.
+    if (role === 'combobox' && (tag === 'TEXTAREA' || el.isContentEditable)) role = 'textbox';
     const type = TYPE[role];
     const n = { type, name: nameOf(el, role), automationId: el.id || el.getAttribute('data-testid') || el.getAttribute('name') || '', className: typeof el.className === 'string' ? el.className : '', rect: rectOf(r), focusable: !disabled, enabled: !disabled, offscreen: off(r), depth: 1 };
     if (role === 'textbox' || role === 'searchbox') {

@@ -6,6 +6,7 @@
  * Everything is injectable so the contract/SSE/fault suites can run without a
  * real OS keyring, a real workspace, or a live provider.
  */
+import { blockedModels, isBlocked } from "./router/blocked-models.js";
 import { relocateSessions } from "./session/relocate.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -123,11 +124,13 @@ export function automaticConnections(settings: { readonly autoConnect: boolean }
  * agent, the user's own "yes" and the free-local rule are ProbeConsent's, unchanged.
  */
 export class SwitchedConsent extends ProbeConsent {
-  constructor(file: string | null, private readonly automaticNow: () => boolean) {
+  constructor(file: string | null, private readonly automaticNow: () => boolean, private readonly blocked: RegExp | null = null) {
     super(file, false);
   }
 
   override verdict(agentId: string, opts: { freeLocal?: boolean } = {}): ProbeVerdict {
+    // A blocked app (Claude Code) gets no prompt at all, whatever else says.
+    if (isBlocked(this.blocked, agentId)) return { allowed: false, basis: "denied" };
     const own = super.verdict(agentId, opts);
     return !own.allowed && own.basis === "not-allowed" && this.automaticNow() ? { allowed: true, basis: "automatic" } : own;
   }
@@ -268,7 +271,10 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // Both go back to "only agents the user allowed".
   const testing = process.env.VITEST !== undefined;
   const autoConnect = (): boolean => !testing && automaticConnections(routerSettings);
-  const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect);
+  const blocked = testing ? null : blockedModels();
+  modelRouter.blocked = blocked;
+  modelPool.blocked = blocked;
+  const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect, blocked);
   // The pool's own automatic model tests follow the same permission.
   modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
   const connections = new Connections(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "cli-connections.json"), {
@@ -284,7 +290,11 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     // Free models to try in turn when one's allowance is used up (OpenCode limits each on its own).
     probeModels: (agentId) => modelPool.usableModels(agentId, 60).filter((m) => m.access === "free").map((m) => m.modelId),
     // A proved way is that model's test too: the pool never spends a second prompt on it.
-    onProved: (agentId, modelId, ms) => modelPool.recordProof(agentId, modelId, { ok: true, ms }),
+    // A real answer also shows the agent is signed in, so an earlier sign-in rest is out of date.
+    onProved: (agentId, modelId, ms) => {
+      modelPool.recordProof(agentId, modelId, { ok: true, ms });
+      router.wakeSignIn(agentId);
+    },
     // A CLI the table does not know (a user-added command), or a known one whose help shows no way: read-only probes, and its learned profile under <data>/connectors.
     // Tests start none of this: nothing is probed unless a test passes its own hook.
     // Ladder step "local endpoint": the harness's own llama-server (stack config / brain-models.json), checked only when a CLI's other ways failed. Never started from here.

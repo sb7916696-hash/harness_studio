@@ -5,7 +5,32 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0c. 2026-11-27 night: all remaining apps tested through the OpenClaw brain (newest)
+## 0d. 2026-11-27 late night: non-passing apps retried and fixed (newest; supersedes 0c where they differ)
+
+Error log with causes and fixes: `docs/engineering/live/ERROR_LOG_2026-11-27.md`. All runs went through the harness and the local
+OpenClaw brain.
+
+NEW LIVE PASS (build + independent `npm test`): antigravity-cli (website and application, Gemini 4 Hydrogen); gemini-app desktop
+(website). Passed before: opencode (website, application), opencode-desktop, copilot-cli and auto-vibe (`--allow-edit` only).
+
+Built: Claude models blocked by default (`router/blocked-models.ts`, HARNESS_BLOCKED_MODELS replaces the list); no program the
+harness starts can open a web address (`no-open.cjs`); desktop apps get 60 s to load; app assistant presses through an app's own
+screens, opens the harness's own project (`~/.harness/app-projects/<app>`, was `~/UNIVERSAL-HARNESS/app-history`) and answers the
+folder box, never sign-in, payment, agreement, removal or "locate" buttons; starter programs resolved to the real one; Windows UI
+Automation key presses fixed (`[uint16]`); grey hint text told apart from typed text; code replies read through the app's Copy
+button; combo-box message boxes; a fresh answer lifts a sign-in rest.
+
+OPEN:
+1. freebuff desktop: reaches its message box, then answers "out of date". The owner has to update the app; then rerun.
+2. gemini-app: needs its window in front for a few seconds. Windows refused twice while the owner was using another window, so
+   the application task did not run. Background sending (value + send button) cannot yet tell its hint text from a draft.
+3. The router chooses model and effort per prompt where an app lists them; other app functions (modes such as Gemini "Task" or
+   Freebuff "Plan", tools, attachments) are not chosen per prompt.
+4. antigravity-cli: one early `Authentication required` over ACP, not reproduced.
+5. Not retried: sign-in (codex, claude-code, gemini-cli, auggie, iflow, freebuff CLI), no credit (qwen-code, goose, ChatGPT
+   desktop), claw not installed, aider needs direct-edit permission.
+
+## 0c. 2026-11-27 night: all remaining apps tested through the OpenClaw brain
 
 LIVE website build + independent check PASS: opencode (CLI), opencode-desktop, copilot-cli and auto-vibe (the last two only with `--allow-edit`, owner approved for the temporary test folder; in normal use they need the per-app direct-edit switch). Application task also passed for opencode.
 Not passed: antigravity-cli (gemini keeps asking to approve a plan because ACP puts it in plan mode; the guard now catches it and falls back, which picked Claude Opus inside Antigravity and timed out: OPEN, choose a non-plan read-only mode; owner does not want Claude models used in tests); aider (acting way only, direct edit not approved for it); codex, claude-code, gemini-cli, auggie, iflow, freebuff CLI (not signed in); qwen-code, goose, ChatGPT desktop (no credit); freebuff desktop (no message box); gemini-app (ignores the DevTools flag; needs sign-in); cat-claw-code-agent (not installed).

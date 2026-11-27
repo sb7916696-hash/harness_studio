@@ -1,6 +1,6 @@
 /**
  * The harness's own folder for apps and CLIs that insist on a project path when there is no project (a connection test, a
- * "choose a folder" box the harness has to fill in): `~/UNIVERSAL-HARNESS/app-history`, created only when first asked for.
+ * "choose a folder" box the harness has to fill in): `~/.harness/app-projects` (owner's choice), created only when first asked for.
  * It is never the working folder of a real task: a task always runs in the user's own workspace.
  */
 import fs from "node:fs";
@@ -10,7 +10,7 @@ import path from "node:path";
 /** Where the folder is (nothing is created). `HARNESS_APP_HISTORY_DIR` moves it. */
 export function appHistoryRoot(userHome: string = os.homedir(), env: NodeJS.ProcessEnv = process.env): string {
   const set = env.HARNESS_APP_HISTORY_DIR;
-  return set !== undefined && set.trim() !== "" ? path.resolve(set) : path.join(userHome, "UNIVERSAL-HARNESS", "app-history");
+  return set !== undefined && set.trim() !== "" ? path.resolve(set) : path.join(userHome, ".harness", "app-projects");
 }
 
 /** One path segment from an app id: letters, digits, dot, dash and underscore only, never `.` or `..`. */

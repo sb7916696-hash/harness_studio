@@ -326,6 +326,11 @@ export class Router {
     if (this.rests.delete(key)) this.changed();
   }
 
+  /** Lifts an agent's sign-in rest (it has just answered). Rests for limits or quota stay. */
+  wakeSignIn(agentId: string): void {
+    if (this.restOf(agentId + "/*")?.state === "AUTH") this.wake(agentId + "/*");
+  }
+
   // ---- time windows ----
 
   /** An app's window as the scheduler reads it (undefined: no window). */

@@ -1,0 +1,51 @@
+/** No Node program may open the user's browser; blocked models (owner: no Claude) are never offered or prompted. */
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { blockedModels, isBlocked } from "../src/router/blocked-models.js";
+import { SwitchedConsent } from "../src/context.js";
+
+const guard = fileURLToPath(new URL("../src/no-open.cjs", import.meta.url));
+const { opensWeb, lineOpensWeb } = createRequire(import.meta.url)(guard) as { opensWeb(f: string, a: string[]): boolean; lineOpensWeb(c: string): boolean };
+const encoded = (script: string) => Buffer.from(script, "utf16le").toString("base64");
+
+describe("no browser from Node programs", () => {
+  it("recognises the ways a web address is opened, and nothing else", () => {
+    expect(opensWeb("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", ["-NoProfile", "-EncodedCommand", encoded('Start "https://openrouter.ai/models"')])).toBe(true);
+    expect(opensWeb("cmd.exe", ["/c", "start", '""', "https://example.com"])).toBe(true);
+    expect(opensWeb("rundll32.exe", ["url.dll,FileProtocolHandler", "https://example.com"])).toBe(true);
+    expect(opensWeb("C:/Program Files/Google/Chrome/Application/chrome.exe", ["https://example.com"])).toBe(true);
+    expect(opensWeb("powershell.exe", ["-EncodedCommand", encoded("Get-Process")])).toBe(false);
+    expect(opensWeb("git", ["clone", "https://example.com/repo.git"])).toBe(false);
+    expect(opensWeb("curl.exe", ["https://example.com"])).toBe(false);
+    expect(lineOpensWeb('start "" "https://example.com"')).toBe(true);
+    expect(lineOpensWeb("npm install https://example.com/pkg.tgz")).toBe(false);
+  });
+
+  it("replaces the call in a real preloaded process (nothing opens)", () => {
+    const script = "const cp=require('node:child_process');const c=cp.spawn('powershell.exe',['-NoProfile','-EncodedCommand','" + encoded('Start "https://openrouter.ai/models"') + "']);console.log(c.spawnargs.join(' '))";
+    const out = execFileSync(process.execPath, ["--require", guard, "-e", script], { encoding: "utf8" });
+    expect(out).not.toContain("powershell");
+    expect(out).toContain("-e");
+  });
+});
+
+describe("blocked models", () => {
+  const blocked = blockedModels({});
+  it("blocks Claude wherever it is offered, by whole words", () => {
+    for (const name of ["claude-code", "antigravity-cli/claude-opus-4-6-thinking", "anthropic/claude-sonnet-5", "opencode/claude-haiku-4-5", "Claude Opus 4.6 (Thinking)"]) expect(isBlocked(blocked, name)).toBe(true);
+    for (const name of ["antigravity-cli/gemini-4-hydrogen", "opencode/beam-free", "octopus-7b", "copilot-cli/default"]) expect(isBlocked(blocked, name)).toBe(false);
+  });
+
+  it("can be changed or emptied by the owner", () => {
+    expect(blockedModels({ HARNESS_BLOCKED_MODELS: "" })).toBeNull();
+    expect(isBlocked(blockedModels({ HARNESS_BLOCKED_MODELS: "gemini" }), "x/gemini-4")).toBe(true);
+  });
+
+  it("sends a blocked app no test prompt", () => {
+    const consent = new SwitchedConsent(null, () => true, blocked);
+    expect(consent.mayPrompt("claude-code")).toBe(false);
+    expect(consent.mayPrompt("opencode")).toBe(true);
+  });
+});

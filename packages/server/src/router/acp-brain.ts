@@ -254,7 +254,9 @@ async function openBrain(agentId: string, cwd: string): Promise<Brain> {
   // The brain's own mode where the agent lists it (OpenCode: the tools-off "vel-brain" agent from its lean
   // config, D-1). Plan mode is only the fallback: OpenCode's plan mode makes models answer "plan only,
   // approve and I'll apply it" instead of emitting <tool_call>s.
-  if (!(await brain.client.setMode(OPENCODE_BRAIN_AGENT))) await brain.client.setMode("plan");
+  // Their ordinary mode comes next: it asks before every change, and THE-VEL refuses and runs the change itself. In plan mode some
+  // (Antigravity) only ever answer with a plan to approve.
+  if (!(await brain.client.setMode(OPENCODE_BRAIN_AGENT)) && !(await brain.client.setMode("default"))) await brain.client.setMode("plan");
   return brain;
 }
 

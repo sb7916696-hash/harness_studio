@@ -1,6 +1,9 @@
 /**
  * Desktop apps as models: the DESKTOP transport (docs/engineering/DESKTOP_AGENTS.md).
  */
+import { spawn } from "node:child_process";
+import { appHistoryDir } from "../../routes/app-history.js";
+import { brainChoice } from "./brain-choice.js";
 import { appsHidden, BACKGROUND_ARGS, hideStarted } from "./hidden-launch.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -42,6 +45,36 @@ export function resolveAlias(file: string, readLink: (f: string) => string = (f)
   }
 }
 
+/**
+ * Installers of the "Squirrel" kind leave a small starter next to `app-<version>` folders. The starter passes the work on and exits,
+ * so a DevTools flag or a window is looked for in the wrong process: the newest version's program is the one to start.
+ */
+export function resolveStarter(file: string, fsx: Pick<typeof fs, "readdirSync" | "existsSync"> = fs): string {
+  try {
+    const dir = path.dirname(file);
+    const name = path.basename(file);
+    const newest = (fsx.readdirSync(dir) as string[])
+      .filter((d) => /^app-\d+(\.\d+)*$/i.test(d) && fsx.existsSync(path.join(dir, d, name)))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .pop();
+    return newest === undefined ? file : path.join(dir, newest, name);
+  } catch {
+    return file;
+  }
+}
+
+/** Starts a program normally, with its accessibility tree on, for apps that cannot be driven over DevTools. */
+export function startForUia(file: string, why: string, start: typeof spawn = spawn): { ok: boolean; status: "launched" | "FAILED"; reason: string } {
+  try {
+    const child = start(file, ["--force-renderer-accessibility"], { detached: true, stdio: "ignore", windowsHide: false });
+    child.on("error", () => undefined);
+    child.unref();
+    return { ok: true, status: "launched", reason: why + "; started normally for Windows UI Automation" };
+  } catch (e) {
+    return { ok: false, status: "FAILED", reason: why + "; it could not be started: " + (e as Error).message };
+  }
+}
+
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
   return () => {
@@ -51,7 +84,7 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppIn
       const hits = found.filter((f) => f.id === a.id);
       const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path);
       const hit = hits.find((f) => f.kind !== "cli" && isExe(f)) ?? hits.find(isExe) ?? hits[0];
-      const program = hit !== undefined && isExe(hit) ? resolveAlias(hit.path!) : null;
+      const program = hit !== undefined && isExe(hit) ? resolveStarter(resolveAlias(hit.path!)) : null;
       const exe = a.desktop!.exe ?? (program !== null ? path.basename(program) : null);
       const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
       return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: program };
@@ -118,7 +151,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       if (planned !== null && driver instanceof HybridDesktopDriver) driver.useOrderFromPlan(app.exe ?? app.path, planned.plan);
       if (planned !== null) {
         const fws = planned.evidence.frameworks.map((f) => f.framework);
-        if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) return { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" };
+        if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) return app.running ? { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" } : startForUia(app.path, "its install folder shows " + fws.join(", ") + ", not a Chromium app");
       }
       const wv = planned?.plan.ways.find((w) => w.mechanism === "webview2-cdp" && w.ready === "needs-relaunch");
       const hasFlagWay = planned?.plan.ways.some((w) => w.mechanism === "electron-cdp") === true;
@@ -136,6 +169,10 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       await early;
       if (r.ok && hidden && r.pid !== undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
+      // It ignores the DevTools flag: started the ordinary way, shown, and driven through Windows UI Automation.
+      // "Running" can also mean only a background helper, or a copy in the tray: with no window to drive, starting it again does what
+      // clicking its icon does (nothing the user has open is closed or restarted).
+      if (!r.ok && r.status !== "NO_PATH" && (!app.running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startForUia(app.path, r.reason);
       return r;
     } } : {}),
     // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.
@@ -144,6 +181,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     apps: appList,
     ...(w.timing !== undefined ? { timing: w.timing } : {}),
     ...(w.onDemand !== undefined ? { onDemand: w.onDemand } : {}),
+    // Only the real driver: a test's own driver gets no brain and no folder.
+    ...(w.driver === undefined ? { assist: { folder: (appId: string) => appHistoryDir({ appId }), choose: (goal: string, options: string[]) => brainChoice(goal, options) } } : {}),
   });
 }
 

@@ -259,6 +259,10 @@ export class UiaDriver implements DesktopDriver {
     return this.call<{ asked: number }>("wake", { hwnd: window.hwnd });
   }
 
+  chooseFolder(window: DesktopWindow, folder: string): Promise<{ chosen: boolean; title?: string }> {
+    return this.call<{ chosen: boolean; title?: string }>("chooseFolder", { pids: window.guardPids ?? [window.pid], folder });
+  }
+
   copyText(window: DesktopWindow, snapshot: number, id: string, opts: { keys: boolean }): Promise<CopyResult> {
     return this.call<CopyResult>("copy", { snap: snapshot, node: id, keys: opts.keys, guard: this.guard(window) });
   }

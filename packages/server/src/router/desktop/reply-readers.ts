@@ -22,6 +22,24 @@ export function copyButtons(nodes: UiaNode[]): UiaNode[] {
     .sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0]);
 }
 
+/** Whether text arrived as one piece per word (a web view's coloured code does), so its line breaks are not the author's. */
+export const fragmented = (lines: string[]): boolean => lines.length >= 40 && lines.filter((l) => l.trim().length <= 12).length > lines.length * 0.4;
+
+/**
+ * The newest reply as the app's own Copy control gives it, with the author's line breaks; null when there is no such control or it
+ * gave something else. Controls come in document order, so the newest reply's is the last one, even when scrolled out of sight.
+ */
+export async function copiedReply(driver: DesktopDriver, win: DesktopWindow, prompt: string, seen: string): Promise<string | null> {
+  if (driver.copyText === undefined) return null;
+  const snap = await driver.snapshot(win);
+  const button = snap.nodes.filter((n) => (n.type === "Button" || n.type === "MenuItem" || n.type === "SplitButton") && n.enabled && /^copy/i.test(n.name.trim()) && !/code|link|url|path|prompt|id\b/i.test(n.name)).pop();
+  if (button === undefined) return null;
+  const text = (await driver.copyText(win, snap.seq, button.id, { keys: false })).text?.replace(/\r\n?/g, "\n").trim() ?? "";
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  // Much shorter than what the window shows, or the prompt itself: another control's text.
+  return text === "" || bare(text) === bare(prompt) || bare(text).length < bare(seen).length * 0.4 ? null : text;
+}
+
 /** The largest Document (the page of a web view): what select-all + copy is aimed at. Never an input. */
 export function mainDocument(nodes: UiaNode[]): UiaNode | null {
   const area = (n: UiaNode) => Math.max(0, n.rect[2] - n.rect[0]) * Math.max(0, n.rect[3] - n.rect[1]);

@@ -21,6 +21,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern IntPtr SendText(IntPtr h, uint msg, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -93,7 +95,9 @@ function Assert-Guard($g) {
   }
 }
 
-function Set-Foreground($hwnd) {
+# $force: for a target window only. Windows often refuses a background process; minimising and restoring the target itself is then
+# allowed to activate it. No input goes to any other window.
+function Set-Foreground($hwnd, $force = $false) {
   $h = [IntPtr][int64]$hwnd
   if ([Win]::IsIconic($h)) { [void][Win]::ShowWindow($h, 9) }
   $fg = [Win]::GetForegroundWindow()
@@ -106,6 +110,13 @@ function Set-Foreground($hwnd) {
   [void][Win]::SetForegroundWindow($h)
   if ($attached) { [void][Win]::AttachThreadInput($cur, $fgThread, $false) }
   Start-Sleep -Milliseconds 200
+  if ($force -and [int64][Win]::GetForegroundWindow() -ne [int64]$h) {
+    [void][Win]::ShowWindow($h, 6)
+    Start-Sleep -Milliseconds 150
+    [void][Win]::ShowWindow($h, 9)
+    [void][Win]::SetForegroundWindow($h)
+    Start-Sleep -Milliseconds 400
+  }
   return ([int64][Win]::GetForegroundWindow() -eq [int64]$h)
 }
 
@@ -119,20 +130,20 @@ function Send-Chord($keys, $g) {
   $parts = @(($keys.ToUpper() -split '\+') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
   if ($parts.Count -eq 0) { Fail 'BAD_REQUEST' 'empty key chord' }
   $codes = @()
-  foreach ($p in $parts) { if (-not $VK.ContainsKey($p)) { Fail 'BAD_REQUEST' ('unknown key ' + $p) }; $codes += [ushort]$VK[$p] }
+  foreach ($p in $parts) { if (-not $VK.ContainsKey($p)) { Fail 'BAD_REQUEST' ('unknown key ' + $p) }; $codes += [uint16]$VK[$p] }
   $mods = @()
   if ($codes.Count -gt 1) { $mods = @($codes[0..($codes.Count - 2)]) }
   $key = $codes[$codes.Count - 1]
   $down = New-Object System.Collections.ArrayList
   try {
-    foreach ($m in $mods) { Assert-Guard $g; [void][Win]::Key([ushort]$m, $false); [void]$down.Add($m) }
+    foreach ($m in $mods) { Assert-Guard $g; [void][Win]::Key([uint16]$m, $false); [void]$down.Add($m) }
     Assert-Guard $g
-    [void][Win]::Key([ushort]$key, $false)
+    [void][Win]::Key([uint16]$key, $false)
     Start-Sleep -Milliseconds 30
-    [void][Win]::Key([ushort]$key, $true)
+    [void][Win]::Key([uint16]$key, $true)
   } finally {
     $down.Reverse()
-    foreach ($m in $down) { [void][Win]::Key([ushort]$m, $true) }
+    foreach ($m in $down) { [void][Win]::Key([uint16]$m, $true) }
   }
 }
 
@@ -379,9 +390,62 @@ function Version-Of($procId) {
   return $v
 }
 
+# Some editors report their grey hint ("Ask ...") as the box's value. A hint cannot be selected or copied, typed text can: the box
+# is selected and copied (nothing in it changes), and only an unchanged marker on the clipboard means there is no typed text.
+function Test-OnlyHint($e, $text, $guard) {
+  if ($text.Length -gt 80) { return $false }
+  $saved = Save-Clip
+  try {
+    $mark = 'thevel-empty-check-' + [guid]::NewGuid().ToString('N')
+    for ($try = 0; $try -lt 5; $try++) { try { [System.Windows.Forms.Clipboard]::SetText($mark); break } catch { Start-Sleep -Milliseconds 100 } }
+    Assert-Guard $guard
+    $e.SetFocus()
+    Start-Sleep -Milliseconds 150
+    Send-Chord 'CTRL+A' $guard
+    Send-Chord 'CTRL+C' $guard
+    Start-Sleep -Milliseconds 300
+    $got = [string][System.Windows.Forms.Clipboard]::GetText()
+    return ($got -eq $mark -or $got.Trim() -eq '')
+  } catch {
+    return $false
+  } finally {
+    [void](Restore-Clip $saved)
+  }
+}
+
+# Answers a program's own "choose a folder" box (a Windows dialog, on the desktop or nested in the program's window) with the given
+# folder. Only a box whose title speaks of a folder, directory, project or workspace is touched, and only its path box and OK button.
+function Choose-Folder($req) {
+  $set = Pids-Of $req
+  $isDialog = New-Object System.Windows.Automation.PropertyCondition($UIA::ClassNameProperty, '#32770')
+  $owners = @($UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $set.Contains([int]$_.Current.ProcessId) })
+  foreach ($owner in $owners) {
+    $dialogs = @($owner)
+    if ($owner.Current.ClassName -ne '#32770') { $dialogs = @($owner.FindAll([System.Windows.Automation.TreeScope]::Children, $isDialog)) }
+    foreach ($d in $dialogs) {
+      if ([string]$d.Current.Name -notmatch '(?i)folder|directory|project|workspace') { continue }
+      $box = $null
+      $ok = $null
+      foreach ($c in $d.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ($c.Current.ClassName -eq 'Edit' -and $c.Current.AutomationId -eq '1152') { $box = $c }
+        if ($c.Current.ClassName -eq 'Button' -and $c.Current.AutomationId -eq '1') { $ok = $c }
+      }
+      if ($null -eq $box -or $null -eq $ok) { continue }
+      [void](Set-Foreground $owner.Current.NativeWindowHandle $true)
+      [void][Win]::SendText([IntPtr][int64]$box.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, [string]$req.folder)
+      Start-Sleep -Milliseconds 400
+      [void][Win]::PostMessage([IntPtr][int64]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      Start-Sleep -Milliseconds 1500
+      return @{ chosen = $true; title = [string]$d.Current.Name }
+    }
+  }
+  return @{ chosen = $false }
+}
+
 function Handle($req) {
   switch ($req.op) {
     'ping' { return @{ pong = $true; pid = $PID; ps = $PSVersionTable.PSVersion.ToString() } }
+    'chooseFolder' { return (Choose-Folder $req) }
     'listWindows' {
       $set = Pids-Of $req
       $out = New-Object System.Collections.ArrayList
@@ -435,7 +499,7 @@ function Handle($req) {
       return @{ hidden = $hidden }
     }
     'foreground' {
-      $ok = Set-Foreground $req.hwnd
+      $ok = Set-Foreground $req.hwnd $true
       return @{ ok = $ok; foreground = (Foreground-Info) }
     }
     'snapshot' {
@@ -457,7 +521,7 @@ function Handle($req) {
       # A placeholder ("Message ChatGPT") that an editor reports as its value is not the user's text.
       $curNorm = (([string]$cur -replace '\s+', ' ')).Trim()
       $nameNorm = (([string]$e.Current.Name -replace '\s+', ' ')).Trim()
-      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
+      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm -and -not (Test-OnlyHint $e $curNorm $req.guard)) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
       $norm = { param($s) (([string]$s -replace "`r`n", "`n") -replace "`r", "`n").Trim() }
       if ($req.mode -ne 'paste') {
         $vp = $null
@@ -467,6 +531,17 @@ function Handle($req) {
           $back = Read-Value $e
           if ($null -ne $back -and (& $norm $back) -eq (& $norm $text)) { return @{ method = 'value'; clipboardRestored = $true } }
           try { $vp.SetValue('') } catch { }
+          Start-Sleep -Milliseconds 150
+          $left = (([string](Read-Value $e) -replace '\s+', ' ')).Trim()
+          if ($left -ne '' -and $left -ne $nameNorm) {
+            # The box was empty before this attempt, so what is left in it is this text: removed before another way is tried.
+            Assert-Guard $req.guard
+            $e.SetFocus()
+            Start-Sleep -Milliseconds 150
+            Send-Chord 'CTRL+A' $req.guard
+            Send-Chord 'DELETE' $req.guard
+            Start-Sleep -Milliseconds 200
+          }
           if ($req.mode -eq 'value') { Fail 'INSERT' 'the app did not take the text through its value pattern' }
         } elseif ($req.mode -eq 'value') { Fail 'INSERT' 'the message box has no writable value pattern' }
       }

@@ -41,6 +41,15 @@ describe("rests are kept across a restart", () => {
     expect(b.restOf("opencode/some-model")?.state).toBe("AUTH");
   });
 
+  it("a fresh answer lifts a sign-in rest, and only that kind", () => {
+    const r = router(path.join(tmp(), "router-rests.json"), () => T);
+    r.rest("a/*", 60 * 60_000, "AUTH: Authentication required", "AUTH");
+    r.rest("b/*", 60 * 60_000, "QUOTA_EXHAUSTED: daily limit", "QUOTA_EXHAUSTED");
+    r.wakeSignIn("a");
+    r.wakeSignIn("b");
+    expect(r.resting().map((x) => x.key)).toEqual(["b/*"]);
+  });
+
   it("expired entries are dropped on load, and the file is rewritten without them", () => {
     const file = path.join(tmp(), "router-rests.json");
     const a = router(file, () => T);

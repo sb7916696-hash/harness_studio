@@ -33,9 +33,9 @@ vi.mock("../src/desktop-scan.js", async (original) => ({
 const later = (ms: number) => new Promise<"later">((resolve) => setTimeout(() => resolve("later"), ms));
 
 describe("the app-history folder", () => {
-  it("is ~/UNIVERSAL-HARNESS/app-history, made only when asked for", () => {
+  it("is ~/.harness/app-projects, made only when asked for", () => {
     const home = freshDir("vel-history-");
-    const root = path.join(home, "UNIVERSAL-HARNESS", "app-history");
+    const root = path.join(home, ".harness", "app-projects");
     expect(appHistoryRoot(home, {})).toBe(root);
     expect(fs.existsSync(root)).toBe(false);
     expect(appHistoryDir({ userHome: home, env: {} })).toBe(root);
@@ -53,7 +53,7 @@ describe("the app-history folder", () => {
     const home = freshDir("vel-history-");
     expect(folderForApp("C:/work/project", { userHome: home, env: {} })).toBe("C:/work/project");
     expect(fs.existsSync(path.join(home, "UNIVERSAL-HARNESS"))).toBe(false);
-    expect(folderForApp(null, { userHome: home, env: {}, appId: "x" })).toBe(path.join(home, "UNIVERSAL-HARNESS", "app-history", "x"));
+    expect(folderForApp(null, { userHome: home, env: {}, appId: "x" })).toBe(path.join(home, ".harness", "app-projects", "x"));
     expect(folderForApp("  ", { userHome: home, env: {} })).toBe(appHistoryRoot(home, {}));
   });
 });

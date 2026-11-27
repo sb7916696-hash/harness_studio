@@ -1,0 +1,33 @@
+{
+  "app": "gemini-app",
+  "task": "application",
+  "kind": "desktop",
+  "status": "not-connected",
+  "connection": {
+    "ok": false,
+    "status": "failed",
+    "reason": "could not bring the window to the front (the foreground belongs to claude); nothing was sent (a debuggable instance was started: Gemini.exe is already running and handed the new start over to the running copy (single-instance lock), so no DevTools port opened. THE-VEL did not close your running copy: quit it yourself and press Connect again to start it with the port, or use another way.; started normally for Windows UI Automation)",
+    "stages": [
+      {
+        "stage": "find window",
+        "ok": true,
+        "detail": "\"Gemini\" (pid 13996)",
+        "ms": 1343
+      },
+      {
+        "stage": "foreground",
+        "ok": false,
+        "detail": "could not bring the window to the front (the foreground belongs to claude); nothing was sent",
+        "ms": 19827
+      },
+      {
+        "stage": "error",
+        "ok": false,
+        "detail": "FOREGROUND: could not bring the window to the front (the foreground belongs to claude); nothing was sent",
+        "ms": 0
+      }
+    ],
+    "at": 1795801966902
+  },
+  "ms": 108210
+}

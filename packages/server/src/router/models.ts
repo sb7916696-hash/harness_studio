@@ -13,6 +13,7 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import { isBlocked } from "./blocked-models.js";
 import { APP_REGISTRY } from "../desktop-scan.js";
 import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-guard.js";
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
@@ -287,6 +288,9 @@ export class ModelRouter {
 
   /** Same-agent repair rounds a step gets (intent-only or empty reply) before the next model takes it. 0 switches repair off. */
   repairRounds = DEFAULT_REPAIR_ROUNDS;
+
+  /** Models never to be used (blocked-models.ts); null: none. */
+  blocked: RegExp | null = null;
 
   /** How long a model may give nothing before the next one takes the step (0 switches the limit off). */
   stall: StallLimits = { ...DEFAULT_STALL_LIMITS };
@@ -584,7 +588,8 @@ export class ModelRouter {
       }
     }
     const live = this.withWindows(ordered, level, opts.estimatedTaskMinutes);
-    return [...live, ...rested.sort((a, b) => b.score - a.score)];
+    // Models the owner does not want used are never offered, whoever serves them.
+    return [...live, ...rested.sort((a, b) => b.score - a.score)].filter((c) => !isBlocked(this.blocked, c.key, c.label));
   }
 
   /**

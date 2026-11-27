@@ -141,6 +141,8 @@ export interface DesktopDriver {
   copyText?(window: DesktopWindow, snapshot: number, id: string, opts: { keys: boolean }): Promise<CopyResult>;
   /** Screen capture of the window, then Windows.Media.Ocr. Reads pixels only. */
   ocrWindow?(window: DesktopWindow): Promise<OcrResult>;
+  /** Answers the program's own "choose a folder" box with this folder; `chosen: false` when no such box is open. */
+  chooseFolder?(window: DesktopWindow, folder: string): Promise<{ chosen: boolean; title?: string }>;
   /** Cancels whatever is running and releases everything (the stop control). The driver starts again on the next call. */
   abort(): void;
   close(): void;

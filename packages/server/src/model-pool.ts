@@ -18,6 +18,7 @@
  * the window is unused or open, the router spends that model first; when it is used up the
  * model is set aside until the window resets at local midnight.
  */
+import { isBlocked } from "./router/blocked-models.js";
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -291,6 +292,8 @@ export class ModelPool {
   private windowTimers = new Map<string, NodeJS.Timeout>();
   /** Whether an automatic test (a real prompt nobody asked for just now) may go to an agent. Null: yes (tests). */
   mayAutoTest: ((agentId: string) => boolean) | null = null;
+  /** Models never to be tested or used (router/blocked-models.ts); null: none. */
+  blocked: RegExp | null = null;
 
   constructor(
     private readonly file: string | null,
@@ -549,7 +552,7 @@ export class ModelPool {
       if (models.some((m) => m.probe !== undefined && m.probe.agentVersion === this.data.agents[m.agentId]?.version && !BUSY.test(m.probe.error ?? ""))) continue;
       // Cheapest first: the fastest tier, then a low, lite, mini or nano variant, then tool support.
       const light = (x: PoolModel) => (/(^|[-_ /])(low|lite|mini|nano|small)([-_ ]|$)/i.test(x.modelId) ? 0 : /(^|[-_ /])(high|max|xhigh)([-_ ]|$)/i.test(x.modelId) ? 2 : 1);
-      const pick = [...models].sort((a, b) => order[a.tier] - order[b.tier] || light(a) - light(b) || (b.tools === true ? 1 : 0) - (a.tools === true ? 1 : 0))[0];
+      const pick = models.filter((m) => !isBlocked(this.blocked, m.agentId, m.modelId, m.label)).sort((a, b) => order[a.tier] - order[b.tier] || light(a) - light(b) || (b.tools === true ? 1 : 0) - (a.tools === true ? 1 : 0))[0];
       // A test the user did not just ask for goes only to an agent they allowed.
       if (pick !== undefined && this.mayAutoTest?.(pick.agentId) !== false) await this.test(pick.key);
     }

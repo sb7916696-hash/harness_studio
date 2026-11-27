@@ -6,34 +6,59 @@
   "connection": {
     "ok": false,
     "status": "failed",
-    "reason": "no message box found in the window: nothing was typed (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:23053)",
+    "reason": "the probe did not round-trip: the app answered \"⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\\n), or r\". No profile was stored. (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:59064)",
     "stages": [
       {
         "stage": "find window",
         "ok": true,
-        "detail": "\"Freebuff Desktop\" (pid 32388)",
-        "ms": 870
+        "detail": "\"Freebuff Desktop\" (pid 17584)",
+        "ms": 1470
       },
       {
         "stage": "foreground",
         "ok": true,
         "detail": "the app's window is in front",
-        "ms": 0
+        "ms": 1
       },
       {
         "stage": "snapshot",
         "ok": true,
-        "detail": "39 controls, 12 text lines",
-        "ms": 11
+        "detail": "51 controls, 7 text lines",
+        "ms": 8
       },
       {
-        "stage": "error",
+        "stage": "input",
+        "ok": true,
+        "detail": "Edit \"Message\"",
+        "ms": 0
+      },
+      {
+        "stage": "insert (value)",
+        "ok": true,
+        "detail": "value, clipboard restored",
+        "ms": 82
+      },
+      {
+        "stage": "send (enter)",
+        "ok": true,
+        "detail": "left the message box",
+        "ms": 541
+      },
+      {
+        "stage": "reply",
+        "ok": true,
+        "detail": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep",
+        "ms": 9419
+      },
+      {
+        "stage": "verify",
         "ok": false,
-        "detail": "NO_INPUT: no message box found in the window: nothing was typed",
+        "detail": "the app replied, but not with PONG: ⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or r",
         "ms": 0
       }
     ],
-    "at": 1795792395926
+    "at": 1795801495673,
+    "reply": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or restart Freebuff Desktop to update it (or download it again from\n).\nnpm install -g freebuff@latest\nLatest refund confirmed: 10 Freebucks for MiMo 2.6 Flash's failed start. 10 credited back to the Nov 27 daily pool."
   },
-  "ms": 74967
+  "ms": 83708
 }

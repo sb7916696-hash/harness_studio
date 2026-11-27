@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import type { ConnectorDeps, ExecOptions, ExecResult, HttpResult, LineSession, PtySession, SpawnOptions } from "./types.js";
 
 import { filteredEnv } from "./agent-env.js";
-import { NO_BROWSER } from "../quiet-processes.js";
+import { NO_BROWSER, withNoOpen } from "../quiet-processes.js";
 import { cmdJoin, hasControlChar, isCmdSafeArg } from "./cmd-args.js";
 
 /** Arguments that cmd.exe would interpret; a prompt containing them must not be passed inline to a .cmd shim (cmd-args.ts, security plan F9). */
@@ -52,7 +52,9 @@ function mergedEnv(extra?: Record<string, string>, command?: string): NodeJS.Pro
   // with a model name it did not know). BROWSER is the standard setting; a command that succeeds and does nothing is used, and
   // a caller that sets BROWSER itself keeps its value (see quiet-processes.ts).
   // Not the whole environment: the program's base variables plus its vendor's own (agent-env.ts, security plan F10).
-  return { ...filteredEnv(process.env, command), BROWSER: NO_BROWSER, ...extra };
+  const base = filteredEnv(process.env, command);
+  const nodeOptions = withNoOpen(base["NODE_OPTIONS"]);
+  return { ...base, BROWSER: NO_BROWSER, ...(nodeOptions !== undefined ? { NODE_OPTIONS: nodeOptions } : {}), ...extra };
 }
 
 export function realExec(command: string, args: string[], opts: ExecOptions): Promise<ExecResult> {
