@@ -698,6 +698,7 @@ export class SessionRuntime {
           live = started.task;
           this.activeLive = live;
           // A significant downgrade waits for the user: the approval request is shown in the session stream (and the Tasks tab) with the task id.
+          live.onAttempt = (a) => this.publish("session.updated", { kind: "route.attempt", appId: a.appId, modelId: a.modelId, transport: a.transport });
           live.onApproval = (info) => this.publish("session.updated", { kind: "command.output", command: "task:approval", output: "Approval needed for task " + info.taskId + ". " + info.note + " Approve, resume or cancel it in Settings > Routing > Tasks (POST /api/tasks/" + info.taskId + "/approve)." });
         }
         if (modeOverride !== undefined) {

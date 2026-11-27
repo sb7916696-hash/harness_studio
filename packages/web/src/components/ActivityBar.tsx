@@ -223,7 +223,11 @@ export function ActivityBar() {
         <span className="ml-auto flex shrink-0 items-center gap-2 text-faint">
           {steps.length > 0 && <span data-testid="activity-steps">{plural(steps.length, "step")}</span>}
           {activity !== null && turnStartedAt !== null && <span data-testid="activity-elapsed">{formatDuration(elapsed)}</span>}
-          {activity !== null && tokens > 0 && <span>{formatTokens(tokens)} tokens</span>}
+          {activity !== null && tokens > 0 && (
+            <span data-testid="activity-tokens" title="Tokens sent and received, added up over every request of this run: the conversation is sent again with each step, and an agent app also counts its own instructions. The header shows what the model holds now.">
+              {formatTokens(tokens)} tokens used
+            </span>
+          )}
           <span aria-hidden>{open ? "▾" : "▸"}</span>
         </span>
       </button>

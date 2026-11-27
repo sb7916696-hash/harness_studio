@@ -159,8 +159,8 @@ function spanOf(parts: TranscriptPart[], now: number): number {
   for (const p of parts) {
     const s = p.kind === "tool" ? p.startedAt : p.kind === "thinking" ? p.startedAt : undefined;
     const e = p.kind === "tool" ? (p.finishedAt ?? (p.state === "running" ? now : p.startedAt)) : p.kind === "thinking" ? (p.endedAt ?? (p.live ? now : p.startedAt)) : undefined;
-    if (s !== undefined) start = Math.min(start, s);
-    if (e !== undefined) end = Math.max(end, e);
+    if (s !== undefined && s > 0) start = Math.min(start, s);
+    if (e !== undefined && e > 0) end = Math.max(end, e);
   }
   return Number.isFinite(start) && end > start ? end - start : 0;
 }
@@ -246,6 +246,9 @@ function UserTurn({ part }: { part: UserPart }) {
   const parts = useSession((s) => s.parts);
   const isLastUser = parts.filter((p) => p.kind === "user").at(-1)?.id === part.id;
   const newestCheckpoint = detail?.checkpoints.at(-1);
+  // A long prompt shows its start; the whole text is one click away.
+  const long = part.text.length > 420 || part.text.split("\n").length > 6;
+  const [showAll, setShowAll] = useState(false);
 
   return (
     <div className="group/turn relative mt-2" data-hs-part="user" data-testid="user-turn">
@@ -254,9 +257,14 @@ function UserTurn({ part }: { part: UserPart }) {
           <Icon name="chevron-right" size={10} />
           you
         </div>
-        <div className="whitespace-pre-wrap break-words text-[13px] leading-6 text-fg">
+        <div className={"whitespace-pre-wrap break-words text-[13px] leading-6 text-fg" + (long && !showAll ? " line-clamp-4" : "")}>
           {part.text}
         </div>
+        {long && (
+          <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className="mt-0.5 font-mono text-[11px] text-accent hover:underline" data-testid="user-show-more">
+            {showAll ? "Show less" : "Show more"}
+          </button>
+        )}
         {part.attachments.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {part.attachments.map((attachment) => (

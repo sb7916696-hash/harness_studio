@@ -15,6 +15,7 @@ export function ChatStatusLine() {
   const busy = useSession((s) => s.busy);
   const turnStartedAt = useSession((s) => s.turnStartedAt);
   const lastTurnMs = useSession((s) => s.lastTurnMs);
+  const routed = useSession((s) => s.routed);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -79,6 +80,12 @@ export function ChatStatusLine() {
           <span className="break-words text-muted">{providerLabel}</span>
         </span>
       </button>
+      {detail.providerId === "router" && routed !== null && (
+        <span className="inline-flex min-w-0 items-center gap-1.5 break-all text-accent" data-testid="chat-status-routed" title={"Connection: " + routed.transport}>
+          {busy ? "running on" : "last ran on"} {routed.appId}
+          {routed.modelId !== null ? " \u00b7 " + routed.modelId : ""}
+        </span>
+      )}
       <span className="ml-auto shrink-0 tabular-nums" data-testid="chat-status-elapsed">
         {busy ? "working" + (elapsed >= 1000 ? " \u00b7 " + formatDuration(elapsed) : "") : formatDuration(elapsed)}
       </span>

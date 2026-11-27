@@ -64,6 +64,8 @@ interface SessionState {
   /** messages sent during a run that the agent hasn't read yet */
   /** The thinking level the Universal Router set for this turn, if it set one. */
   thinkingLevel: string | null;
+  /** The app and model the Universal Router is using (or used last) in this session. */
+  routed: { appId: string; modelId: string | null; transport: string } | null;
   queued: Array<{ id: string; text: string; kind: "message" | "command" }>;
   /** text handed back to the composer when a run was stopped */
 
@@ -215,6 +217,7 @@ export const useSession = create<SessionState>()((set, get) => {
     turnStartedAt: null,
     lastTurnMs: null,
     thinkingLevel: null,
+    routed: null,
     queued: [],
 
     async load(id) {
@@ -234,6 +237,7 @@ export const useSession = create<SessionState>()((set, get) => {
         detail: null,
         parts: [],
         todos: [],
+        routed: null,
         approvals: [],
         questions: [],
         plans: [],
@@ -279,7 +283,7 @@ export const useSession = create<SessionState>()((set, get) => {
         closeEvents();
         closeEvents = null;
       }
-      set({ id: null, detail: null, parts: [], busy: false, connection: "connecting" });
+      set({ id: null, detail: null, parts: [], routed: null, busy: false, connection: "connecting" });
     },
 
     async refresh() {
@@ -499,6 +503,10 @@ export const useSession = create<SessionState>()((set, get) => {
 
         case "session.updated": {
           const kind = str(data.kind);
+          if (kind === "route.attempt") {
+            set({ routed: { appId: str(data.appId) ?? "", modelId: str(data.modelId) ?? null, transport: str(data.transport) ?? "" } });
+            return;
+          }
           if (kind === "snapshot") {
             const snapshot = record(data.session);
             set((state) => ({

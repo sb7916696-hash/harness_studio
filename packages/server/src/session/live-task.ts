@@ -176,7 +176,11 @@ export class LiveTask implements RouteLive {
   }
 
   /** RouteLive: the router is about to send the prompt to a candidate. Records the app, model and the prompt version and hash that were really sent. */
+  /** Told of every app and model the router tries, so the chat can show what is running. */
+  onAttempt?: (a: { appId: string; modelId: string | null; transport: string }) => void;
+
   attemptStarted(a: Parameters<RouteLive["attemptStarted"]>[0]): void {
+    this.onAttempt?.({ appId: a.appId, modelId: a.modelId, transport: a.transport });
     if (this.ended) return;
     try {
       this.store.annotateAttempt(this.taskId, this.attemptId, {

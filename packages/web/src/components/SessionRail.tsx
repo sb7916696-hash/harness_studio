@@ -1,6 +1,6 @@
 /**
  * Left rail: workspace switcher, `+ New Session`, grouped history with running
- * spinner + fork/delete actions, and the Settings / MCP footer (master §11.1).
+ * spinner + fork/delete actions, and the Settings footer (MCP lives inside Settings) (master §11.1).
  */
 import { useMemo, useState } from "react";
 import { api } from "../lib/api";
@@ -8,7 +8,7 @@ import { basename, dayBucket, relativeTime } from "../lib/format";
 import { errorText, useApp, type SessionSummary } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
-import { Badge, IconButton, Spinner } from "./primitives";
+import { IconButton, Spinner } from "./primitives";
 
 const GROUPS = ["Today", "Yesterday", "Older"] as const;
 
@@ -50,7 +50,6 @@ export function SessionRail() {
   const sessions = useApp((s) => s.sessions);
   const activeSessionId = useApp((s) => s.activeSessionId);
   const workspace = useApp((s) => s.workspace);
-  const mcpServers = useApp((s) => s.mcpServers);
   const selectSession = useApp((s) => s.selectSession);
   const newSession = useApp((s) => s.newSession);
   const deleteSession = useApp((s) => s.deleteSession);
@@ -60,6 +59,20 @@ export function SessionRail() {
   const toastNow = useApp((s) => s.toastNow);
 
   const busyId = useSession((s) => (s.busy ? s.id : null));
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+
+  const commitRename = async (): Promise<void> => {
+    const edit = renaming;
+    setRenaming(null);
+    if (edit === null || edit.title.trim() === "") return;
+    try {
+      if (useSession.getState().id === edit.id) await useSession.getState().setTitle(edit.title);
+      else await api.patchSession(edit.id, { title: edit.title.trim() });
+      await refreshSessions();
+    } catch (error) {
+      toastNow(errorText(error), "error");
+    }
+  };
 
   const grouped = useMemo(() => {
     const buckets: Record<string, SessionSummary[]> = { Today: [], Yesterday: [], Older: [] };
@@ -82,9 +95,6 @@ export function SessionRail() {
       toastNow(errorText(error), "error");
     }
   };
-
-  const runningMcp = mcpServers.filter((s) => s.status === "connected").length;
-  const failedMcp = mcpServers.filter((s) => s.status === "error").length;
 
   return (
     <aside
@@ -154,6 +164,21 @@ export function SessionRail() {
                   const running = session.id === busyId;
                   return (
                     <li key={session.id} className="group/row relative">
+                      {renaming?.id === session.id && (
+                        <input
+                          autoFocus
+                          value={renaming.title}
+                          onChange={(event) => setRenaming({ id: session.id, title: event.target.value })}
+                          onBlur={() => void commitRename()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") void commitRename();
+                            if (event.key === "Escape") setRenaming(null);
+                          }}
+                          aria-label="Session name"
+                          className="absolute inset-0 z-10 w-full rounded-sm border border-accent bg-surface px-1.5 text-[12px] text-fg outline-none"
+                          data-testid="rail-rename-input"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => selectSession(session.id)}
@@ -181,6 +206,14 @@ export function SessionRail() {
                         </span>
                       </button>
                       <span className="absolute right-1 top-1 hidden items-center gap-0.5 rounded-sm bg-surface-3 px-0.5 group-hover/row:flex">
+                        <IconButton
+                          icon="edit"
+                          label="Rename session"
+                          size={12}
+                          className="h-5 w-5"
+                          onClick={() => setRenaming({ id: session.id, title: session.title ?? "" })}
+                          data-testid="rail-rename"
+                        />
                         <IconButton
                           icon="fork"
                           label="Fork session from its last turn"
@@ -216,22 +249,6 @@ export function SessionRail() {
         >
           <Icon name="settings" size={13} />
           Settings
-        </button>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          className="flex h-7 items-center gap-2 rounded-sm px-1.5 text-[12px] text-muted hover:bg-surface-2 hover:text-fg"
-          data-testid="mcp-status"
-        >
-          <Icon name="shield" size={13} />
-          <span className="flex-1 text-left">MCP</span>
-          {failedMcp > 0 ? (
-            <Badge tone="danger">{failedMcp} error</Badge>
-          ) : (
-            <Badge tone={runningMcp > 0 ? "ok" : "neutral"}>
-              {runningMcp}/{mcpServers.length}
-            </Badge>
-          )}
         </button>
       </div>
     </aside>

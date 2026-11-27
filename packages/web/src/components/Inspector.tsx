@@ -155,6 +155,9 @@ function TabButton({
 }
 
 function TodoRow({ todo }: { todo: TodoView }) {
+  const busy = useSession((s) => s.busy);
+  // Nothing is working on it any more: don't show it as live.
+  const stopped = todo.status === "in_progress" && !busy;
   const glyph =
     todo.status === "completed" ? "check" : todo.status === "in_progress" ? "play" : null;
   return (
@@ -169,7 +172,7 @@ function TodoRow({ todo }: { todo: TodoView }) {
           (todo.status === "completed"
             ? "border-ok/50 text-ok"
             : todo.status === "in_progress"
-              ? "border-accent/50 text-accent hs-pulse"
+              ? stopped ? "border-warn/50 text-warn" : "border-accent/50 text-accent hs-pulse"
               : "border-line-strong text-transparent")
         }
       >
@@ -191,7 +194,8 @@ function TodoRow({ todo }: { todo: TodoView }) {
       >
         {todo.content}
       </span>
-      {todo.priority === "high" && <Badge tone="warn" className="ml-auto">high</Badge>}
+      {stopped && <Badge className="ml-auto">not finished</Badge>}
+      {todo.priority === "high" && <Badge tone="warn" className={stopped ? "" : "ml-auto"}>high</Badge>}
     </li>
   );
 }

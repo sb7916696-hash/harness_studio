@@ -3,6 +3,8 @@
  * file popovers, attachment pills, agent pill (Tab cycles), model picker
  * trigger and permission-mode toggle.
  */
+import { promptHistory, rememberPrompt } from "../lib/prompt-history";
+import { modeBeforePlan, rememberMode } from "../lib/mode-memory";
 import { ThinkingPicker } from "./ThinkingPicker";
 import { ModeMenu, type Mode } from "./ModeMenu";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -77,6 +79,8 @@ export function Composer() {
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const lastEsc = useRef(0);
+  /** Where Up/Down stands in the prompt history; null while the user is writing something of their own. */
+  const recall = useRef<{ list: string[]; index: number; draft: string } | null>(null);
   const uploadRef = useRef<(files: File[]) => void>(() => undefined);
 
   const agentKey = detail?.agentName === "plan" ? "plan" : "build";
@@ -206,8 +210,12 @@ export function Composer() {
     const next = AGENTS[(current + direction + AGENTS.length) % AGENTS.length];
     if (next === undefined) return;
     void setAgent(next.agent);
-    if (next.key === "plan" && mode !== "plan") void setMode("plan");
-    if (next.key !== "plan" && mode === "plan") void setMode("default");
+    // Plan has its own mode; leaving Plan gives back the mode the user had chosen (Bypass stays Bypass).
+    if (next.key === "plan" && mode !== "plan") {
+      rememberMode(sessionId, mode);
+      void setMode("plan");
+    }
+    if (next.key !== "plan" && mode === "plan") void setMode(modeBeforePlan(sessionId));
   };
 
   /**
@@ -273,6 +281,8 @@ export function Composer() {
     setPopover(null);
     const ok = await send(value, attachments);
     if (ok) {
+      rememberPrompt(value);
+      recall.current = null;
       setText("");
       setAttachments([]);
     }
@@ -338,6 +348,32 @@ export function Composer() {
         if (back.length > 0) setText((current) => [...back, current].filter((line) => line !== "").join("\n"));
       });
       return;
+    }
+
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const node = event.currentTarget;
+      const browsing = recall.current !== null && recall.current.list[recall.current.index] === text;
+      // Up starts from an empty box (or keeps going); inside the user's own text the arrows only move the caret.
+      if (event.key === "ArrowUp" && (browsing || text === "") && !text.slice(0, node.selectionStart ?? 0).includes("\n")) {
+        const state = browsing ? recall.current! : (() => {
+          const list = promptHistory(useSession.getState().parts.flatMap((p) => (p.kind === "user" ? [p.text] : [])));
+          return { list, index: list.length, draft: text };
+        })();
+        if (state.index > 0) {
+          event.preventDefault();
+          recall.current = { ...state, index: state.index - 1 };
+          setText(state.list[state.index - 1] ?? "");
+        }
+        return;
+      }
+      if (event.key === "ArrowDown" && browsing && !text.slice(node.selectionEnd ?? 0).includes("\n")) {
+        event.preventDefault();
+        const state = recall.current!;
+        const next = state.index + 1;
+        recall.current = next >= state.list.length ? null : { ...state, index: next };
+        setText(next >= state.list.length ? state.draft : state.list[next] ?? "");
+        return;
+      }
     }
 
     if (event.key === "Enter" && !event.shiftKey) {
