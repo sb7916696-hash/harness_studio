@@ -5,6 +5,21 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
+## 0a. 2026-11-27 owner UI session (newest; supersedes section 0 where they differ)
+
+Done and tested (lint, harness 498, providers 123, server 1569 passed / 31 skipped, security 66, e2e tasks/performance/autopilot/browser-context/ui-features, plus run/settings/working/router earlier the same day; pytest not re-run):
+`npm start` starts llama-server (below-normal priority) + OpenClaw Gateway and configures the harness (verified live once: brain ready after about 3 min; HARNESS_NO_BRAIN=1 skips); Windows no-browser setting fixed (needs `%s`); child processes hidden (`quiet-processes.ts`, not verified visually); router stall guard (`router/stall-guard.ts`: 90 s direct, 150 s agent, 300 s acting/desktop); connections automatic by default (owner decision; HARNESS_AUTO_CONNECT=0 restores opt-in); chat UI (Up recall, folded prompts, mode kept across Plan, rail rename, running app/model, duration/todo/token fixes, MCP only in Settings).
+
+NOT DONE, from the owner's list:
+1. Desktop apps are only connected when already open (autopilot desktop-wiring: "7 not open"), and routing needs a proved connection, so closed desktop apps are never used. Needs on-demand launch in the background when routed, with fallback from a CLI needing sign-in to the same product's desktop app. Test with owner present.
+2. Reuse one chat/session per connected app, recreate if deleted (check what desktop-agent/acp already do).
+3. One dedicated folder (history) for CLIs/desktop apps that demand a path.
+4. Chatbot apps: enumerate and use every model in their pickers.
+5. Lazy loading: start-up still prepares every agent and keeps all ACP sessions warm; load only the routed one, pre-load the fallback near a quota limit.
+6. Full in-harness browser (not URL-only) used by all browser tasks.
+7. Loading animations for slow panels.
+8. UI switch for automatic connections; verify live that no console window or browser tab appears.
+
 ## 0. CURRENT STATE (2026-11-26, latest) — SUPERSEDES the state/open-work parts of sections 2, 5, 6, 7
 
 Commits after the first handoff: `bd9fe4b` (type/lint fixes), `b143750` (**all work packages finished and verified**), `9dbfb4a`, `410e19a`, `d2114ef` (closed security open items: app `onClose` debuggable shutdown, `cmdJoin` quoting in `opencode-server` and `model-pool`, `runCliAgent` fullConsent guard, `planner.ts` remote-allow-origins), `c5225c9` (updated acceptance reports).

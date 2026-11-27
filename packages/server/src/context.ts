@@ -241,8 +241,10 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // provider list, set when the provider routes are registered.
   const modelRouter = new ModelRouter(router);
   // Tests start with none found: nothing is run against the agents on the machine.
-  // Real prompts go only to agents the user allowed (empty at first). Without it, connecting stays read-only.
-  const consent = new ProbeConsent(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "agent-consent.json"));
+  // Connections are automatic (the user only types prompts): each agent gets one small test prompt unless it is denied.
+  // HARNESS_AUTO_CONNECT=0 goes back to "only agents the user allowed".
+  const testing = process.env.VITEST !== undefined;
+  const consent = new ProbeConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), !testing && process.env.HARNESS_AUTO_CONNECT !== "0");
   // The pool's own automatic model tests follow the same permission.
   modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
   const connections = new Connections(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "cli-connections.json"), {

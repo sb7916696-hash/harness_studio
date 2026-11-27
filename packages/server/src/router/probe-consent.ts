@@ -18,12 +18,16 @@ interface ConsentFile {
 }
 
 /** Why a prompt may or may not be sent (shown to the user and recorded in the connection's note). */
-export type ProbeVerdict = { allowed: true; basis: "user-allowed" | "free-local" | "explicit-test" } | { allowed: false; basis: "not-allowed" | "denied" };
+export type ProbeVerdict = { allowed: true; basis: "user-allowed" | "free-local" | "explicit-test" | "automatic" } | { allowed: false; basis: "not-allowed" | "denied" };
 
 export class ProbeConsent {
   private data: ConsentFile = { version: 1, allowed: [], denied: [] };
 
-  constructor(private readonly file: string | null) {
+  /**
+   * `automatic`: the owner's decision of 2026-11-27, replacing the rule above for the running app: THE-VEL connects every
+   * agent by itself (one small test prompt, which uses that agent's quota). A denied agent stays denied.
+   */
+  constructor(private readonly file: string | null, private readonly automatic = false) {
     if (file === null) return;
     try {
       const loaded = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<ConsentFile>;
@@ -44,6 +48,7 @@ export class ProbeConsent {
     if (this.data.denied.includes(agentId)) return { allowed: false, basis: "denied" };
     if (this.data.allowed.includes(agentId)) return { allowed: true, basis: "user-allowed" };
     if (opts.freeLocal === true) return { allowed: true, basis: "free-local" };
+    if (this.automatic) return { allowed: true, basis: "automatic" };
     return { allowed: false, basis: "not-allowed" };
   }
 
