@@ -52,3 +52,9 @@ Side effect of the control runs: the owner was typing; because the test window t
 3. Windows PowerShell's managed UIA client shows classic Win32/WinForms edit boxes as unnamed, non-focusable panes, so the driver cannot see them.
 4. A value set that takes the foreground (WPF) keeps it until the run ends; keystrokes typed meanwhile can reach that window.
 5. Owner actions: sign in to Gemini; open a valid project in Freebuff; check the OpenCode allowance. Each still has its one message unused except OpenCode.
+
+## 2026-11-27: on-demand opening, ChatGPT (live, owner approved and watching)
+
+- Run 1: failed, nothing sent. The scan gives the Windows app execution alias (`WindowsApps\chatgpt-desktop.exe`): Node cannot check it as a file and the process is `ChatGPT.exe`. Fixed (`resolveAlias` in `router/desktop/index.ts`; the start failure reason is now reported).
+- Run 2: passed. ChatGPT was closed; the product path (`DesktopManager.stream`, on demand) opened it, connected over DevTools (probe answered PONG) and answered the prompt "ok". Total about 162 s: snapshot 21 s, reply to the probe 76 s, Enter did not send and Ctrl+Enter did. All ChatGPT processes had ended after the script's clean-up.
+- Not tested: through the harness server and web UI; a second prompt (expected faster: no probe, learned send key); other apps.

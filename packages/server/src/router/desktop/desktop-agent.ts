@@ -570,7 +570,8 @@ export class DesktopManager {
           if (second.ok) return second;
           return { ...second, reason: second.reason + " (a debuggable instance was started: " + l.reason + ")" };
         }
-        if (l.status === "NOT_DEBUGGABLE") return { ...first, reason: first.reason + " " + l.reason };
+        // Why it could not be started is what the user needs to read.
+        return { ...first, reason: first.reason + " " + (l.status === "NOT_DEBUGGABLE" ? l.reason : "(starting it failed: " + l.reason + ")") };
       } catch { /* a refusal or a failed start leaves the first result standing */ }
     }
     return first;

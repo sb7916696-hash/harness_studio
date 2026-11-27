@@ -1,6 +1,7 @@
 /**
  * Desktop apps as models: the DESKTOP transport (docs/engineering/DESKTOP_AGENTS.md).
  */
+import fs from "node:fs";
 import path from "node:path";
 import { APP_REGISTRY, type DiscoveredApp } from "../../desktop-scan.js";
 import { DesktopManager, type DesktopAppInfo, type DesktopManagerOptions } from "./desktop-agent.js";
@@ -27,6 +28,19 @@ export { discoverDebugEndpoints, launchDebuggable, shutdownLaunchedDebuggables, 
 /** The registry seed for the framework lookup (router/desktop/knowledge.ts). */
 const seedOf = (app: { id: string; desktop: { framework?: string } }) => ({ ...(app.desktop.framework !== undefined ? { framework: app.desktop.framework } : {}), source: app.id });
 
+/**
+ * A Windows "app execution alias" (a link under WindowsApps, e.g. chatgpt-desktop.exe) cannot be checked as a file, and the running
+ * program has another name. The link's target is the program to start and to look for.
+ */
+export function resolveAlias(file: string, readLink: (f: string) => string = (f) => fs.readlinkSync(f)): string {
+  try {
+    const target = readLink(file);
+    return /\.exe$/i.test(target) ? path.resolve(path.dirname(file), target) : file;
+  } catch {
+    return file;
+  }
+}
+
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppInfo[] {
   return () => {
@@ -36,9 +50,10 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[]): () => DesktopAppIn
       const hits = found.filter((f) => f.id === a.id);
       const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path);
       const hit = hits.find((f) => f.kind !== "cli" && isExe(f)) ?? hits.find(isExe) ?? hits[0];
-      const exe = a.desktop!.exe ?? (hit !== undefined && isExe(hit) ? path.basename(hit.path!) : null);
+      const program = hit !== undefined && isExe(hit) ? resolveAlias(hit.path!) : null;
+      const exe = a.desktop!.exe ?? (program !== null ? path.basename(program) : null);
       const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
-      return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: hit !== undefined && isExe(hit) ? hit.path : null };
+      return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: program };
     });
   };
 }

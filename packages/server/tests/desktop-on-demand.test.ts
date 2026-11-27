@@ -1,7 +1,7 @@
 /** A prompt may open an installed desktop app that is closed or not connected yet. In-memory chat window (mock): no real app is touched. */
 import type { HarnessModelRequest } from "@harness-studio/providers";
 import { afterAll, describe, expect, it } from "vitest";
-import { desktopAppsFrom, DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
+import { desktopAppsFrom, DesktopManager, ProfileStore, resolveAlias, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
 import type { DiscoveredApp } from "../src/desktop-scan.js";
 import { makeTestApp, type TestApp } from "./helpers.js";
 
@@ -140,5 +140,16 @@ describe("a product with both a command line and a desktop app", () => {
     const app = desktopAppsFrom(() => found)().find((a) => a.id === "freebuff");
     expect(app?.path).toBe("C:/Programs/Freebuff/Freebuff.exe");
     expect(app?.installed).toBe(true);
+  });
+});
+
+describe("Windows app execution aliases", () => {
+  it("starts and looks for the program the alias points at", () => {
+    expect(resolveAlias("C:/Users/x/WindowsApps/chat-desktop.exe", () => "C:/Program Files/WindowsApps/Chat_1/app/Chat.exe")).toMatch(/Chat_1.app.Chat\.exe$/);
+  });
+
+  it("leaves an ordinary program, or a link to something else, as it is", () => {
+    expect(resolveAlias("C:/apps/Chat.exe", () => { throw new Error("not a link"); })).toBe("C:/apps/Chat.exe");
+    expect(resolveAlias("C:/apps/Chat.exe", () => "C:/apps/folder")).toBe("C:/apps/Chat.exe");
   });
 });
