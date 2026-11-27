@@ -828,7 +828,9 @@ export class ModelRouter {
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
         // Desktop apps and workers answer all at once too, and driving a window takes time.
-        const stallMs = c.kind === "direct" ? this.stall.directMs : c.kind !== "cli-text" || c.acts ? this.stall.actingMs : this.stall.agentMs;
+        // A deep-reasoning model may think for a long time before its first word: the stronger the model, the longer it gets.
+        const patience = c.level === "max" || c.level === "extra" ? 3 : c.level === "high" ? 2 : 1;
+        const stallMs = patience * (c.kind === "direct" ? this.stall.directMs : c.kind !== "cli-text" || c.acts ? this.stall.actingMs : this.stall.agentMs);
         for await (const event of withStallGuard((attempt) => this.open(opened, withBrief, cwd, attempt, state.resolve, guard, state.key, prep?.launch, this.repairHooks(state, c, who)), signal, stallMs)) {
           if (!emitted && event.type === "error") {
             // From the error's status, structured kind and documented wording only.

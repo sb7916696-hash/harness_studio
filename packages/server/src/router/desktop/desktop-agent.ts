@@ -10,6 +10,7 @@
  *  - one run at a time over the whole screen (there is one foreground window), a stop control, hard timeouts;
  *  - what the app writes is untrusted data.
  */
+import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
 import crypto from "node:crypto";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { parseReply, textModePrompt } from "../cli-text.js";
@@ -592,6 +593,8 @@ export class DesktopManager {
         result = await this.exclusive(id, opts.signal, async (signal) => {
           try {
             const { win, exe } = await this.windowFor(id);
+            // With automatic connections the test message goes into a chat of its own, not into whatever the user has open.
+            if (this.o.onDemand?.() === true) await ensureHarnessChat(this.o.driver, win, this.o.profiles.get(id)?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200 }).catch(() => undefined);
             return await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}) });
           } catch (e) {
             const code = e instanceof DesktopRunError ? e.code : "ERROR";
@@ -606,7 +609,7 @@ export class DesktopManager {
     }
     if (result.ok && result.profile !== undefined) {
       const keep = this.o.profiles.get(id);
-      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}) });
+      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chat !== undefined ? { chat: keep.chat } : {}) });
     }
     this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages });
     this.changed();
@@ -696,17 +699,41 @@ export class DesktopManager {
       return;
     }
     const title = this.titles.get(id);
-    const prompt = (title !== undefined ? "Task: " + title.replace(/\s+/g, " ").slice(0, 120) + "\n" : "") + desktopPrompt(req);
+    const asked = (title !== undefined ? "Task: " + title.replace(/\s+/g, " ").slice(0, 120) + "\n" : "") + desktopPrompt(req);
+    // The prompt as it is really sent: a new chat of THE-VEL's gets its marker as the first line.
+    let prompt = asked;
     let reply: string;
+    const name = this.app(id)?.name ?? id;
+    // What the app is doing, said as it happens: the work below runs while these lines are passed on.
+    const progress: string[] = [];
+    let settled = false;
     try {
-      reply = await this.exclusive(id, signal, async (s) => {
+      const work = this.exclusive(id, signal, async (s) => {
         // A connected app the user has closed is started again.
         const { win } = this.o.onDemand?.() === true ? await this.openWindow(id, s) : await this.windowFor(id);
-        const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, newChatShortcut: opts.newChat === true ? (profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null) : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
-        // What worked this time is kept (a send way that changed, a new quiet period).
-        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}) });
+        const ownChat = this.o.onDemand?.() === true;
+        const shortcut = profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null;
+        let marker = profile.chat?.marker ?? null;
+        if (ownChat) {
+          const chat = await ensureHarnessChat(this.o.driver, win, profile.chat ?? null, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, fresh: opts.newChat === true });
+          if (chat.state === "new") {
+            marker = newMarker();
+            prompt = marker + "\n" + asked;
+            progress.push("started a new chat for UNIVERSAL-HARNESS");
+          } else if (chat.state === "current") progress.push("no new-chat control found: using the open chat");
+          else progress.push("continuing the UNIVERSAL-HARNESS chat");
+        }
+        const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, onProgress: (line) => progress.push(line), newChatShortcut: !ownChat && opts.newChat === true ? shortcut : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
+        // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).
+        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: chatMemory(marker, prompt, learned.reply) } : {}) });
         return learned.reply;
       });
+      void work.then(() => (settled = true), () => (settled = true));
+      while (!settled) {
+        await Promise.race([work.catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 250))]);
+        for (const line of progress.splice(0)) yield { type: "thinking-delta", text: name + ": " + line + "\n" };
+      }
+      reply = await work;
     } catch (e) {
       if (signal.aborted) return;
       const err = e instanceof DesktopRunError ? e : new DesktopRunError("ERROR", (e as Error).message);

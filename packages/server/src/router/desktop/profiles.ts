@@ -27,6 +27,8 @@ export interface DesktopProfile {
   /** Only when learned from the UI or given as data in app-registry.json; never guessed. */
   newChatShortcut: string | null;
   newChatButton?: ControlHint;
+  /** THE-VEL's own chat in this app (harness-chat.ts). */
+  chat?: { marker: string; anchors: string[] };
   modelPicker?: ControlHint;
   effortControl?: ControlHint;
   /** Largest message that went in whole, when one was tried. */

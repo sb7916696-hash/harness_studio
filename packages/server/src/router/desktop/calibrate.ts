@@ -2,6 +2,7 @@
  * Talking to a chat window, generically: `converse` sends one message and reads the reply, `calibrate` proves it with a
  * harmless probe and works out the profile. Both go only through the DesktopDriver; they never click anything found in a reply.
  */
+import { describeActivity, readActivity } from "./activity.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
 import { chooseWindow, chromeNames, contentLines, extractReply, findInput, LIMIT_TEXT, looksBusy, looksSent, matchInput, norm, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
 import type { DesktopProfile } from "./profiles.js";
@@ -38,6 +39,9 @@ export interface AltReader {
   readonly sawText: boolean;
 }
 
+const BUSY_TIMEOUT_FACTOR = 4;
+const PROGRESS_EVERY_MS = 15_000;
+
 export interface ConverseOptions {
   signal?: AbortSignal;
   timing?: Partial<Timing>;
@@ -46,6 +50,8 @@ export interface ConverseOptions {
   /** Start a fresh chat first, with this shortcut (only when the profile or the registry has one). */
   newChatShortcut?: string | null;
   onStage?: (s: Stage) => void;
+  /** Told now and then what the app is doing while its answer is not finished. */
+  onProgress?: (line: string) => void;
   /** No focus change and no key: the prompt goes in through the value pattern and is sent by invoking a send control. Fails (NO_SEND) when that is not possible. */
   background?: boolean;
   /** Called while the window shows no text (an app with accessibility off): asks it for its accessibility tree. */
@@ -268,6 +274,10 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   let lastAlt: { text: string; via: "clipboard" | "ocr" } | null = null;
   const altAfterMs = opts.altAfterMs ?? Math.min(8000, Math.floor(timing.replyTimeoutMs / 3));
   const quietMs = Math.max(profile?.quietMs ?? 0, timing.quietMs);
+  // A model that is still visibly working (deep reasoning, research) gets far longer than one that went silent.
+  const busyLimitMs = timing.replyTimeoutMs * BUSY_TIMEOUT_FACTOR;
+  let said = "";
+  let saidAt = started;
   while (true) {
     await sleep(timing.pollMs, signal);
     const s = await guarded(driver.snapshot(win));
@@ -296,7 +306,17 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
       lastChange = Date.now();
     }
     if (last !== "" && Date.now() - lastChange >= quietMs && !looksBusy(s.nodes)) break;
-    if (Date.now() - started > timing.replyTimeoutMs) {
+    const activity = readActivity(s.nodes, before, prompt);
+    if (opts.onProgress !== undefined) {
+      const doing = activity.status ?? (last !== "" ? "writing" : activity.busy ? "working" : "");
+      if ((doing !== said && Date.now() - saidAt >= timing.pollMs * 4) || Date.now() - saidAt >= PROGRESS_EVERY_MS) {
+        said = doing;
+        saidAt = Date.now();
+        opts.onProgress(describeActivity(activity, last.length, Date.now() - started));
+      }
+    }
+    const working = activity.busy || (last !== "" && Date.now() - lastChange < 30_000);
+    if (Date.now() - started > (working ? busyLimitMs : timing.replyTimeoutMs)) {
       timedOut = true;
       break;
     }

@@ -316,7 +316,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     return;
   }
   const baseTask = textModePrompt(req, structured, way?.mayAct === true);
-  const once = async (task: string, more: string[] = []): Promise<void> => {
+  const once = async function* (task: string, more: string[] = []): AsyncGenerator<ProviderEvent> {
     reply = "";
     exit = null;
     const sandbox = createRunSandbox({ taskId: crypto.randomUUID(), agentId });
@@ -326,20 +326,28 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
       // Read-only: it may look at files to understand them, but THE-VEL does every change. `env` is the
       // sandbox's (its config and history files, TEMP); runHeadless applies it when its request has `env`.
       const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) + more.length > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? []), ...more] } : {}), ...(more.length > 0 ? { approvedArgs: more } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
+      // A long answer shows that it is coming: said only when there is new output, so a hung program stays silent.
+      let toldAt = Date.now();
       for await (const chunk of run(request)) {
-        if (chunk.type === "text") reply += chunk.text;
+        if (chunk.type === "text") {
+          reply += chunk.text;
+          if (Date.now() - toldAt >= 10_000) {
+            toldAt = Date.now();
+            yield { type: "thinking-delta", text: agentId + ": working, " + reply.length + " characters of output so far\n" };
+          }
+        }
         else if (chunk.type === "exit") exit = { code: chunk.code, stderr: chunk.stderr };
       }
     } finally {
       sandbox.dispose();
     }
   };
-  await once(baseTask);
+  yield* once(baseTask);
   // The app asked for approval: a flag that answers it is applied only through the router's gate (wayMayAct + consent), once, fresh.
   if (!signal.aborted && launch?.approvalGate !== undefined && APPROVAL_RE.test(reply)) {
     const gate = launch.approvalGate();
     launch.onNote?.("the app asked for approval: " + gate.reason);
-    if (gate.allowed) await once(baseTask, gate.args);
+    if (gate.allowed) yield* once(baseTask, gate.args);
   }
   // The app said it could not reach the files (or the like): exactly one more FRESH call that supplies them, never a loop.
   if (!signal.aborted && launch?.supply !== undefined && reportedFailure(reply, exit?.code ?? 0) === null) {
@@ -350,7 +358,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
         supplied = await launch.supply();
       } catch { /* nothing to supply: the retry still says what is handled */ }
       launch.onNote?.("the app said it could not reach " + missing.join(", ") + ": THE-VEL supplied it in one more fresh call");
-      await once(baseTask + "\n\n" + retryMessage(missing, supplied));
+      yield* once(baseTask + "\n\n" + retryMessage(missing, supplied));
     }
   }
   if (signal.aborted) return;
