@@ -1,0 +1,58 @@
+{
+  "app": "aider",
+  "task": "website",
+  "kind": "cli",
+  "brain": {
+    "decisions": 1,
+    "fallbacks": 0
+  },
+  "status": "no-files",
+  "ms": 172204,
+  "buildMs": 18221,
+  "connection": {
+    "transport": "CLI-HEADLESS",
+    "way": "no read-only mode · <tool_call> text · prompt inline",
+    "model": null,
+    "answeredModel": "qwen3.5-4b",
+    "tried": [
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "aider.exe --message <prompt> --no-auto-commits --no-suggest-shell-commands --dry-run",
+        "ok": false,
+        "ms": 17358,
+        "error": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "aider.exe --message <prompt> --no-auto-commits --no-suggest-shell-commands --dry-run",
+        "ok": false,
+        "ms": 33766,
+        "error": "Answered without a command: Can't initialize prompt toolkit: No Windows console found. Are you running cmd.exe? Can't initialize prompt toolkit: No Windows console found. Are you runnin",
+        "answeredModel": null
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+        "transport": "CLI-HEADLESS",
+        "command": "(injected: flag, documented)",
+        "ok": true,
+        "ms": 47660
+      }
+    ],
+    "connectMs": 151448
+  },
+  "activity": {
+    "updates": 2,
+    "longestSilentMs": 9028,
+    "firstMs": 3012
+  },
+  "files": [],
+  "check": "node:fs:483\r\n    return binding.readFileUtf8(path, stringToFlags(options.flag));\r\n                   ^\r\n\r\nError: ENOENT: no such file or directory, open 'C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-LJnapw\\project\\index.html'\r\n    at Object.readFileSync (node:fs:483:20)\r\n    at file:///C:/Users/sb791/AppData/Local/Temp/uh-build-LJnapw/project/check.mjs:3:17\r\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\r\n    at async node:internal/modules/esm/loader:647:26\r\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: 'C:\\\\Users\\\\sb791\\\\AppData\\\\Local\\\\Temp\\\\uh-build-LJnapw\\\\project\\\\index.html'\r\n}\r\n\r\nNode.js v24.22.1",
+  "toolCalls": [],
+  "deniedApprovals": [],
+  "finalText": "Provider stream error: No model can take this step. Left out: not connected (no proved way in) (9): Codex CLI, Claude Code, Freebuff, Qwen Code, …; would edit files itself, and direct file access is off (3): Aider, vibe (found by its --help), GitHub Copilot CLI. (invalid_request)",
+  "thinking": "",
+  "workspace": "C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-LJnapw\\project"
+}

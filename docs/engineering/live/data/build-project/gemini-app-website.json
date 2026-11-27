@@ -1,0 +1,14 @@
+{
+  "app": "gemini-app",
+  "task": "website",
+  "kind": "desktop",
+  "status": "not-connected",
+  "connection": {
+    "ok": false,
+    "status": "not-running",
+    "reason": "not running: no visible window of Gemini.exe (start the app and sign in) Gemini.exe did not open a DevTools port within 20 s (it may not be an Electron/Chromium app, or it ignores the flag).",
+    "stages": [],
+    "at": 1795792456903
+  },
+  "ms": 79566
+}

@@ -11,6 +11,8 @@ import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/provide
 const INTENT = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i shall|let me|let(?:'|’)s|i(?:'|’)d (?:start|begin|first)|i would (?:start|begin|first|need to)|i can (?:now )?(?:start|begin|proceed|go ahead|apply|implement|make)|going to|next,? i|first,? i|plan only|once you (?:approve|confirm))\b/i;
 const DONE = /\b(?:done|completed?|finished|created|updated|wrote|written|added|fixed|implemented|applied|removed|renamed|here(?:'|’)s|here is|here are|i(?:'|’)ve|i have|the (?:answer|result) is|all set|tests? pass(?:ed)?)\b/i;
 const APPROVAL_ASK = /\b(?:approve|approval)\b/i;
+/** A plan held back until the user clicks or says something ("Please review the plan and click Proceed"): nothing was done. */
+const PLAN_WAIT = /\bplan (?:is )?(?:now )?ready (?:for (?:your )?review|to review)\b|\breview (?:the|this|my) plan\b|\bapprove (?:the|this|my) plan\b|\bclick [*"“]*proceed\b|\b(?:say|reply with) ["“](?:looks good|proceed|go ahead)["”]/i;
 const REFUSAL = /\b(?:plan mode|read-?only mode|can(?:'|’)?t (?:write|edit|modify|create)|cannot (?:write|edit|modify|create)|not able to (?:write|edit|modify))\b/i;
 
 /** Every intent-only failure's detail starts with this (repair.ts recognises it; the router's fallback shows it as the reason). */
@@ -24,7 +26,7 @@ export function intentOnlyReason(text: string): string | null {
   const t = text.trim();
   if (t === "") return null; // an empty reply is handled (as an error) by the stream itself
   if (REFUSAL.test(t) && t.length <= SHORT) return "it said it could not act (a mode that blocks its own tools) and made no tool call";
-  if (APPROVAL_ASK.test(t) && INTENT.test(t) && t.length <= LONG) return "it asked for approval of a plan and made no tool call";
+  if (t.length <= LONG && (PLAN_WAIT.test(t) || (APPROVAL_ASK.test(t) && INTENT.test(t)))) return "it asked for approval of a plan and made no tool call";
   if (INTENT.test(t) && !DONE.test(t) && t.length <= SHORT) return "it only said what it will do and made no tool call";
   return null;
 }

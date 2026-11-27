@@ -1,0 +1,74 @@
+{
+  "app": "codex",
+  "task": "website",
+  "status": "not-connected",
+  "connection": {
+    "agentId": "codex",
+    "name": "Codex CLI",
+    "agentVersion": "codex-cli 0.160.1",
+    "at": 1795790863296,
+    "finder": 11,
+    "state": "needs sign-in",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "Needs sign-in: an empty token 2026-11-27T14:45:38.991735Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an emp Its own settings send every prompt to openrouter (model openrouter/free), which runs on an API key: that provider is what answers.",
+    "tried": [
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral --output-schema <schema file>",
+        "ok": false,
+        "ms": 126684,
+        "error": "an empty token 2026-11-27T14:45:38.991735Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral",
+        "ok": false,
+        "ms": 40727,
+        "error": "an empty token 2026-11-27T14:46:20.448143Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral --output-schema <schema file>",
+        "ok": false,
+        "ms": 31250,
+        "error": "an empty token 2026-11-27T14:46:51.970831Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · <tool_call> text · prompt in a file",
+        "transport": "CLI-HEADLESS",
+        "command": "codex.cmd exec --skip-git-repo-check --sandbox read-only <prompt> --ephemeral",
+        "ok": false,
+        "ms": 24258,
+        "error": "an empty token 2026-11-27T14:47:16.300685Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token",
+        "answeredModel": null
+      },
+      {
+        "way": "--sandbox read-only · JSON shape (file) · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+        "transport": "CLI-HEADLESS",
+        "command": "(injected: flag, documented)",
+        "ok": false,
+        "ms": 25879,
+        "error": "an empty token 2026-11-27T14:47:41.981643Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token"
+      }
+    ],
+    "localModel": {
+      "state": "not used",
+      "endpoint": "http://127.0.0.1:8089/v1",
+      "note": "tried against the local endpoint: an empty token 2026-11-27T14:47:41.981643Z ERROR codex_login::auth::manager: Failed to resolve external auth: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token ERROR: provider auth command `powershell` produced an empty token"
+    },
+    "approvalFlags": [
+      "--ask-for-approval"
+    ]
+  },
+  "ms": 339022
+}

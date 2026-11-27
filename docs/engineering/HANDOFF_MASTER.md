@@ -5,6 +5,11 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
+## 0c. 2026-11-27 night: all remaining apps tested through the OpenClaw brain (newest)
+
+LIVE website build + independent check PASS: opencode (CLI), opencode-desktop, copilot-cli and auto-vibe (the last two only with `--allow-edit`, owner approved for the temporary test folder; in normal use they need the per-app direct-edit switch). Application task also passed for opencode.
+Not passed: antigravity-cli (gemini keeps asking to approve a plan because ACP puts it in plan mode; the guard now catches it and falls back, which picked Claude Opus inside Antigravity and timed out: OPEN, choose a non-plan read-only mode; owner does not want Claude models used in tests); aider (acting way only, direct edit not approved for it); codex, claude-code, gemini-cli, auggie, iflow, freebuff CLI (not signed in); qwen-code, goose, ChatGPT desktop (no credit); freebuff desktop (no message box); gemini-app (ignores the DevTools flag; needs sign-in); cat-claw-code-agent (not installed).
+
 ## 0b. 2026-11-27 evening (newest)
 
 LIVE through OpenClaw (Qwen 3.5 4B brain, `scripts/live/build-project.mjs`, which now requires the brain unless --no-brain): OpenCode CLI website PASS with one repair round (brain 2 decisions, 0 fallbacks, 176 s); OpenCode desktop website PASS (opened by the harness, about 416 s); OpenCode CLI application PASS (earlier, rule routing); ChatGPT needs-payment. Desktop apps THE-VEL starts are now hidden (`router/desktop/hidden-launch.ts`, HARNESS_SHOW_APPS=1 shows them; hiding verified on a throwaway Chrome fixture; not watched on a real AI app). Remaining features built (lazy loading, history folder, loading states, browser, auto-connect switch). Verification: lint, harness 537, providers 123, server 1630/31 skipped, security 66, e2e run/desktop/router/autopilot/remaining-features (others passed earlier the same day); pytest not re-run.

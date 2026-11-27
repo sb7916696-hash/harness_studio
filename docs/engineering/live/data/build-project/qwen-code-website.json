@@ -1,0 +1,61 @@
+{
+  "app": "qwen-code",
+  "task": "website",
+  "status": "not-connected",
+  "connection": {
+    "agentId": "qwen-code",
+    "name": "Qwen Code",
+    "agentVersion": "0.27.0",
+    "at": 1795791132967,
+    "finder": 11,
+    "state": "quota exhausted",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": "z-ai/glm-4.5-air:free(openai)",
+    "unavailable": {
+      "state": "BILLING_REQUIRED",
+      "until": 1795812722093,
+      "reason": "Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Qwen Code: no credit on the account; add credit or raise its limit, checked again 28/11/2026, 2:22:02 am (Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air).",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "qwen.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 32777,
+        "error": "Internal error: 404 This model is unavailable for free. The paid version is available now - use this slug instead: z-ai/glm-4.5-air",
+        "answeredModel": "z-ai/glm-4.5-air:free(openai)"
+      },
+      {
+        "way": "--approval-mode default · JSON shape · prompt inline + local endpoint http://127.0.0.1:8089/v1",
+        "transport": "CLI-HEADLESS",
+        "command": "(injected: flag, documented)",
+        "ok": false,
+        "ms": 10799,
+        "error": "Missing API key for OpenAI-compatible auth. Set settings.security.auth.apiKey, or set the 'OPENAI_API_KEY' environment variable."
+      }
+    ],
+    "localModel": {
+      "state": "not used",
+      "endpoint": "http://127.0.0.1:8089/v1",
+      "note": "tried against the local endpoint: Missing API key for OpenAI-compatible auth. Set settings.security.auth.apiKey, or set the 'OPENAI_API_KEY' environment variable."
+    },
+    "approvalFlags": [
+      "-y",
+      "--approval-mode"
+    ]
+  },
+  "ms": 95803
+}

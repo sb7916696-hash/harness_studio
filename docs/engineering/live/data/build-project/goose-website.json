@@ -1,0 +1,45 @@
+{
+  "app": "goose",
+  "task": "website",
+  "status": "not-connected",
+  "connection": {
+    "agentId": "goose",
+    "name": "Goose",
+    "agentVersion": "1.57.0",
+    "at": 1795791206725,
+    "finder": 11,
+    "state": "quota exhausted",
+    "transport": "CLI-ACP",
+    "way": {
+      "id": "ACP · live session · own changes refused · <tool_call> text",
+      "args": [],
+      "inline": true,
+      "structured": false,
+      "transport": "CLI-ACP"
+    },
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": "claude-haiku-5-5",
+    "unavailable": {
+      "state": "BILLING_REQUIRED",
+      "until": 1795812806711,
+      "reason": "Please add credits to your account, then resend your message to continue.",
+      "scope": "account",
+      "basis": "assumed"
+    },
+    "note": "Goose: no credit on the account; add credit or raise its limit, checked again 28/11/2026, 2:23:26 am (Please add credits to your account, then resend your message to continue.).",
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "goose.exe acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 19642,
+        "error": "Please add credits to your account, then resend your message to continue.",
+        "answeredModel": "claude-haiku-5-5"
+      }
+    ],
+    "approvalFlags": []
+  },
+  "ms": 73227
+}

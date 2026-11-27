@@ -1,0 +1,39 @@
+{
+  "app": "freebuff",
+  "task": "website",
+  "kind": "desktop",
+  "status": "not-connected",
+  "connection": {
+    "ok": false,
+    "status": "failed",
+    "reason": "no message box found in the window: nothing was typed (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:23053)",
+    "stages": [
+      {
+        "stage": "find window",
+        "ok": true,
+        "detail": "\"Freebuff Desktop\" (pid 32388)",
+        "ms": 870
+      },
+      {
+        "stage": "foreground",
+        "ok": true,
+        "detail": "the app's window is in front",
+        "ms": 0
+      },
+      {
+        "stage": "snapshot",
+        "ok": true,
+        "detail": "39 controls, 12 text lines",
+        "ms": 11
+      },
+      {
+        "stage": "error",
+        "ok": false,
+        "detail": "NO_INPUT: no message box found in the window: nothing was typed",
+        "ms": 0
+      }
+    ],
+    "at": 1795792395926
+  },
+  "ms": 74967
+}

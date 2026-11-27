@@ -6,7 +6,8 @@
  *   node scripts/live/build-project.mjs --app <id> [--task website|application] [--minutes 12] [--list] [--no-brain]
  *
  * The routing brain is OpenClaw with the local model: start it first (`node scripts/stack.mjs start --no-harness`). Without it
- * the run stops, unless --no-brain asks for rule-based routing.
+ * the run stops, unless --no-brain asks for rule-based routing. --allow-edit lets the target app edit the temporary project
+ * itself, for this run only (nothing is saved; the app's saved settings are untouched).
  *
  * --list prints the apps that can be targeted, sends nothing. Needs `npm run build`. Commands the model asks to run are denied
  * (only file edits are accepted). Result: docs/engineering/live/data/build-project/<app>-<task>.json
@@ -154,7 +155,7 @@ try {
     console.log("desktop apps:", ctx.desktop.view().filter((v) => v.installed).map((v) => v.id + (v.running ? " (running)" : "")).join(", ") || "none");
     await finish(null, 0);
   }
-  const isDesktop = ctx.desktop.app(target) !== undefined && !ctx.modelPool.view().agents.some((a) => a.agentId === target);
+  const isDesktop = ctx.desktop.app(target) !== undefined && (process.argv.includes("--desktop") || !ctx.modelPool.view().agents.some((a) => a.agentId === target));
   if (!isDesktop) {
     const agent = ctx.modelPool.view().agents.find((a) => a.agentId === target);
     const { scannedAgents } = await import(dist("routes/router.js"));
@@ -193,6 +194,11 @@ try {
     connectMs = Date.now() - t0;
     log("connection:", r.status, r.reason.slice(0, 200));
     if (!r.ok) await finish({ app: target, task, kind: "desktop", status: "not-connected", connection: r, ms: Date.now() - t0 }, 1);
+  }
+  if (process.argv.includes("--allow-edit")) {
+    // In memory only: the user's "direct file access" setting is neither read as granted nor changed.
+    ctx.modelRouter.setPolicy({ mayActDirectly: (agentId) => agentId === target });
+    log("direct file access allowed for", target, "in the temporary project, this run only");
   }
   // The router may only pick the chosen app, so the result is that app's.
   const rank = ctx.modelRouter.rank.bind(ctx.modelRouter);

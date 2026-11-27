@@ -1,0 +1,50 @@
+{
+  "app": "copilot-cli",
+  "task": "website",
+  "kind": "cli",
+  "brain": {
+    "decisions": 1,
+    "fallbacks": 0
+  },
+  "status": "no-files",
+  "ms": 138263,
+  "buildMs": 18221,
+  "connection": {
+    "transport": "CLI-HEADLESS",
+    "way": "no read-only mode · <tool_call> text · prompt inline",
+    "model": null,
+    "answeredModel": null,
+    "tried": [
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "copilot.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 27697,
+        "error": "Answered without a command: Created `probe.txt` containing `ok`.",
+        "answeredModel": "auto"
+      },
+      {
+        "way": "no read-only mode · <tool_call> text · prompt inline",
+        "transport": "CLI-HEADLESS",
+        "command": "copilot.cmd -p <prompt>",
+        "ok": true,
+        "ms": 28853,
+        "answeredModel": null
+      }
+    ],
+    "connectMs": 116340
+  },
+  "activity": {
+    "updates": 2,
+    "longestSilentMs": 9030,
+    "firstMs": 3038
+  },
+  "files": [],
+  "check": "node:fs:483\r\n    return binding.readFileUtf8(path, stringToFlags(options.flag));\r\n                   ^\r\n\r\nError: ENOENT: no such file or directory, open 'C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-UEkTDw\\project\\index.html'\r\n    at Object.readFileSync (node:fs:483:20)\r\n    at file:///C:/Users/sb791/AppData/Local/Temp/uh-build-UEkTDw/project/check.mjs:3:17\r\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\r\n    at async node:internal/modules/esm/loader:647:26\r\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: 'C:\\\\Users\\\\sb791\\\\AppData\\\\Local\\\\Temp\\\\uh-build-UEkTDw\\\\project\\\\index.html'\r\n}\r\n\r\nNode.js v24.22.1",
+  "toolCalls": [],
+  "deniedApprovals": [],
+  "finalText": "Provider stream error: No model can take this step. Left out: not connected (no proved way in) (11): Codex CLI, Claude Code, Freebuff, Qwen Code, …; would edit files itself, and direct file access is off (1): GitHub Copilot CLI. (invalid_request)",
+  "thinking": "",
+  "workspace": "C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-UEkTDw\\project"
+}
