@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { CliRouterView, RouterView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { AutopilotLine } from "./AutopilotTab";
 import { QuotaPanel } from "./QuotaPanel";
 import { RankingPanel } from "./RankingPanel";
@@ -14,8 +14,9 @@ export function LiveTab() {
   const toastNow = useApp((s) => s.toastNow);
   const [state, setState] = useState<CliRouterView | null>(null);
   const [settings, setSettings] = useState<RouterView | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
-    void api.cliRouter().then(setState).catch(() => undefined);
+    void api.cliRouter().then((s) => { setState(s); setFailure(null); }).catch((e: unknown) => setFailure(errorText(e)));
     void api.router().then(setSettings).catch(() => undefined);
   }, []);
   useEffect(() => {
@@ -23,7 +24,16 @@ export function LiveTab() {
     const timer = window.setInterval(load, 3000);
     return () => window.clearInterval(timer);
   }, [load]);
-  if (state === null) return null;
+  if (state === null) {
+    return (
+      <section className="flex flex-col gap-1.5" data-testid="router-cli">
+        <AutopilotLine />
+        <QuotaPanel />
+        <RankingPanel />
+        <Skeleton label="Reading the router…" rows={4} testId="live-skeleton" error={failure} onRetry={load} />
+      </section>
+    );
+  }
   const LEVEL_TONE = { easy: "ok", medium: "accent", hard: "warn" } as const;
   return (
     <section className="flex flex-col gap-1.5" data-testid="router-cli">

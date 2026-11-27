@@ -10,12 +10,15 @@
  * THE-VEL stays the head: the agent's requests to edit, delete or run anything are refused (reading
  * and searching are allowed, they change nothing), and a refusal no longer ends the turn with an
  * empty answer as it does in headless mode: the agent carries on and replies with commands that
- * THE-VEL runs with its own tools, permissions and checkpoints.
+ * THE-VEL runs with its own tools, permissions and checkpoints. A file change it asked for with its
+ * own tool is taken as such a command (proposedCommands).
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import type { CanonicalMessage } from "@harness-studio/shared";
-import { AcpClient } from "../acp.js";
+import { AcpClient, inside } from "../acp.js";
 import { acpCommand, agentEnv, OPENCODE_BRAIN_AGENT } from "../agents.js";
 import { parseReply, parseStructured, textModePrompt } from "./cli-text.js";
 import { createRunSandbox } from "./run-sandbox.js";
@@ -29,6 +32,63 @@ const SAFE_KINDS = new Set(["read", "search", "think", "fetch"]);
 const IDLE_CLOSE_MS = 3 * 60 * 60_000;
 const MAX_LIVE = 8;
 
+/** One file change an agent asked to make with its own tool, as the THE-VEL command that does the same. */
+export interface ProposedCommand {
+  name: "Write" | "Edit";
+  file: string;
+  args: Record<string, unknown>;
+}
+
+const textOf = (o: Record<string, unknown>, ...keys: string[]): string | undefined => {
+  for (const k of keys) if (typeof o[k] === "string") return o[k] as string;
+  return undefined;
+};
+
+const onDisk = (file: string): string | null => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The THE-VEL commands that do what a refused `edit` request wanted: from the protocol's diff content (`path`, `oldText`,
+ * `newText`), else from the tool's input. Only a change that can be read without guessing, inside the workspace, not a secret
+ * file, with a tool THE-VEL offered in this step (none in plan mode). Anything else yields nothing and stays refused.
+ */
+export function proposedCommands(req: { kind: string; rawInput?: unknown; content?: unknown }, cwd: string, offered: ReadonlySet<string>): ProposedCommand[] {
+  if (req.kind !== "edit") return [];
+  const out: ProposedCommand[] = [];
+  const add = (file: string, before: string | undefined, after: string, whole: boolean): void => {
+    let full: string;
+    try {
+      full = inside(cwd, file);
+    } catch {
+      return;
+    }
+    const now = onDisk(full);
+    // A whole new text: the file is new or empty, the tool said it writes the whole file, or the old text given is all of it.
+    if (whole || ((before === undefined || before === "") && (now === null || now === "")) || (before !== undefined && before !== "" && now === before)) {
+      if (offered.has("Write")) out.push({ name: "Write", file: full, args: { file_path: full, content: after } });
+    } else if (before !== undefined && before !== "" && now !== null && now.split(before).length === 2) {
+      if (offered.has("Edit")) out.push({ name: "Edit", file: full, args: { file_path: full, old_string: before, new_string: after } });
+    }
+  };
+  const input = typeof req.rawInput === "object" && req.rawInput !== null ? (req.rawInput as Record<string, unknown>) : {};
+  const diffs = (Array.isArray(req.content) ? (req.content as Array<Record<string, unknown>>) : []).filter((d) => d?.type === "diff" && typeof d.path === "string" && typeof d.newText === "string");
+  for (const d of diffs) add(d.path as string, typeof d.oldText === "string" ? d.oldText : undefined, d.newText as string, false);
+  if (diffs.length > 0) return out;
+  const file = textOf(input, "file_path", "filePath", "filepath", "path");
+  if (file === undefined) return [];
+  const content = textOf(input, "content");
+  const oldString = textOf(input, "old_string", "oldString");
+  const newString = textOf(input, "new_string", "newString");
+  if (content !== undefined) add(file, undefined, content, true);
+  else if (oldString !== undefined && newString !== undefined && input.replaceAll !== true && input.replace_all !== true) add(file, oldString, newString, false);
+  return out;
+}
+
 interface Brain {
   client: AcpClient;
   cwd: string;
@@ -38,7 +98,18 @@ interface Brain {
   idle: NodeJS.Timeout | null;
   /** Thoughts and refusals of the step in progress, streamed to the user. */
   progress: Array<{ kind: "thought" | "note"; text: string }>;
+  /** Characters of the reply received for the step in progress: the reply itself is parsed only at the end. */
+  written: number;
+  /** The names of THE-VEL's tools offered in this step, and the file changes the agent asked to make itself (refused, then run by THE-VEL). */
+  offered: Set<string>;
+  proposed: ProposedCommand[];
   wake: (() => void) | null;
+}
+
+/** How often a long reply says it is still arriving. */
+let progressEveryMs = 10_000;
+export function useAcpProgressInterval(ms: number): void {
+  progressEveryMs = ms;
 }
 
 /** How an agent's ACP command is found (tests point it at a stand-in agent). */
@@ -137,7 +208,7 @@ async function brainFor(key: string, agentId: string, cwd: string): Promise<{ br
 }
 
 async function openBrain(agentId: string, cwd: string): Promise<Brain> {
-  const brain: Brain = { client: null as unknown as AcpClient, cwd, sent: 0, model: null, idle: null, progress: [], wake: null };
+  const brain: Brain = { client: null as unknown as AcpClient, cwd, sent: 0, model: null, idle: null, progress: [], written: 0, offered: new Set(), proposed: [], wake: null };
   const push = (p: { kind: "thought" | "note"; text: string }) => {
     brain.progress.push(p);
     brain.wake?.();
@@ -148,12 +219,20 @@ async function openBrain(agentId: string, cwd: string): Promise<Brain> {
     "read",
     (p) => {
       if (p.kind === "thought") push({ kind: "thought", text: p.text });
+      else if (p.kind === "message") brain.written += p.text.length;
       // The client reports each of the agent's own tool requests it answered; refusals are shown.
       else if (p.kind === "tool" && p.text.startsWith("Refused: ")) push({ kind: "note", text: "Refused " + p.text.slice(9) + " (THE-VEL runs every change itself)" });
     },
     // Reading and searching change nothing; everything else is THE-VEL's job.
     async (req) => SAFE_KINDS.has(req.kind),
   );
+  // A file change the agent tries with its own tool is refused like the rest, and what it wanted to change becomes THE-VEL's
+  // command: many models use their own tools whatever they are told.
+  brain.client.onRefused = (req) => {
+    const wanted = proposedCommands(req, brain.cwd, brain.offered);
+    brain.proposed.push(...wanted);
+    for (const w of wanted) push({ kind: "note", text: "Taken as THE-VEL's own command: " + w.name + " " + w.file + " (it runs with THE-VEL's permissions)" });
+  };
   // One harness-owned directory per live session (its config, history files, TEMP), removed when the
   // session closes. The session itself is always `session/new` (acp.ts): THE-VEL never loads,
   // resumes or lists a session the user made.
@@ -207,7 +286,6 @@ function newPart(messages: CanonicalMessage[], from: number): string {
  */
 export async function* acpBrainStream(sessionKey: string, agentId: string, model: string | null, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
   const key = sessionKey + "|" + agentId;
-  let started = false;
   let brain: Brain;
   let fresh: boolean;
   try {
@@ -225,6 +303,9 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   }
   yield { type: "answered-by", appId: agentId, modelId: brain.client.currentModelId ?? model, transport: "CLI-ACP", modelSource: brain.client.currentModelId !== null ? "reported" : "requested" };
   brain.progress = [];
+  brain.written = 0;
+  brain.offered = new Set((req.tools ?? []).map((t) => t.name));
+  brain.proposed = [];
   brain.client.takeOutput();
   let done = false;
   let failure: string | null = null;
@@ -240,21 +321,25 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
       brain.wake?.();
     },
   );
-  // Stream its thoughts and the refusals while it works.
+  // Stream its thoughts and the refusals while it works. A long reply (whole files inside commands) can take minutes with no
+  // thought at all: it says that it is arriving, only when more of it came, so a hung agent stays silent for the stall guard.
+  let toldAt = Date.now();
+  let toldChars = 0;
   while (!done) {
     await new Promise<void>((resolve) => {
       brain.wake = resolve;
-      setTimeout(resolve, 2_000);
+      setTimeout(resolve, Math.min(2_000, progressEveryMs));
     });
     brain.wake = null;
-    for (const p of brain.progress.splice(0)) {
-      started = true;
-      yield { type: "thinking-delta", text: p.kind === "note" ? "\n" + p.text + "\n" : p.text };
+    for (const p of brain.progress.splice(0)) yield { type: "thinking-delta", text: p.kind === "note" ? "\n" + p.text + "\n" : p.text };
+    if (!done && brain.written > toldChars && Date.now() - toldAt >= progressEveryMs) {
+      toldAt = Date.now();
+      toldChars = brain.written;
+      yield { type: "thinking-delta", text: "\n" + agentId + ": working, " + toldChars + " characters of output so far\n" };
     }
   }
   await prompt;
   for (const p of brain.progress.splice(0)) yield { type: "thinking-delta", text: p.kind === "note" ? "\n" + p.text + "\n" : p.text };
-  void started;
   if (signal.aborted) return;
   if (failure !== null) {
     brains.delete(key);
@@ -271,7 +356,13 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   const notices = raw.split("\n").filter((l) => /^\s*⚠\s*API error/i.test(l));
   if (notices.length > 0) yield { type: "thinking-delta", text: "\n" + notices.join("\n") + "\n" };
   const reply = raw.split("\n").filter((l) => !/^\s*⚠\s*API error/i.test(l)).join("\n");
-  const { text: said, calls } = parseStructured(reply) ?? parseReply(reply);
+  const parsed = parseStructured(reply) ?? parseReply(reply);
+  const said = parsed.text;
+  // The changes it asked to make itself, for files its own commands don't already name.
+  const named = new Set(parsed.calls.map((c) => path.resolve(cwd, String((c.args as { file_path?: unknown } | null)?.file_path ?? ""))));
+  // An agent that retries a refused change asks twice: the last whole write of a file counts, an identical edit once.
+  const wanted = new Map(brain.proposed.splice(0).map((p) => [p.name === "Write" ? p.file : JSON.stringify(p.args), p]));
+  const calls = [...parsed.calls, ...[...wanted.values()].filter((p) => !named.has(path.resolve(cwd, p.file))).map((p) => ({ name: p.name, args: p.args }))];
   if (said === "" && calls.length === 0) {
     yield { type: "error", error: { kind: "network", detail: "empty answer over ACP" } };
     return;

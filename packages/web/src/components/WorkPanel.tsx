@@ -12,7 +12,7 @@ import type { BrowserSearchState, BrowserSelection } from "@harness-studio/share
 import { api } from "../lib/api";
 import { errorText, useApp, type WorkPanelTab } from "../store/app";
 import { Icon, type IconName } from "./icons";
-import { IconButton } from "./primitives";
+import { IconButton, Skeleton } from "./primitives";
 import { SelectionCard } from "./BrowserSelectionCard";
 import { AnnotationLayer, renderAnnotated, type DrawTool, type Mark } from "./BrowserAnnotations";
 
@@ -228,6 +228,7 @@ function TerminalView({ visible }: { visible: boolean }) {
   const host = useRef<HTMLDivElement | null>(null);
   const [generation, setGeneration] = useState(0);
   const [exited, setExited] = useState(false);
+  const [starting, setStarting] = useState(true);
   const toastNow = useApp((s) => s.toastNow);
   const theme = useApp((s) => s.theme);
   const termRef = useRef<Terminal | null>(null);
@@ -244,6 +245,7 @@ function TerminalView({ visible }: { visible: boolean }) {
     let termId: string | null = null;
     let source: EventSource | null = null;
     setExited(false);
+    setStarting(true);
 
     const term = new Terminal({
       cursorBlink: true,
@@ -290,6 +292,7 @@ function TerminalView({ visible }: { visible: boolean }) {
           return;
         }
         termId = created.id;
+        setStarting(false);
         source = new EventSource("/api/terminals/" + encodeURIComponent(created.id) + "/events");
         source.addEventListener("data", (event) => {
           term.write(JSON.parse((event as MessageEvent<string>).data) as string);
@@ -322,7 +325,10 @@ function TerminalView({ visible }: { visible: boolean }) {
           }
         });
       })
-      .catch((error: unknown) => toastNow(errorText(error), "error"));
+      .catch((error: unknown) => {
+        if (!disposed) setStarting(false);
+        toastNow(errorText(error), "error");
+      });
 
     const observer = new ResizeObserver(() => {
       fitNow();
@@ -345,6 +351,11 @@ function TerminalView({ visible }: { visible: boolean }) {
   return (
     <div className={"absolute inset-0 flex-col overflow-hidden " + (visible ? "flex" : "hidden")} data-testid="terminal-view">
       <div ref={host} className="min-h-0 flex-1 overflow-hidden bg-code-bg p-1" />
+      {starting && (
+        <div className="pointer-events-none absolute inset-x-3 top-3">
+          <Skeleton label="Starting a shell…" rows={2} testId="terminal-skeleton" />
+        </div>
+      )}
       {exited && (
         <button
           type="button"
@@ -363,6 +374,11 @@ function BrowserView({ visible }: { visible: boolean }) {
   const [address, setAddress] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  /** Navigations asked for here and not answered yet (the status only says "loading" once the next poll comes). */
+  const [pending, setPending] = useState(0);
+  /** False until the browser's state was read once. */
+  const [known, setKnown] = useState(false);
+  const addressBox = useRef<HTMLInputElement | null>(null);
   const [tabs, setTabs] = useState<Array<{ id: string; url: string | null; title: string | null; active: boolean }>>([]);
   const [search, setSearch] = useState<BrowserSearchState | null>(null);
   const [title, setTitle] = useState("");
@@ -388,6 +404,7 @@ function BrowserView({ visible }: { visible: boolean }) {
   const insertIntoComposer = useApp((s) => s.insertIntoComposer);
 
   const applyStatus = useCallback((status: Awaited<ReturnType<typeof api.browserStatus>>): void => {
+    setKnown(true);
     setIsOpen(status.open);
     setLoading(status.loading);
     setTabs(status.tabs);
@@ -407,7 +424,7 @@ function BrowserView({ visible }: { visible: boolean }) {
           applyStatus(status);
           if (status.open) setFrame((value) => value + 1);
         })
-        .catch(() => undefined);
+        .catch(() => setKnown(true));
     };
     tick();
     const timer = window.setInterval(tick, 1000);
@@ -427,17 +444,23 @@ function BrowserView({ visible }: { visible: boolean }) {
       .catch((failure: unknown) => setError(errorText(failure)));
   };
 
-  const run = (work: Promise<Awaited<ReturnType<typeof api.browserStatus>>>): void => {
+  /** `navigation`: the page changes, so the panel shows that it is loading until the answer comes. */
+  const run = (work: Promise<Awaited<ReturnType<typeof api.browserStatus>>>, navigation = false): void => {
     setError(null);
     setNotice(null);
+    if (navigation) setPending((count) => count + 1);
     work
       .then((status) => {
         applyStatus(status);
         setNotice(status.navigation?.notice ?? null);
         setFrame((value) => value + 1);
       })
-      .catch((failure: unknown) => setError(errorText(failure)));
+      .catch((failure: unknown) => setError(errorText(failure)))
+      .finally(() => {
+        if (navigation) setPending((count) => Math.max(0, count - 1));
+      });
   };
+  const busy = loading || pending > 0;
 
   const clearSelection = useCallback((): void => {
     setPicking(false);
@@ -496,13 +519,13 @@ function BrowserView({ visible }: { visible: boolean }) {
     if (address.trim() === "") return;
     clearSelection();
     stopDrawing();
-    run(api.browserNavigate(address.trim()));
+    run(api.browserNavigate(address.trim()), true);
   };
 
   const runToolbar = (action: "back" | "forward" | "reload"): void => {
     clearSelection();
     stopDrawing();
-    run(api.browserAction({ action }));
+    run(api.browserAction({ action }), true);
   };
 
   /** Maps the clicked screenshot pixel back to the page's 1280×800 viewport. */
@@ -524,7 +547,17 @@ function BrowserView({ visible }: { visible: boolean }) {
   };
 
   return (
-    <div className={"absolute inset-0 flex-col overflow-hidden " + (visible ? "flex" : "hidden")} data-testid="browser-view">
+    <div
+      className={"absolute inset-0 flex-col overflow-hidden " + (visible ? "flex" : "hidden")}
+      data-testid="browser-view"
+      onKeyDownCapture={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
+          event.preventDefault();
+          event.stopPropagation();
+          addressBox.current?.select();
+        }
+      }}
+    >
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-1.5">
         <IconButton icon="chevron-right" className="rotate-180" size={12} label="Back" disabled={!isOpen} onClick={() => runToolbar("back")} />
         <IconButton icon="chevron-right" size={12} label="Forward" disabled={!isOpen} onClick={() => runToolbar("forward")} />
@@ -552,7 +585,9 @@ function BrowserView({ visible }: { visible: boolean }) {
         <IconButton icon="type" size={12} label="Text: add a note on the page" active={drawTool === "text"} disabled={!isOpen} onClick={() => chooseTool("text")} data-testid="browser-tool-text" />
         {drawing && <IconButton icon="x" size={12} label="Stop drawing and clear the marks" onClick={stopDrawing} data-testid="browser-tool-close" />}
         <input
+          ref={addressBox}
           value={address}
+          onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => {
             editing.current = true;
             setAddress(event.target.value);
@@ -563,12 +598,13 @@ function BrowserView({ visible }: { visible: boolean }) {
           onBlur={() => {
             editing.current = false;
           }}
-          placeholder="Enter a URL"
+          placeholder="Search or type an address"
+          spellCheck={false}
           className="h-6 min-w-0 flex-1 rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-[11px] text-fg outline-none focus:border-accent"
           data-testid="browser-address"
           aria-label="Address"
         />
-        {loading && <span className="shrink-0 animate-pulse font-mono text-[10px] text-accent" data-testid="browser-loading" role="status">Loading…</span>}
+        {busy && <span className="shrink-0 animate-pulse font-mono text-[10px] text-accent" data-testid="browser-loading" role="status">Loading…</span>}
         {title !== "" && <span className="hidden max-w-[240px] truncate font-mono text-[10px] text-faint md:inline">{title}</span>}
         {search !== null && (
           <select
@@ -593,15 +629,15 @@ function BrowserView({ visible }: { visible: boolean }) {
         <div className="flex h-6 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1" data-testid="browser-tabs" role="tablist">
           {tabs.map((tab) => (
             <div key={tab.id} className={"flex max-w-[160px] shrink-0 items-center rounded-sm border px-1 font-mono text-[10px] " + (tab.active ? "border-accent/60 bg-surface-2 text-fg" : "border-transparent text-muted hover:text-fg")}>
-              <button type="button" role="tab" aria-selected={tab.active} className="min-w-0 truncate" onClick={() => run(api.browserActivateTab(tab.id))} data-testid="browser-tab" title={tab.url ?? ""}>
+              <button type="button" role="tab" aria-selected={tab.active} className="min-w-0 truncate" onClick={() => run(api.browserActivateTab(tab.id), true)} data-testid="browser-tab" title={tab.url ?? ""}>
                 {tab.title !== null && tab.title !== "" ? tab.title : (tab.url ?? "New tab")}
               </button>
-              <button type="button" aria-label="Close tab" className="ml-1 text-faint hover:text-fg" onClick={() => run(api.browserCloseTab(tab.id))} data-testid="browser-tab-close">
+              <button type="button" aria-label="Close tab" className="ml-1 text-faint hover:text-fg" onClick={() => run(api.browserCloseTab(tab.id), true)} data-testid="browser-tab-close">
                 ×
               </button>
             </div>
           ))}
-          <button type="button" aria-label="New tab" className="shrink-0 px-1.5 font-mono text-[12px] text-muted hover:text-fg" onClick={() => run(api.browserNewTab())} data-testid="browser-tab-new">
+          <button type="button" aria-label="New tab" className="shrink-0 px-1.5 font-mono text-[12px] text-muted hover:text-fg" onClick={() => run(api.browserNewTab(), true)} data-testid="browser-tab-new">
             +
           </button>
         </div>
@@ -640,6 +676,7 @@ function BrowserView({ visible }: { visible: boolean }) {
           else run(api.browserAction({ action: "press", key: event.key }));
         }}
       >
+        {busy && <div aria-hidden className="absolute inset-x-0 top-0 z-30 h-0.5 animate-pulse bg-accent motion-reduce:animate-none" data-testid="browser-progress" />}
         {isOpen ? (
           <img
             ref={image}
@@ -660,9 +697,14 @@ function BrowserView({ visible }: { visible: boolean }) {
               else run(api.browserAction({ action: "click", x, y }));
             }}
           />
+        ) : !known || busy ? (
+          <div className="w-full max-w-[420px] self-center px-4">
+            <Skeleton label={busy ? "Starting the browser and loading the page…" : "Checking the browser…"} rows={4} testId="browser-skeleton" />
+          </div>
         ) : (
-          <div className="self-center px-4 text-center text-[11px] leading-5 text-faint">
-            Enter a URL above. The agent uses this same browser, and you can watch and take over at any time.
+          <div className="self-center px-4 text-center text-[11px] leading-5 text-faint" data-testid="browser-empty">
+            Type an address or words to search for above, then press Enter. The agent uses this same browser, and you can watch and take over at any time. It is
+            UNIVERSAL-HARNESS's own browser: your browser and its sign-ins are never used.
           </div>
         )}
 

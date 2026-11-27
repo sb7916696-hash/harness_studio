@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { PerfBucket, PerfGroup, PerformanceResponse } from "../../lib/routing-types";
 import { api } from "../../lib/api";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { QuotaPanel } from "./QuotaPanel";
 
 const pct = (r: number): string => Math.round(r * 100) + "%";
@@ -123,7 +123,7 @@ export function PerformanceTab() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  if (data === null) return <div className="text-[11px] text-faint">{error ?? "Loading…"}</div>;
+  if (data === null) return <Skeleton label="Reading how routed work went…" rows={5} testId="performance-skeleton" error={error} onRetry={load} />;
   const o = data.overall;
   const b = data.brain;
 

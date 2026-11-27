@@ -32,7 +32,7 @@ import { limitsFromRegistry, QuotaLedger } from "./router/quota-policy.js";
 import { APP_REGISTRY } from "./desktop-scan.js";
 import { MCP_APPS } from "./agents.js";
 import { profileStoreAt } from "./router/connector-bridge.js";
-import { ProbeConsent } from "./router/probe-consent.js";
+import { ProbeConsent, type ProbeVerdict } from "./router/probe-consent.js";
 import { resolveLocalEndpoint, stackConfigText } from "./router/local-endpoint.js";
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
@@ -111,6 +111,26 @@ export interface ContextOptions {
   log?: (level: "warn" | "error", message: string) => void;
   /** Opt-in redacted log file (spec 15 §S3). Omitted = stderr only. */
   logFile?: string;
+}
+
+/** Whether THE-VEL connects apps by itself: the user's switch (on by default), unless HARNESS_AUTO_CONNECT=0. */
+export function automaticConnections(settings: { readonly autoConnect: boolean }, env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.HARNESS_AUTO_CONNECT !== "0" && settings.autoConnect;
+}
+
+/**
+ * The probe permission with a live switch: while `automatic()` says yes, an agent with no choice of its own may be tested. A "no" for an
+ * agent, the user's own "yes" and the free-local rule are ProbeConsent's, unchanged.
+ */
+export class SwitchedConsent extends ProbeConsent {
+  constructor(file: string | null, private readonly automaticNow: () => boolean) {
+    super(file, false);
+  }
+
+  override verdict(agentId: string, opts: { freeLocal?: boolean } = {}): ProbeVerdict {
+    const own = super.verdict(agentId, opts);
+    return !own.allowed && own.basis === "not-allowed" && this.automaticNow() ? { allowed: true, basis: "automatic" } : own;
+  }
 }
 
 /**
@@ -200,6 +220,8 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   mcp.load();
 
   const browser = new BrowserController();
+  // The agent has the harness's own browser (the Browser tool), so shell commands may not open the user's (tools/user-browser.ts).
+  process.env.HARNESS_OWN_BROWSER = "1";
 
   const routerSettings = new RouterSettings(settings, {
     benchmarks: path.join(userHome, ".harness", "model-benchmarks.json"),
@@ -242,9 +264,11 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   const modelRouter = new ModelRouter(router);
   // Tests start with none found: nothing is run against the agents on the machine.
   // Connections are automatic (the user only types prompts): each agent gets one small test prompt unless it is denied.
-  // HARNESS_AUTO_CONNECT=0 goes back to "only agents the user allowed".
+  // The switch in Settings > Routing > Autopilot turns that off (read live); HARNESS_AUTO_CONNECT=0 forces it off.
+  // Both go back to "only agents the user allowed".
   const testing = process.env.VITEST !== undefined;
-  const consent = new ProbeConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), !testing && process.env.HARNESS_AUTO_CONNECT !== "0");
+  const autoConnect = (): boolean => !testing && automaticConnections(routerSettings);
+  const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect);
   // The pool's own automatic model tests follow the same permission.
   modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
   const connections = new Connections(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "cli-connections.json"), {
@@ -274,7 +298,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // CLIs the user added by command are re-added (re-probed in the background) so they survive a restart.
   if (process.env.VITEST === undefined) for (const cmd of loadUserCommands(dataDir)) void connections.addCommand(cmd).catch(() => undefined);
   // Desktop apps: built here, started by nothing. The driver process starts on a Connect or a routed prompt, never at start-up.
-  const desktop = createDesktopManager({ onDemand: () => !testing && process.env.HARNESS_AUTO_CONNECT !== "0", dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
+  const desktop = createDesktopManager({ onDemand: autoConnect, dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
   modelRouter.setDesktop(desktop);
   setDesktopManager(desktop);
   // "Require harness-owned writes": a CLI edits files itself only with the user's per-agent say-so.

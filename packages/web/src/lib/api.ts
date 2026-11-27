@@ -179,6 +179,12 @@ import type {
   InventoryReportView, OpenClawPutBody, OpenClawView, OutcomesResponse, PerformanceResponse, RankingResponse, ReliabilityResponse,
 } from "./routing-types";
 
+export interface AutoConnectView {
+  autoConnect: boolean;
+  effective: boolean;
+  envOff: boolean;
+}
+
 export const api = {
   health: () => call<HealthResponse>("GET", "/api/health"),
 
@@ -374,6 +380,9 @@ export const api = {
   autopilot: () => call<AutopilotView>("GET", "/api/autopilot"),
   runAutopilot: () => call<AutopilotView>("POST", "/api/autopilot/run"),
   setAutopilotConsent: (desktop: boolean) => call<AutopilotView>("PUT", "/api/autopilot/consent", { desktop }),
+  /** The switch for automatic connections; `effective` is false when HARNESS_AUTO_CONNECT=0 forces it off. */
+  autoConnect: () => call<AutoConnectView>("GET", "/api/router/auto-connect"),
+  setAutoConnect: (autoConnect: boolean) => call<AutoConnectView>("PUT", "/api/router/auto-connect", { autoConnect }),
   benchmarks: () => call<BenchmarksResponse>("GET", "/api/benchmarks"),
   refreshBenchmarks: (force = false) => call<unknown>("POST", "/api/benchmarks/refresh", force ? { force } : {}),
   runBenchmarks: (body: BenchmarkRunBody) => call<BenchmarkRunReport>("POST", "/api/benchmarks/run", body),

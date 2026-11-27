@@ -1,0 +1,21 @@
+{
+  "app": "chatgpt",
+  "task": "website",
+  "kind": "desktop",
+  "status": "no-files",
+  "ms": 259713,
+  "buildMs": 193717,
+  "connection": null,
+  "activity": {
+    "updates": 2,
+    "longestSilentMs": 184519,
+    "firstMs": 3025
+  },
+  "files": [],
+  "check": "node:fs:483\r\n    return binding.readFileUtf8(path, stringToFlags(options.flag));\r\n                   ^\r\n\r\nError: ENOENT: no such file or directory, open 'C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-YNNtnx\\project\\index.html'\r\n    at Object.readFileSync (node:fs:483:20)\r\n    at file:///C:/Users/sb791/AppData/Local/Temp/uh-build-YNNtnx/project/check.mjs:3:17\r\n    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)\r\n    at async node:internal/modules/esm/loader:647:26\r\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5) {\r\n  errno: -4058,\r\n  code: 'ENOENT',\r\n  syscall: 'open',\r\n  path: 'C:\\\\Users\\\\sb791\\\\AppData\\\\Local\\\\Temp\\\\uh-build-YNNtnx\\\\project\\\\index.html'\r\n}\r\n\r\nNode.js v24.22.1",
+  "toolCalls": [],
+  "deniedApprovals": [],
+  "finalText": "Provider stream error: No model can take this step. Resting after a limit or failure: chatgpt/* (BILLING_REQUIRED: chatgpt could not be connected: the probe did not round-trip: the app answered \"Reconnecting \\n0\\n1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n/5\\nunexpected status 402 Payment R). Left out: not connected (no proved way in) (14): Antigravity CLI (agy), OpenCode, Codex CLI, Claude Code, …. (invalid_request)",
+  "thinking": "",
+  "workspace": "C:\\Users\\sb791\\AppData\\Local\\Temp\\uh-build-YNNtnx\\project"
+}

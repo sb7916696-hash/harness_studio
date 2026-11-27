@@ -85,7 +85,7 @@ export async function duckDuckGoSearch(query: string, max: number, signal: Abort
     } catch { /* not JSON: fall through */ }
   }
   if (errors.every((e) => e === "no results")) return { results: [] };
-  return { error: "DuckDuckGo didn't answer (" + [...new Set(errors)].join("; ") + "). Try again later, or open the search in your browser." };
+  return { error: "DuckDuckGo didn't answer (" + [...new Set(errors)].join("; ") + "). Try again later, or open the search in the browser panel." };
 }
 
 export interface SearchResult {

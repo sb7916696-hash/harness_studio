@@ -157,6 +157,8 @@ export class AcpClient {
   private readonly written = new Set<string>();
   models: AcpModel[] = [];
   currentModelId: string | null = null;
+  /** Told of every tool request that was refused, with what it wanted to do (acp-brain.ts runs a refused file change itself). */
+  onRefused: ((request: { kind: string; rawInput?: unknown; content?: unknown }) => void) | null = null;
   /** Set when the agent lists its models as a config option, which is then how they are switched. */
   private modelOption: string | null = null;
   /** The mode choices the agent lists (a "mode" config option, or the older `modes` field), and how they are switched. */
@@ -359,10 +361,11 @@ export class AcpClient {
         this.written.add(path.relative(this.cwd, file).replace(/\\/g, "/"));
         reply(null);
       } else if (message.method === "session/request_permission") {
-        const toolCall = (params.toolCall ?? {}) as { title?: string; kind?: string; rawInput?: unknown };
+        const toolCall = (params.toolCall ?? {}) as { title?: string; kind?: string; rawInput?: unknown; content?: unknown };
         const options = (params.options ?? []) as Array<{ optionId: string; kind: string }>;
         const kind = toolCall.kind ?? "other";
         const allowed = ALLOWED[this.access].has(kind) && (await this.checkPermission({ title: toolCall.title ?? kind, kind, detail: JSON.stringify(toolCall.rawInput ?? {}).slice(0, 2000), rawInput: toolCall.rawInput }));
+        if (!allowed) this.onRefused?.({ kind, rawInput: toolCall.rawInput, content: toolCall.content });
         const choice = options.find((o) => o.kind === (allowed ? "allow_once" : "reject_once")) ?? options.find((o) => o.kind.startsWith(allowed ? "allow" : "reject"));
         this.onProgress({ kind: "tool", text: (allowed ? "Allowed: " : "Refused: ") + (toolCall.title ?? kind) });
         reply(choice === undefined ? { outcome: { outcome: "cancelled" } } : { outcome: { outcome: "selected", optionId: choice.optionId } });

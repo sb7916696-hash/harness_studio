@@ -7,7 +7,7 @@ import type { ClaudeImportPreviewView, ExtensionsResponse, MarketplacesResponse,
 import { api } from "../lib/api";
 import { errorText, useApp } from "../store/app";
 import { Icon } from "./icons";
-import { Badge, Divider } from "./primitives";
+import { Badge, Divider, Skeleton } from "./primitives";
 
 const INPUT =
   "h-6 w-full min-w-0 rounded-sm border border-line bg-surface px-1.5 font-mono text-[11px] text-fg outline-none focus:border-accent";
@@ -17,14 +17,19 @@ const ROW = "rounded-sm border border-line bg-surface-2/50 p-1.5";
 const LINK = "font-mono text-[10px] text-muted hover:text-fg";
 const DANGER_LINK = "font-mono text-[10px] text-muted hover:text-danger";
 
-function useExtensions(): { data: ExtensionsResponse | null; reload: () => void } {
+function useExtensions(): { data: ExtensionsResponse | null; reload: () => void; failure: string | null } {
   const [data, setData] = useState<ExtensionsResponse | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const toastNow = useApp((s) => s.toastNow);
   const reload = useCallback(() => {
-    api.extensions().then(setData).catch((error: unknown) => toastNow(errorText(error), "error"));
+    setFailure(null);
+    api.extensions().then(setData).catch((error: unknown) => {
+      setFailure(errorText(error));
+      toastNow(errorText(error), "error");
+    });
   }, [toastNow]);
   useEffect(reload, [reload]);
-  return { data, reload };
+  return { data, reload, failure };
 }
 
 function NextSessionNote() {
@@ -32,7 +37,7 @@ function NextSessionNote() {
 }
 
 export function SkillsSection() {
-  const { data, reload } = useExtensions();
+  const { data, reload, failure } = useExtensions();
   const toastNow = useApp((s) => s.toastNow);
   const [filter, setFilter] = useState("");
   const [fromPath, setFromPath] = useState("");
@@ -68,6 +73,7 @@ export function SkillsSection() {
         data-testid="skills-filter"
       />
       <div className="flex flex-col gap-1">
+        {data === null && <Skeleton label="Reading your skills…" rows={5} testId="skills-skeleton" error={failure} onRetry={reload} />}
         {skills.slice(0, 80).map((skill) => (
           <div key={skill.id} className={ROW} data-testid={"skill-row-" + skill.id}>
             <div className="flex items-center gap-1.5">
@@ -162,7 +168,7 @@ export function SkillsSection() {
 }
 
 export function PluginsSection() {
-  const { data, reload } = useExtensions();
+  const { data, reload, failure } = useExtensions();
   const toastNow = useApp((s) => s.toastNow);
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,6 +188,7 @@ export function PluginsSection() {
 
   return (
     <div className="flex flex-col gap-2" data-testid="plugins-section">
+      {data === null && <Skeleton label="Reading your plugins…" testId="plugins-skeleton" error={failure} onRetry={reload} />}
       {data?.plugins.length === 0 && (
         <div className="text-[11px] text-faint">No plugins installed.</div>
       )}
@@ -311,9 +318,11 @@ function Marketplaces({ onInstalled }: { onInstalled: () => void }) {
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.marketplaces().then(setData).catch((error: unknown) => toastNow(errorText(error), "error"));
-  }, [toastNow]);
+    setFailure(null);
+    api.marketplaces().then(setData).catch((error: unknown) => setFailure(errorText(error)));
+  }, []);
   useEffect(load, [load]);
 
   const add = (): void => {
@@ -367,6 +376,7 @@ function Marketplaces({ onInstalled }: { onInstalled: () => void }) {
           data-testid="marketplace-filter"
         />
       )}
+      {data === null && <Skeleton label="Reading the marketplaces…" rows={2} testId="marketplaces-skeleton" error={failure} onRetry={load} />}
       {plugins.slice(0, 40).map((plugin) => (
         <div key={plugin.id} className={ROW} data-testid={"marketplace-plugin-" + plugin.id}>
           <div className="flex items-center gap-1.5">
@@ -420,7 +430,7 @@ const HOOK_TEMPLATES: Array<{ label: string; event: string; matcher: string; kin
 ];
 
 export function HooksSection() {
-  const { data, reload } = useExtensions();
+  const { data, reload, failure } = useExtensions();
   const toastNow = useApp((s) => s.toastNow);
   const [event, setEvent] = useState("PreToolUse");
   const [matcher, setMatcher] = useState("");
@@ -441,6 +451,7 @@ export function HooksSection() {
 
   return (
     <div className="flex flex-col gap-2" data-testid="hooks-section">
+      {data === null && <Skeleton label="Reading your hooks…" testId="hooks-skeleton" error={failure} onRetry={reload} />}
       {data?.hooks.length === 0 && <div className="text-[11px] text-faint">No hooks configured.</div>}
       {data?.hooks.map((hook, position) => (
         <div key={position} className={ROW}>
@@ -573,7 +584,7 @@ export function DesktopControlField() {
           }
           data-testid="desktop-control-toggle"
         >
-          {enabled === true ? "On" : "Off"}
+          {enabled === null ? "…" : enabled ? "On" : "Off"}
         </button>
       </div>
       <p className="text-[11px] leading-5 text-faint">
@@ -595,9 +606,12 @@ export function ImportSection({ onImported }: { onImported: () => void }) {
   const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api.claudeImportPreview().then(setPreview).catch((error: unknown) => toastNow(errorText(error), "error"));
-  }, [toastNow]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const read = useCallback(() => {
+    setFailure(null);
+    api.claudeImportPreview().then(setPreview).catch((error: unknown) => setFailure(errorText(error)));
+  }, []);
+  useEffect(read, [read]);
 
   const toggle = (set: Set<string>, value: string, write: (next: Set<string>) => void): void => {
     const next = new Set(set);
@@ -623,7 +637,7 @@ export function ImportSection({ onImported }: { onImported: () => void }) {
       .finally(() => setBusy(false));
   };
 
-  if (preview === null) return <div className="text-[11px] text-faint">Reading your setup…</div>;
+  if (preview === null) return <Skeleton label="Reading your setup…" rows={4} testId="import-skeleton" error={failure} onRetry={read} />;
   if (!preview.found) return <div className="text-[11px] text-faint">No Claude Code setup found.</div>;
 
   const liveParts = [

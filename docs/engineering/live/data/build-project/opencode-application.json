@@ -1,0 +1,73 @@
+{
+  "app": "opencode",
+  "task": "application",
+  "status": "connect-timed-out",
+  "connection": {
+    "agentId": "opencode",
+    "name": "OpenCode",
+    "agentVersion": "1.19.5",
+    "at": 1795781484745,
+    "finder": 11,
+    "state": "testing",
+    "transport": null,
+    "way": null,
+    "handshakeOk": true,
+    "hasUsableQuota": false,
+    "answeredModel": null,
+    "note": "Tried 6 of 4 ways; the last gave no correct answer. Trying the next",
+    "tried": [
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off) · model opencode/deepseek-v4.1-flash-free",
+        "ok": false,
+        "ms": 8711,
+        "error": "Free usage exceeded, subscribe to Go"
+      },
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off) · model openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        "ok": false,
+        "ms": 47402,
+        "error": "OpenCode accepted the prompt for openrouter/nvidia/nemotron-3-ultra-550b-a55b:free but started no answer within 45 s"
+      },
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off) · model opencode/beam-free",
+        "ok": false,
+        "ms": 5188,
+        "error": "Free usage exceeded, subscribe to Go"
+      },
+      {
+        "way": "opencode serve · tools off · <tool_call> text",
+        "transport": "LOCAL-HTTP",
+        "command": "opencode.cmd serve  →  POST /session/:id/prompt_async (all tools off)",
+        "ok": false,
+        "ms": 4911,
+        "error": "Free usage exceeded, subscribe to Go",
+        "answeredModel": "opencode/big-pickle"
+      },
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "opencode.cmd acp  →  session/prompt (its edits, deletes and commands refused) --model opencode/deepseek-v4.1-flash-free",
+        "ok": false,
+        "ms": 302156,
+        "error": "No answer"
+      },
+      {
+        "way": "ACP · live session · own changes refused · <tool_call> text",
+        "transport": "CLI-ACP",
+        "command": "opencode.cmd acp  →  session/prompt (its edits, deletes and commands refused)",
+        "ok": false,
+        "ms": 265568,
+        "error": "Internal error: Cannot connect to API: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+        "answeredModel": "opencode/big-pickle"
+      }
+    ],
+    "approvalFlags": []
+  },
+  "ms": 954636
+}

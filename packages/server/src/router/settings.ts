@@ -59,6 +59,11 @@ export class RouterSettings {
    * to the front and type into them; the user can turn it off and then it stays off (a saved `false` is never overridden).
    */
   private desktopConsentValue: boolean;
+  /**
+   * "Connect apps automatically" (owner decision: ON by default). While on THE-VEL connects agents by itself (one small test prompt each,
+   * on that agent's quota) and opens an installed desktop app when a prompt needs it. A saved `false` is never overridden.
+   */
+  private autoConnectValue: boolean;
   /** The user's explicit consent to medium/high risk approval flags (router/approval-gate.ts). Off unless the user turned it on. */
   private highRiskApprovalValue = false;
   private saveTimer: NodeJS.Timeout | null = null;
@@ -74,6 +79,7 @@ export class RouterSettings {
     this.directValue = isRecord(saved.directAccess) ? Object.fromEntries(Object.entries(saved.directAccess).filter(([, v]) => v === true).map(([k]) => [k, true])) : {};
     this.desktopValue = isRecord(saved.desktopAllowed) ? Object.fromEntries(Object.entries(saved.desktopAllowed).filter(([, v]) => typeof v === "boolean") as Array<[string, boolean]>) : {};
     this.desktopConsentValue = saved.desktopConsent !== false;
+    this.autoConnectValue = saved.autoConnect !== false;
     this.highRiskApprovalValue = saved.consentHighRiskApproval === true;
     this.limitsValue = limitsFrom(saved.limits);
     this.levelOverridesValue = isRecord(saved.levelOverrides) ? Object.fromEntries(Object.entries(saved.levelOverrides).filter(([, v]) => isLevel(v)) as Array<[string, Level]>) : {};
@@ -155,6 +161,15 @@ export class RouterSettings {
     this.save();
   }
 
+  get autoConnect(): boolean {
+    return this.autoConnectValue;
+  }
+
+  setAutoConnect(on: boolean): void {
+    this.autoConnectValue = on;
+    this.save();
+  }
+
   get highRiskApprovalConsent(): boolean {
     return this.highRiskApprovalValue;
   }
@@ -193,7 +208,7 @@ export class RouterSettings {
   private save(): void {
     const doc = this.settings.read("user");
     // Only the router's own keys are kept; the old role settings are dropped on the next save.
-    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue } });
+    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue } });
   }
 
   importBenchmarks(doc: unknown): BenchmarkFile {

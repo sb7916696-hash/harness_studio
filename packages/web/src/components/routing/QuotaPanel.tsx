@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import type { PerformanceResponse } from "../../lib/routing-types";
 import { api } from "../../lib/api";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 
 type Quota = PerformanceResponse["quota"];
 
@@ -32,7 +32,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
     return () => { alive = false; window.clearInterval(timer); };
   }, [quota]);
   const q = quota ?? own;
-  if (q === null) return error === null ? null : <div className="text-[11px] text-faint">Quota unavailable: {error}</div>;
+  if (q === null) return <Skeleton label="Reading quota and limits…" rows={2} testId="quota-skeleton" error={error === null ? null : "Quota unavailable: " + error} />;
   const now = Date.now();
   const lim = q.limits;
 

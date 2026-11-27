@@ -11,7 +11,7 @@ import { useSession } from "../store/session";
 import { ActivityGlyph } from "./ActivityGlyph";
 import { ToolCard } from "./ToolCard";
 import { Icon } from "./icons";
-import { Badge, EmptyState } from "./primitives";
+import { Badge, EmptyState, Skeleton } from "./primitives";
 
 export function SessionStream() {
   const parts = useSession((s) => s.parts);
@@ -61,7 +61,9 @@ export function SessionStream() {
         }
       >
         {loading && (
-          <div className="py-8 text-center font-mono text-[11px] text-faint">loading session…</div>
+          <div className="py-8">
+            <Skeleton label="loading session…" rows={6} testId="session-skeleton" />
+          </div>
         )}
 
         {error !== null && (

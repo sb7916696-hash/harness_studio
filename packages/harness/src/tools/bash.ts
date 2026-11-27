@@ -16,6 +16,7 @@ import { sanitizeChildEnv } from "../env.js";
 import { backgroundTasksDisabled, registerBackgroundShell } from "./background-shells.js";
 import { defineTool, errorOut, textOut } from "./registry.js";
 import type { ToolOut } from "./registry.js";
+import { userBrowserRefusal } from "./user-browser.js";
 
 const params = z.object({
   command: z.string().min(1),
@@ -58,6 +59,8 @@ export const bashTool = defineTool({
       return errorOut("cwd escapes the workspace root: " + a.cwd);
     }
     if (!fs.existsSync(cwd)) return errorOut("cwd does not exist: " + cwd + ". Create it first.");
+    const refused = userBrowserRefusal(a.command);
+    if (refused !== null) return errorOut(refused);
     const canMove = !backgroundTasksDisabled();
     if (a.run_in_background === true && !canMove) return errorOut("Background commands are turned off (THEVEL_DISABLE_BACKGROUND_TASKS).");
 

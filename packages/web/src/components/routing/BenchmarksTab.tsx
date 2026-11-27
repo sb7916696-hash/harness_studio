@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { BenchmarkPlanRow, BenchmarkRunReport, BenchmarkTargetResult, BenchmarksResponse, RouterCandidateView } from "../../lib/routing-types";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BenchmarkFilePanel } from "./BenchmarkFilePanel";
 import { BUTTON } from "./shared";
 
@@ -21,15 +21,17 @@ function when(at: number): string {
 export function BenchmarksTab({ onImported, onReset }: { onImported: () => void; onReset: () => void }) {
   const toastNow = useApp((s) => s.toastNow);
   const [data, setData] = useState<BenchmarksResponse | null>(null);
-  const [apps, setApps] = useState<RouterCandidateView[]>([]);
+  const [apps, setApps] = useState<RouterCandidateView[] | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [report, setReport] = useState<BenchmarkRunReport | null>(null);
   const [busy, setBusy] = useState<"refresh" | "plan" | "run" | null>(null);
 
   const load = useCallback(() => {
-    void api.benchmarks().then(setData).catch((e: unknown) => toastNow(errorText(e), "error"));
-    void api.inventoryCandidates().then((r) => setApps(r.candidates.filter((c) => c.source === "app" && c.routable))).catch(() => undefined);
-  }, [toastNow]);
+    setFailure(null);
+    void api.benchmarks().then(setData).catch((e: unknown) => setFailure(errorText(e)));
+    void api.inventoryCandidates().then((r) => setApps(r.candidates.filter((c) => c.source === "app" && c.routable))).catch(() => setApps([]));
+  }, []);
   useEffect(load, [load]);
 
   const refresh = (force: boolean) => {
@@ -44,7 +46,7 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
       .finally(() => setBusy(null));
   };
 
-  const chosen = apps.filter((a) => picked[a.app] === true);
+  const chosen = (apps ?? []).filter((a) => picked[a.app] === true);
   const measure = (dryRun: boolean) => {
     if (chosen.length === 0) return;
     if (!dryRun && !window.confirm("Send " + (data?.prompts.length ?? 3) + " tiny read-only prompts to " + chosen.map((c) => c.appName).join(", ") + "? Apps on a subscription or a daily allowance spend a little of it. No files are written and no sign-in screen is opened.")) return;
@@ -55,7 +57,7 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
       .finally(() => setBusy(null));
   };
 
-  if (data === null) return <div className="text-[11px] text-faint">Loading…</div>;
+  if (data === null) return <Skeleton label="Reading the benchmark data…" rows={5} testId="benchmarks-skeleton" error={failure} onRetry={load} />;
   const { status } = data;
 
   return (
@@ -92,9 +94,10 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
           Sends {data.prompts.length} tiny read-only prompts to each app you pick and records speed, success and whether the answer made sense. "Preview"
           shows what would run without calling anything. An app is never driven through a terminal, so no sign-in screen or web page can open.
         </p>
-        {apps.length === 0 && <div className="text-[11px] text-faint">No usable app found to measure. Scan for apps first.</div>}
+        {apps === null && <Skeleton label="Looking for apps you can measure…" rows={2} testId="benchmarks-apps-skeleton" />}
+        {apps?.length === 0 && <div className="text-[11px] text-faint">No usable app found to measure. Scan for apps first.</div>}
         <div className="flex flex-wrap gap-x-3 gap-y-1">
-          {apps.map((a) => (
+          {(apps ?? []).map((a) => (
             <label key={a.app} className="flex items-center gap-1 text-[11px] text-muted">
               <input type="checkbox" checked={picked[a.app] === true} onChange={(e) => setPicked({ ...picked, [a.app]: e.target.checked })} data-testid={"benchmarks-pick-" + a.app} />
               {a.appName}

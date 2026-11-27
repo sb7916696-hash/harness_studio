@@ -403,7 +403,10 @@ export function signInProblem(tried: Array<{ ok: boolean; error?: string }>): st
   return hit?.error === undefined ? null : hit.error.replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
-const connectionStateOf = (u: Unavailable): ConnectionState => (u.state === "QUOTA_EXHAUSTED" || u.state === "BILLING_REQUIRED" ? "quota exhausted" : u.state === "AUTH" || u.state === "CAPABILITY_MISMATCH" ? "not signed in" : "rate limited");
+/** A name that did not resolve or a network that is not there, in the words Node and the CLIs print. */
+const NETWORK_DOWN = /\b(?:ENOTFOUND|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH)\b/;
+
+const connectionStateOf =(u: Unavailable): ConnectionState => (u.state === "QUOTA_EXHAUSTED" || u.state === "BILLING_REQUIRED" ? "quota exhausted" : u.state === "AUTH" || u.state === "CAPABILITY_MISMATCH" ? "not signed in" : "rate limited");
 
 export class Connections {
   private data: ConnectionsFile;
@@ -806,7 +809,8 @@ export class Connections {
       // OpenCode Zen limits each free model on its own: a used-up one hands over to the next free one.
       if (openCodeServe) {
         for (const next of (this.hooks.probeModels?.(agent.id) ?? []).filter((m) => m !== probeModel).slice(0, 3)) {
-          if (result.ok || result.unavailable?.state !== "QUOTA_EXHAUSTED") break;
+          // A model the server cannot even start (no answer begun) hands over too: another model may.
+          if (result.ok || (result.unavailable?.state !== "QUOTA_EXHAUSTED" && !/started no answer/.test(result.error ?? ""))) break;
           tried.push({ way: way.id, transport: "LOCAL-HTTP", command: commandOf(file, way) + " · model " + usedModel, ok: false, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) });
           usedModel = next;
           result = await tryWay(agent.id, way, this.hooks.run ?? runHeadless, { modelId: next });
@@ -823,6 +827,16 @@ export class Connections {
       handshakeOk ||= result.handshake;
       if (probed !== null && uh !== undefined) recordProof(uh, (probed as UnknownCliResult).discovered, way, { ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}) }, this.now());
       tried.push({ way: way.id, transport: way.transport ?? "CLI-HEADLESS", command: commandOf(file, way), ok: result.ok, ms: result.ms, ...(result.error !== undefined ? { error: result.error } : {}), ...(result.answeredModel !== undefined ? { answeredModel: result.answeredModel } : {}) });
+      // Shown while the next way is tried: a connection can take several minutes, and silence reads as a hang.
+      if (!result.ok) record({ state: "testing", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: "Tried " + tried.length + " of " + order.length + " ways; the last gave no correct answer. Trying the next", tried: [...tried] });
+      // The provider's host cannot be reached: every way of this agent needs it, so the others are not spent minutes on.
+      // Said after two tries agree, never "no way found" (which reads as a broken app).
+      const unreachable = !result.ok && tried.filter((t) => !t.ok && NETWORK_DOWN.test(t.error ?? "")).length >= 2 && NETWORK_DOWN.test(result.error ?? "");
+      if (unreachable) {
+        const local = await rescue();
+        if (local !== null) return local;
+        return record({ state: "busy", transport: null, way: null, handshakeOk, hasUsableQuota: false, answeredModel: null, note: "Its provider could not be reached from this device (" + (result.error ?? "").slice(0, 160) + "). Check the network, then connect again." + acpNote + backingNote, tried });
+      }
       if (result.ok) {
         this.provedThisRun.add(agent.id);
         try {

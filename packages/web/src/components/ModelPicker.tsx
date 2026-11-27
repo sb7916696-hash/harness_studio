@@ -8,7 +8,7 @@ import { fuzzyFilter } from "../lib/fuzzy";
 import { useApp } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
-import { Badge } from "./primitives";
+import { Badge, Skeleton } from "./primitives";
 
 /** Free models are labelled by the adapters as `"<name> (free)"`. */
 function isFreeModel(model: { displayName?: string }): boolean {
@@ -20,6 +20,8 @@ export function ModelPicker() {
   const setOpen = useApp((s) => s.setModelPickerOpen);
   const refreshProviders = useApp((s) => s.refreshProviders);
   const providers = useApp((s) => s.providers);
+  const providersLoaded = useApp((s) => s.providersLoaded);
+  const providersLoading = useApp((s) => s.providersLoading);
   const workspace = useApp((s) => s.workspace);
   const detail = useSession((s) => s.detail);
   const setModel = useSession((s) => s.setModel);
@@ -122,7 +124,15 @@ export function ModelPicker() {
         </div>
 
         <div className="hs-scroll min-h-0 flex-1 overflow-y-auto p-1">
-          {groups.length === 0 && (
+          {!providersLoaded && (
+            <div className="px-2 py-3">
+              <Skeleton label="Reading each provider's models…" rows={6} testId="model-skeleton" />
+            </div>
+          )}
+          {providersLoaded && providersLoading && (
+            <div className="animate-pulse px-1.5 py-0.5 font-mono text-[10px] text-faint motion-reduce:animate-none" role="status" data-testid="model-refreshing">Checking for new models…</div>
+          )}
+          {providersLoaded && groups.length === 0 && (
             <div className="px-2 py-4 text-center text-[12px] text-faint">No models match.</div>
           )}
           {groups.map(({ provider, models }) => (

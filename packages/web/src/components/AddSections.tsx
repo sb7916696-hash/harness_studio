@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ConnectorsResponse, ProviderDirectoryResponse } from "@harness-studio/shared";
 import { api } from "../lib/api";
 import { errorText, useApp } from "../store/app";
-import { Badge, Divider } from "./primitives";
+import { Badge, Divider, Skeleton } from "./primitives";
 
 const INPUT =
   "h-6 w-full min-w-0 rounded-sm border border-line bg-surface px-1.5 font-mono text-[11px] text-fg outline-none focus:border-accent";
@@ -140,9 +140,11 @@ export function ProviderDirectorySection({ onChanged }: { onChanged: () => void 
   const [modelIds, setModelIds] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.providerDirectory().then(setData).catch((error: unknown) => toastNow(errorText(error), "error"));
-  }, [toastNow]);
+    setFailure(null);
+    api.providerDirectory().then(setData).catch((error: unknown) => setFailure(errorText(error)));
+  }, []);
   useEffect(load, [load]);
 
   const changed = (): void => {
@@ -189,6 +191,7 @@ export function ProviderDirectorySection({ onChanged }: { onChanged: () => void 
         className={INPUT}
         data-testid="provider-directory-filter"
       />
+      {data === null && <Skeleton label="Reading the provider list…" rows={4} testId="directory-skeleton" error={failure} onRetry={load} />}
       {groups.map((group) => (
         <div key={group.label} className="flex flex-col gap-1">
           <div className="mt-1 font-mono text-[10px] uppercase tracking-wide text-faint">{group.label}</div>
@@ -320,9 +323,11 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.connectors().then(setData).catch((error: unknown) => toastNow(errorText(error), "error"));
-  }, [toastNow]);
+    setFailure(null);
+    api.connectors().then(setData).catch((error: unknown) => setFailure(errorText(error)));
+  }, []);
   useEffect(load, [load]);
 
   const changed = (): void => {
@@ -370,6 +375,7 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
         className={INPUT}
         data-testid="connector-filter"
       />
+      {data === null && <Skeleton label="Reading the connectors…" rows={5} testId="connectors-skeleton" error={failure} onRetry={load} />}
       {groups.map((group) => (
         <div key={group.label} className="flex flex-col gap-1">
           <div className="mt-1 font-mono text-[10px] uppercase tracking-wide text-faint">{group.label}</div>

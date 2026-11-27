@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { api } from "../../lib/api";
+import { Skeleton } from "../primitives";
 import { errorText, useApp } from "../../store/app";
 import { AppsTab, ModelsTab } from "./AppsTab";
 import { AutopilotTab } from "./AutopilotTab";
@@ -84,7 +85,7 @@ export function RoutingSection() {
           onReset={() => void api.resetProfiles().then(setView).catch((e: unknown) => toastNow(errorText(e), "error"))}
         />
       )}
-      {(tab === "apps" || tab === "models") && view === null && <div className="text-[11px] text-faint">Loading…</div>}
+      {tab === "apps" && view === null && <Skeleton label="Reading the apps on this computer…" rows={5} testId="apps-skeleton" />}
     </div>
   );
 }

@@ -260,6 +260,21 @@ export function looksLikeAi(text: string): string | null {
 /** Folders and files that only hold settings or caches, so they don't count as an install. */
 const isConfigOnly = (f: Found) => f.where === "home config" || f.where === "app data";
 
+/** A program at the top of a folder or one level down (installers keep versions in a sub-folder); a cache buries its tools deeper. */
+function holdsProgram(dir: string, levels = 2): boolean {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    // A file is itself the program; a folder that may not be read is given the benefit of the doubt.
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+  return entries.some((n) => (n.isDirectory() ? levels > 1 && holdsProgram(path.join(dir, n.name), levels - 1) : /\.exe$/i.test(n.name)));
+}
+
+/** An install-location folder with no program in it: a cache or leftovers under the app's name, not the app. */
+const isEmptyShell = (f: Found) => (f.where === "install folder" || f.where === "Program Files") && f.file !== null && !holdsProgram(f.file);
+
 /** The coding agents the last scan found, so callers don't look for them again. */
 export let lastAgents: FoundCliAgent[] = [];
 
@@ -457,7 +472,8 @@ function diagnoseCli(agent: FoundCliAgent, shake: Handshake | undefined, base?: 
 }
 
 function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], handshakes?: Map<string, Handshake>): DiscoveredApp {
-  const installed = hits.some((h) => !isConfigOnly(h));
+  // A window app has to have a program: a folder of its name alone (another tool's cache) is not an install.
+  const installed = hits.some((h) => !isConfigOnly(h) && !(app.kind === "gui" && app.desktop !== undefined && isEmptyShell(h)));
   const file = bestFile(hits);
   const base = {
 

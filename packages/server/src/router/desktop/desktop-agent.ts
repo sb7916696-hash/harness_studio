@@ -11,11 +11,13 @@
  *  - what the app writes is untrusted data.
  */
 import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
+import { makeControl } from "./desktop-control.js";
+import { FILE_INSTRUCTIONS, parseFileBlocks, workspacePath } from "./file-reply.js";
 import crypto from "node:crypto";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import { parseReply, textModePrompt } from "../cli-text.js";
 import type { AppModel } from "../control.js";
-import { calibrate, converse, DesktopRunError, type CalibrationResult, type Stage, type Timing } from "./calibrate.js";
+import { calibrate, converse, DesktopRunError, readyWindow, type CalibrationResult, type Stage, type Timing } from "./calibrate.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./driver.js";
 import { chooseWindow, withoutEchoedCalls } from "./heuristics.js";
 import { humanLikeAsk, type HumanLikeFailure, type HumanLikeMode, type HumanLikeResult } from "./human-like.js";
@@ -162,16 +164,67 @@ export interface DesktopRunOptions {
   newChat?: boolean;
   /** The universal last resort: no calibrated profile is needed; the window is operated like a person (human-like.ts) and the way used is recorded. */
   humanLike?: boolean;
+  /** A model of the app's picker (its exact name there) to answer this prompt, and an effort level; chosen and verified before sending. */
+  model?: string;
+  effort?: string;
+  /**
+   * The user let this app change files itself (the direct-edit permission). Honoured only for an app whose registry entry says it can
+   * (`desktop.capabilities.files`): a chat app cannot, and is never asked to. The caller judges the result by the real changes on disk.
+   */
+  mayAct?: boolean;
+  cwd?: string;
 }
 
-/** The prompt for a chatbot: the text-command prompt, plus how to make the commands survive a chat's markdown. */
-export function desktopPrompt(req: HarnessModelRequest): string {
+/** The directory a prompt may name when the app is allowed to change files itself. */
+export interface DesktopActing {
+  cwd: string | null;
+}
+
+const offersWrite = (req: HarnessModelRequest): boolean => (req.tools ?? []).some((t) => t.name === "Write");
+
+/**
+ * The prompt for a desktop app: the text-command prompt, plus how to make the commands survive a chat's markdown. An app that may not
+ * change files itself (every chat app, and any app without that permission) is told to give files in its reply instead; THE-VEL writes them.
+ */
+export function desktopPrompt(req: HarnessModelRequest, acting: DesktopActing | null = null): string {
   return [
     "(This message comes from THE-VEL, a coding harness, through your chat window. Answer only with the reply it asks for.)",
     "Put every command inside a fenced code block, so the chat shows it exactly as written.",
+    ...(acting !== null
+      ? [acting.cwd !== null ? "You may create and change files yourself, only inside this folder: " + acting.cwd : "You may create and change files yourself, only inside the project folder."]
+      : offersWrite(req) ? [FILE_INSTRUCTIONS] : []),
     "",
-    textModePrompt(req),
+    textModePrompt(req, false, acting !== null),
   ].join("\n");
+}
+
+/** The commands in an app's reply: its named files become Write commands (unless it wrote them itself), then its `<tool_call>` blocks. */
+export function desktopReply(reply: string, prompt: string, req: HarnessModelRequest, acting = false): { text: string; calls: Array<{ name: string; args: unknown }> } {
+  const blocks = !acting && offersWrite(req) ? parseFileBlocks(reply) : { files: [], rest: reply };
+  // Only `<tool_call>` blocks in THE-VEL's own protocol are read from the rest, and never one that is just the prompt's own example echoed back.
+  const { text, calls } = parseReply(withoutEchoedCalls(blocks.rest, prompt));
+  const sent = new Set(calls.flatMap((c) => (c.name === "Write" ? [workspacePath(String((c.args as { file_path?: unknown }).file_path ?? ""))] : [])));
+  const files = blocks.files.filter((f) => !sent.has(f.path)).map((f) => ({ name: "Write", args: { file_path: f.path, content: f.content } }));
+  return { text, calls: [...files, ...calls] };
+}
+
+/** An app that is being worked on is never silent for longer than this. */
+const HEARTBEAT_MS = 15_000;
+
+/** The lines a running job collects, passed on as they arrive (with a heartbeat when there is none), until the job is over. */
+async function* relay(job: Promise<unknown>, lines: string[], name: string, heartbeat: () => string, everyMs = HEARTBEAT_MS): AsyncGenerator<ProviderEvent> {
+  let settled = false;
+  const over = job.then(() => undefined, () => undefined).then(() => void (settled = true));
+  let saidAt = Date.now();
+  for (;;) {
+    if (!settled) await Promise.race([over, new Promise<void>((resolve) => setTimeout(resolve, 250))]);
+    if (lines.length === 0 && !settled && Date.now() - saidAt >= everyMs) lines.push(heartbeat());
+    for (const line of lines.splice(0)) {
+      saidAt = Date.now();
+      yield { type: "thinking-delta", text: name + ": " + line + "\n" };
+    }
+    if (settled) return;
+  }
 }
 
 /** How long a failed app is left alone before a prompt may open it again, and how long a started app gets to show its window. */
@@ -245,10 +298,11 @@ export class DesktopManager {
   }
 
   /** The apps the router may offer right now (granted and connected). Starts nothing. */
-  readyApps(): Array<{ id: string; name: string; way?: DesktopWayName }> {
+  readyApps(): Array<{ id: string; name: string; way?: DesktopWayName; models?: AppModel[] }> {
     return this.o.apps().filter((a) => this.isReady(a.id)).map((a) => {
       const way = this.ways.get(a.id)?.way ?? this.o.profiles.get(a.id)?.way;
-      return { id: a.id, name: a.name, ...(way !== undefined ? { way } : {}) };
+      const models = this.modelsOf(a.id);
+      return { id: a.id, name: a.name, ...(way !== undefined ? { way } : {}), ...(models.length > 0 ? { models } : {}) };
     });
   }
 
@@ -478,7 +532,14 @@ export class DesktopManager {
   setModels(id: string, models: AppModel[] | null): void {
     if (models === null) this.modelLists.delete(id);
     else this.modelLists.set(id, { at: Date.now(), models });
+    // Kept with the profile, so the router knows an app's models without opening it again.
+    this.o.profiles.update(id, { models: models ?? [] });
     this.changed();
+  }
+
+  /** The models of the app's picker that can be chosen on this account, as last read. Empty: no picker, or never read. */
+  modelsOf(id: string): AppModel[] {
+    return (this.modelLists.get(id)?.models ?? this.o.profiles.get(id)?.models ?? []).filter((m) => m.usable);
   }
 
   /** The purpose title of the chat just started; it becomes the first line of the next message sent to that app. */
@@ -555,7 +616,7 @@ export class DesktopManager {
   // ---------- Connect ----------
 
   /** The explicit Connect action: one harmless probe, a profile only if it round-trips. */
-  async connect(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {}): Promise<CalibrationResult> {
+  async connect(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void; onProgress?: (line: string) => void } = {}): Promise<CalibrationResult> {
     const first = await this.connectOnce(id, opts);
     const app = this.app(id);
     // Easiest way first: nothing worked through the window as it is (not running, or UI Automation sees nothing). One more try, with a
@@ -578,7 +639,7 @@ export class DesktopManager {
     return first;
   }
 
-  private async connectOnce(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void } = {}): Promise<CalibrationResult> {
+  private async connectOnce(id: string, opts: { signal?: AbortSignal; onStage?: (s: Stage) => void; onProgress?: (line: string) => void } = {}): Promise<CalibrationResult> {
     const app = this.app(id);
     if (app === undefined) throw new Error("Not a desktop app THE-VEL knows: " + id);
     const support = this.o.driver.supported();
@@ -594,8 +655,18 @@ export class DesktopManager {
           try {
             const { win, exe } = await this.windowFor(id);
             // With automatic connections the test message goes into a chat of its own, not into whatever the user has open.
-            if (this.o.onDemand?.() === true) await ensureHarnessChat(this.o.driver, win, this.o.profiles.get(id)?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200 }).catch(() => undefined);
-            return await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}) });
+            let marker: string | null = null;
+            if (this.o.onDemand?.() === true) {
+              const keep = this.o.profiles.get(id);
+              // A just-started app draws its controls late: choosing a chat before they are there would leave the user's chat open.
+              await readyWindow(this.o.driver, win, signal).catch(() => undefined);
+              const chat = await ensureHarnessChat(this.o.driver, win, keep?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, ...(keep?.newChatButton !== undefined ? { newChatHint: keep.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200 }).catch(() => null);
+              if (chat?.state === "kept" || chat?.state === "reopened") marker = keep?.chat?.marker ?? null;
+              else if (chat?.state === "current" && (keep?.chat !== undefined || chat.occupied === true)) return fail("failed", "THE-VEL's own chat is not open and no control to start a new one was found; no test message was sent (open a new chat in the app and connect again)");
+              // A new chat, or the app's empty start screen when it has no control for one: from now on it is THE-VEL's.
+              else if (chat !== null) marker = newMarker();
+            }
+            return await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, ...(marker !== null ? { marker } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
           } catch (e) {
             const code = e instanceof DesktopRunError ? e.code : "ERROR";
             return fail(code === "NOT_RUNNING" ? "not-running" : code === "STOPPED" ? "stopped" : "failed", (e as Error).message);
@@ -609,10 +680,12 @@ export class DesktopManager {
     }
     if (result.ok && result.profile !== undefined) {
       const keep = this.o.profiles.get(id);
-      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chat !== undefined ? { chat: keep.chat } : {}) });
+      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.models !== undefined ? { models: keep.models } : {}),...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chat !== undefined && result.profile.chat === undefined ? { chat: keep.chat } : {}) });
     }
     this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages });
     this.changed();
+    // With automatic connections the app's model list is read too (the picker is opened and closed; nothing is chosen). Never fatal.
+    if (result.ok && this.o.onDemand?.() === true && opts.signal?.aborted !== true) await makeControl(this, id).listModels(opts.signal !== undefined ? { signal: opts.signal } : {}).catch(() => undefined);
     return result;
   }
 
@@ -657,7 +730,7 @@ export class DesktopManager {
     this.titles.delete(id);
     yield { type: "answered-by", appId: id, modelId: null, transport: "DESKTOP", modelSource: "requested" };
     yield { type: "thinking-delta", text: "Operated " + id + " like a person (last resort), mode: " + r.mode + " (" + r.detail + ")\n" };
-    const { text, calls } = parseReply(withoutEchoedCalls(r.reply, prompt));
+    const { text, calls } = desktopReply(r.reply, prompt, req);
     if (text === "" && calls.length === 0) {
       yield { type: "error", error: { kind: "network", detail: "[no-reply] no usable answer in " + id + "'s window" } };
       return;
@@ -679,9 +752,14 @@ export class DesktopManager {
       return;
     }
     if (this.isOpenable(id)) {
-      // Said first: opening and testing an app takes a while, and the router stops a step that stays silent.
-      yield { type: "thinking-delta", text: "Opening " + (this.app(id)?.name ?? id) + " and connecting it\u2026\n" };
-      const connected = await this.connect(id, { signal });
+      // Said as it happens: opening and testing an app takes minutes on a slow start, and the router stops a step that stays silent.
+      const opening = this.app(id)?.name ?? id;
+      yield { type: "thinking-delta", text: "Opening " + opening + " and connecting it\u2026\n" };
+      const said: string[] = [];
+      const started = Date.now();
+      const connecting = this.connect(id, { signal, onStage: (s) => said.push(s.stage + (s.ok ? "" : " did not work")), onProgress: (line) => said.push(line) });
+      yield* relay(connecting, said, opening, () => "still connecting (" + Math.round((Date.now() - started) / 1000) + " s)");
+      const connected = await connecting;
       if (signal.aborted) return;
       if (!connected.ok) {
         yield { type: "error", error: { kind: "invalid_request", detail: id + " could not be connected: " + connected.reason } };
@@ -699,14 +777,16 @@ export class DesktopManager {
       return;
     }
     const title = this.titles.get(id);
-    const asked = (title !== undefined ? "Task: " + title.replace(/\s+/g, " ").slice(0, 120) + "\n" : "") + desktopPrompt(req);
+    // Never assumed: only an app known to change files, and only with the user's permission.
+    const acting: DesktopActing | null = opts.mayAct === true && this.app(id)?.desktop.capabilities?.files === true ? { cwd: opts.cwd ?? null } : null;
+    const asked = (title !== undefined ? "Task: " + title.replace(/\s+/g, " ").slice(0, 120) + "\n" : "") + desktopPrompt(req, acting);
     // The prompt as it is really sent: a new chat of THE-VEL's gets its marker as the first line.
     let prompt = asked;
     let reply: string;
     const name = this.app(id)?.name ?? id;
     // What the app is doing, said as it happens: the work below runs while these lines are passed on.
     const progress: string[] = [];
-    let settled = false;
+    let answeredModel: string | null = null;
     try {
       const work = this.exclusive(id, signal, async (s) => {
         // A connected app the user has closed is started again.
@@ -715,24 +795,34 @@ export class DesktopManager {
         const shortcut = profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null;
         let marker = profile.chat?.marker ?? null;
         if (ownChat) {
+          await readyWindow(this.o.driver, win, s);
           const chat = await ensureHarnessChat(this.o.driver, win, profile.chat ?? null, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, fresh: opts.newChat === true });
           if (chat.state === "new") {
             marker = newMarker();
-            prompt = marker + "\n" + asked;
             progress.push("started a new chat for UNIVERSAL-HARNESS");
-          } else if (chat.state === "current") progress.push("no new-chat control found: using the open chat");
-          else progress.push("continuing the UNIVERSAL-HARNESS chat");
+          } else if (chat.state === "current") {
+            // The app had a chat of THE-VEL's before; typing into whatever is open now could be typing into the user's chat.
+            if (profile.chat !== undefined || chat.occupied === true) throw new DesktopRunError("NO_OWN_CHAT","THE-VEL's own chat in " + name + " is not open and no control to start a new one was found; nothing was sent (open its chat list or a new chat and try again)");
+            marker = newMarker();
+            progress.push("no new-chat control found: using the app's empty chat");
+          } else progress.push("continuing the UNIVERSAL-HARNESS chat");
+          // Every message starts with the chat's marker, so the chat is recognised however long it gets.
+          if (marker !== null) prompt = marker + "\n" + asked;
+        }
+        if (opts.model !== undefined || opts.effort !== undefined) {
+          // A choice that cannot be verified leaves the app's own model in place, and says so.
+          const chosen = await makeControl(this, id).selectIn(win, s, { ...(opts.model !== undefined ? { model: opts.model } : {}), ...(opts.effort !== undefined ? { effort: opts.effort } : {}) })
+            .catch((e: unknown) => { if (s.aborted) throw e; return { ok: false, selected: null, effort: null, note: (e as Error).message }; });
+          if (chosen.ok) answeredModel = chosen.selected;
+          progress.push(chosen.ok ? "model " + (chosen.selected ?? "(the app's own)") + (chosen.effort !== null ? ", effort " + chosen.effort : "") : "could not choose " + [opts.model, opts.effort].filter(Boolean).join(" / ") + " (" + (chosen.note ?? "not verified") + "); using the app's own");
         }
         const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, onProgress: (line) => progress.push(line), newChatShortcut: !ownChat && opts.newChat === true ? shortcut : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
         // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).
-        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: chatMemory(marker, prompt, learned.reply) } : {}) });
+        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: chatMemory(marker) } : {}) });
         return learned.reply;
       });
-      void work.then(() => (settled = true), () => (settled = true));
-      while (!settled) {
-        await Promise.race([work.catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 250))]);
-        for (const line of progress.splice(0)) yield { type: "thinking-delta", text: name + ": " + line + "\n" };
-      }
+      const started = Date.now();
+      yield* relay(work, progress, name, () => "working (" + Math.round((Date.now() - started) / 1000) + " s)");
       reply = await work;
     } catch (e) {
       if (signal.aborted) return;
@@ -742,9 +832,8 @@ export class DesktopManager {
       return;
     }
     this.titles.delete(id);
-    yield { type: "answered-by", appId: id, modelId: null, transport: "DESKTOP", modelSource: "requested" };
-    // Only `<tool_call>` blocks in THE-VEL's own protocol are read from what the app wrote, and never one that is just the prompt's own example echoed back.
-    const { text, calls } = parseReply(withoutEchoedCalls(reply, prompt));
+    yield { type: "answered-by", appId: id, modelId: answeredModel, transport: "DESKTOP", modelSource: "requested" };
+    const { text, calls } = desktopReply(reply, prompt, req, acting !== null);
     if (text === "" && calls.length === 0) {
       yield { type: "error", error: { kind: "network", detail: "no usable answer in " + id + "'s window" } };
       return;

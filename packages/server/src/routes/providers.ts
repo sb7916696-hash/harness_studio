@@ -84,11 +84,15 @@ export function invalidateProviderState(keyId: string): void {
   if (!keyId.startsWith("provider:")) return;
   const id = keyId.slice("provider:".length);
   testResults.delete(id);
-  liveCache.delete("native:" + id);
-  liveCache.delete("custom:" + id);
+  for (const key of ["native:" + id, "custom:" + id]) {
+    liveCache.delete(key);
+    reading.delete(key);
+  }
 }
 
 const LOCAL_PROVIDERS = new Set(["ollama", "lmstudio", "llama.cpp", "llamacpp", "jan"]);
+/** How long a prompt waits for a provider list that was never read. */
+const ROUTER_LIST_WAIT_MS = 8_000;
 const isFreeModel = (m: ModelInfo): boolean =>
   (m.inputCostPerMTok === 0 && m.outputCostPerMTok === 0) || /\(free\)|:free\b|-free\b/i.test((m.displayName ?? "") + " " + m.id);
 
@@ -108,14 +112,14 @@ export function directModelSource(ctx: ServerContext): NonNullable<Parameters<Se
       const native = await Promise.all(ctx.registry.list().map(async (adapter) => {
         const id = String(adapter.id);
         if (!(KEYLESS.has(id) || has("provider:" + id))) return [];
-        const models = await discoverModels("native:" + id, adapter, auth, catalogForProvider(adapter.id, ctx.catalog));
+        const models = await discoverModels("native:" + id, adapter, auth, catalogForProvider(adapter.id, ctx.catalog), { waitMs: ROUTER_LIST_WAIT_MS });
         return view(id, LOCAL_PROVIDERS.has(id), models);
       }));
       const customs = await Promise.all(Object.entries(loadCustomProfiles(ctx.settings)).map(async ([id, profile]) => {
         const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(profile.baseUrl);
         if (!local && !has(profile.apiKeyRef ?? "provider:" + id)) return [];
         const listed: ModelInfo[] = (profile.modelIds ?? []).map((modelId) => ({ provider: "openai-compat", id: modelId, displayName: modelId, contextWindow: profile.contextWindow ?? 128_000, maxOutputTokens: profile.maxOutputTokens ?? 0, supportsVision: false, supportsTools: profile.supportsTools ?? true, supportsThinking: false, source: "config" }));
-        const models = await discoverModels("custom:" + id, new OpenAICompatAdapter({ profile }), auth, listed);
+        const models = await discoverModels("custom:" + id, new OpenAICompatAdapter({ profile }), auth, listed, { waitMs: ROUTER_LIST_WAIT_MS });
         return view(id, local, models);
       }));
       return [...native.flat(), ...customs.flat()];
@@ -370,29 +374,56 @@ function toModelView(model: ModelInfo): {
 const LIVE_TTL_MS = 5 * 60_000;
 const liveCache = new Map<string, { at: number; models: ModelInfo[] }>();
 
+/** Lists being read right now, so callers share one request instead of each starting their own. */
+const reading = new Map<string, Promise<ModelInfo[] | null>>();
+
+function readList(
+  cacheKey: string,
+  adapter: ProviderAdapter,
+  auth: ReturnType<ServerContext["vault"]["authContext"]>,
+): Promise<ModelInfo[] | null> {
+  const running = reading.get(cacheKey);
+  if (running !== undefined) return running;
+  const asked = (async (): Promise<ModelInfo[]> => adapter.listModels(auth))().catch((): ModelInfo[] => []);
+  const job: Promise<ModelInfo[] | null> = asked.then((models) => {
+    const current = reading.get(cacheKey) === job;
+    if (current) reading.delete(cacheKey);
+    // Only a real list is cached: a transient failure must not hide models for 5 minutes.
+    // The adapter's "no list available" row isn't a list: keep the models the user named.
+    if (models.length === 0 || models.every((m) => m.id.endsWith("/*"))) return null;
+    // A key changed while this was being read: the answer belongs to the old one and is not kept.
+    if (current) liveCache.set(cacheKey, { at: Date.now(), models });
+    return models;
+  });
+  reading.set(cacheKey, job);
+  return job;
+}
+
 /**
  * Imports the provider's current model list. Falls back to the static catalog
  * (or the adapter's placeholder) when unreachable. Free models come back from
  * the adapters already labelled "… (free)".
+ *
+ * `waitMs` is for the router, where a prompt is waiting: an older list answers at
+ * once (and is read again behind it), and a first list is waited for only that
+ * long; the reading carries on and the next prompt has it.
  */
-async function discoverModels(
+export async function discoverModels(
   cacheKey: string,
   adapter: ProviderAdapter,
   auth: ReturnType<ServerContext["vault"]["authContext"]>,
   fallback: ModelInfo[],
+  opts: { waitMs?: number } = {},
 ): Promise<ModelInfo[]> {
   const cached = liveCache.get(cacheKey);
   if (cached !== undefined && Date.now() - cached.at < LIVE_TTL_MS) return cached.models;
-  let models: ModelInfo[] = [];
-  try {
-    models = await adapter.listModels(auth);
-  } catch {
-    models = [];
-  }
-  // Only a real list is cached: a transient failure must not hide models for 5 minutes.
-  // The adapter's "no list available" row isn't a list: keep the models the user named.
-  if (models.length === 0 || models.every((m) => m.id.endsWith("/*"))) return fallback;
-  liveCache.set(cacheKey, { at: Date.now(), models });
-  return models;
+  const job = readList(cacheKey, adapter, auth).then((models) => models ?? fallback);
+  if (opts.waitMs === undefined) return job;
+  if (cached !== undefined) return cached.models;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<ModelInfo[]>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), opts.waitMs);
+  });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
 }
 

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import type { DesktopAppView, DesktopState, DesktopView } from "../../lib/routing-types";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 
 const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"> = {
@@ -34,14 +34,15 @@ const LABEL: Record<DesktopState, string> = {
 export function DesktopPanel() {
   const toastNow = useApp((s) => s.toastNow);
   const [view, setView] = useState<DesktopView | null>(null);
-  const load = useCallback(() => void api.desktop().then(setView).catch(() => undefined), []);
+  const [failure, setFailure] = useState<string | null>(null);
+  const load = useCallback(() => void api.desktop().then((v) => { setView(v); setFailure(null); }).catch((e: unknown) => setFailure(errorText(e))), []);
   useEffect(() => {
     load();
     const timer = window.setInterval(load, 3000);
     return () => window.clearInterval(timer);
   }, [load]);
   const act = (work: Promise<DesktopView>) => void work.then(setView).catch((e: unknown) => toastNow(errorText(e), "error"));
-  if (view === null) return null;
+  if (view === null) return <Skeleton label="Looking for chatbots and desktop apps…" rows={4} testId="desktop-skeleton" error={failure} onRetry={load} />;
   const unsupported = !view.platform.ok;
   return (
     <section className="flex flex-col gap-1" data-testid="desktop-panel">
@@ -68,6 +69,7 @@ export function DesktopPanel() {
 
 function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: boolean; act: (w: Promise<DesktopView>) => void }) {
   const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(false);
   const working = app.state === "calibrating" || app.state === "running" || app.busy;
   return (
     <div className="rounded-sm border border-line px-1.5 py-1" data-testid={"desktop-app-" + app.id} data-state={app.state}>
@@ -93,12 +95,13 @@ function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: bo
       )}
       {app.state === "ready" && (
         <div className="mt-1 flex items-center gap-1.5">
-          <button type="button" className={BUTTON} disabled={working} onClick={() => act(api.desktopModels(app.id))} data-testid={"desktop-models-read-" + app.id} title="Opens the app's model picker and closes it again; no option is clicked">
-            {app.models === null ? "Read its models" : "Read its models again"}
+          <button type="button" className={BUTTON} disabled={working || reading} aria-busy={reading} onClick={() => { setReading(true); act(api.desktopModels(app.id).finally(() => setReading(false))); }} data-testid={"desktop-models-read-" + app.id} title="Opens the app's model picker and closes it again; no option is clicked">
+            {reading ? "Reading its models…" : app.models === null ? "Read its models" : "Read its models again"}
           </button>
           {app.models !== null && <span className="text-[10px] text-faint">{app.models.models.length} models, read {new Date(app.models.at).toLocaleTimeString()}</span>}
         </div>
       )}
+      {reading && <div className="mt-1"><Skeleton label="Opening the app's model list…" rows={2} testId={"desktop-models-skeleton-" + app.id} /></div>}
       {app.models !== null && (
         <ul className="mt-1 flex flex-col gap-0.5" data-testid={"desktop-models-" + app.id}>
           {app.models.models.map((m) => (

@@ -130,7 +130,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       return r;
     } } : {}),
-    profiles: new ProfileStore(w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json")),
+    // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.
+    profiles: new ProfileStore((w.driver === undefined ? process.env.HARNESS_DESKTOP_PROFILES : undefined) || (w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json"))),
     grants: w.grants,
     apps: appList,
     ...(w.timing !== undefined ? { timing: w.timing } : {}),

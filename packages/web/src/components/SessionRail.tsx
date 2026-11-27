@@ -8,7 +8,7 @@ import { basename, dayBucket, relativeTime } from "../lib/format";
 import { errorText, useApp, type SessionSummary } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
-import { IconButton, Spinner } from "./primitives";
+import { IconButton, Spinner, Skeleton } from "./primitives";
 
 const GROUPS = ["Today", "Yesterday", "Older"] as const;
 
@@ -48,6 +48,7 @@ function WorktreeButton() {
 
 export function SessionRail() {
   const sessions = useApp((s) => s.sessions);
+  const sessionsLoaded = useApp((s) => s.sessionsLoaded);
   const activeSessionId = useApp((s) => s.activeSessionId);
   const workspace = useApp((s) => s.workspace);
   const selectSession = useApp((s) => s.selectSession);
@@ -147,9 +148,14 @@ export function SessionRail() {
       </div>
 
       <div className="hs-scroll min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
-        {sessions.length === 0 && (
-          <div className="px-2 py-3 text-[12px] text-faint">No sessions in this workspace yet.</div>
-        )}
+        {sessions.length === 0 &&
+          (sessionsLoaded ? (
+            <div className="px-2 py-3 text-[12px] text-faint">No sessions in this workspace yet.</div>
+          ) : (
+            <div className="px-2 py-2">
+              <Skeleton label="Loading sessions…" rows={4} testId="rail-skeleton" />
+            </div>
+          ))}
         {GROUPS.map((group) => {
           const items = grouped[group] ?? [];
           if (items.length === 0) return null;

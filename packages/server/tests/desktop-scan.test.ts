@@ -65,6 +65,16 @@ describe("desktop scan", () => {
     expect(apps.find((a) => a.id === "freebuff")?.reasonCode).toBe("NOT_INSTALLED_BUT_REFERENCED");
   });
 
+  it("a cache folder under a window app's name is not the app", async () => {
+    const m = fakeMachine();
+    exe(path.join(m.local, "copilot", "pkg", "win32-x64", "1.0.0", "tools", "helper.exe"));
+    const cache = await scanDesktopApps(undefined, { env: m.env, home: m.home, filesOnly: true });
+    expect(cache.find((a) => a.id === "copilot")?.reasonCode).toBe("NOT_INSTALLED_BUT_REFERENCED");
+    exe(path.join(m.local, "Programs", "Copilot", "app-2.0", "Copilot.exe"));
+    const real = await scanDesktopApps(undefined, { env: m.env, home: m.home, filesOnly: true });
+    expect(real.find((a) => a.id === "copilot")?.reasonCode).toBe("GUI_ONLY_NO_PROGRAMMATIC_INTERFACE");
+  });
+
   it("a local runtime's test result changes its reason", async () => {
     const m = fakeMachine();
     exe(path.join(m.local, "Programs", "Ollama", "ollama app.exe"));

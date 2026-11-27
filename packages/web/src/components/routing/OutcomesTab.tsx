@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { OutcomeView, ReliabilityRowView } from "../../lib/routing-types";
 import { api } from "../../lib/api";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON, INPUT } from "./shared";
 
 const LEVEL_TONE = { easy: "ok", medium: "accent", hard: "warn" } as const;
@@ -49,7 +49,7 @@ export function OutcomesTab() {
   );
   const passes = shown.filter((o) => o.result === "pass").length;
 
-  if (outcomes === null) return <div className="text-[11px] text-faint">{error ?? "Loading…"}</div>;
+  if (outcomes === null) return <Skeleton label="Reading the outcomes…" rows={5} testId="outcomes-skeleton" error={error} onRetry={load} />;
 
   return (
     <div className="flex flex-col gap-3" data-testid="routing-outcomes">

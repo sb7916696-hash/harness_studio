@@ -17,7 +17,7 @@
         "startsOn": "first-prompt"
       },
       "cli": "freebuff",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": true } }
     },
     {
       "id": "antigravity",
@@ -36,7 +36,7 @@
       "cli": "antigravity-cli",
       "notes": "Google's agent desktop app. Its command-line agent, agy, shares the same login.",
       "verified": "Windows: %LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe, uninstall entry 'Antigravity 2.28.2'.",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": true } }
     },
     {
       "id": "antigravity-ide",
@@ -85,7 +85,7 @@
       ],
       "cli": "codex",
       "notes": "Chat app. Codex CLI uses the same OpenAI login.",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": false } }
     },
     {
       "id": "codex-desktop",
@@ -101,7 +101,7 @@
       ],
       "cli": "codex",
       "notes": "OpenAI's Codex desktop app (Microsoft Store). The Codex CLI uses the same login.",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": true } }
     },
     {
       "id": "gemini-app",
@@ -112,7 +112,7 @@
         "\\google\\gemini\\"
       ],
       "notes": "Chat app; it has no programmatic interface.",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": false } }
     },
     {
       "id": "copilot",
@@ -126,7 +126,7 @@
       "exclude": [
         "github"
       ],
-      "desktop": {}
+      "desktop": { "capabilities": { "files": false } }
     },
     {
       "id": "cursor",
@@ -180,7 +180,7 @@
       ],
       "cli": "opencode",
       "notes": "The desktop app of OpenCode. Its command-line agent, opencode, is the way THE-VEL reaches it.",
-      "desktop": {}
+      "desktop": { "capabilities": { "files": true } }
     },
     {
       "id": "zed",
@@ -255,7 +255,7 @@
       "match": [
         "msty"
       ],
-      "desktop": {}
+      "desktop": { "capabilities": { "files": false } }
     },
     {
       "id": "gpt4all",

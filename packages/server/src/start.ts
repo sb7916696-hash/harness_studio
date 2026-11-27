@@ -26,9 +26,11 @@ import { BIND_HOST, DEFAULT_PORT, VERSION } from "@harness-studio/shared";
 import { copyInstallSkills, ensureGlobalHome } from "@harness-studio/harness";
 import { buildApp } from "./app.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected } from "./agents.js";
-import { bridgeEntry, prepareAgents } from "./routes/router.js";
+import { bridgeEntry, connectScanned, prepareAgents } from "./routes/router.js";
+import { warmKeeperFor, type WarmKeeper } from "./routes/warm-agents.js";
+import { automaticConnections } from "./context.js";
 import { closeWarmAcp } from "./acp.js";
-import { closeAllBrains, keepAgentsReady } from "./router/acp-brain.js";
+import { closeAllBrains } from "./router/acp-brain.js";
 import { closeHttpServers } from "./router/connector-streams.js";
 import { initialWorkspace, rememberWorkspace } from "./workspace-state.js";
 import { generateApiToken, readTokenFromFile, writeApiTokenFile } from "./middleware/api-token.js";
@@ -263,34 +265,33 @@ async function main(): Promise<void> {
     console.warn(`MCP connect failed: ${(error as Error).message}`);
   });
   ctx.scheduler.start();
+  let warm: WarmKeeper | null = null;
   // New coding agents join the Universal Router without the user having to scan.
   if (process.env.HARNESS_NO_SCAN !== "1") {
-    // Every agent is found, its models listed and its ACP session started before the first
-    // prompt; the router waits for it. Then the lists are read again every 15 minutes.
+    // Lazy start: the UI is already up. The agents are found and their models listed in the background; the first prompt
+    // waits for that only when nothing saved from before could answer it. One live session is kept ready: for the agent
+    // used last (or the router's first choice), plus the next one when that agent is near a limit.
     let step = "starting";
-    const ready = prepareAgents(ctx, (s) => {
+    const prepared = prepareAgents(ctx, (s) => {
       step = s;
       console.log("THE-VEL: " + s + "…");
-    }).catch((e: unknown) => console.warn("Preparing agents failed: " + (e as Error).message));
-    ctx.router.setPreparation(ready.then(() => undefined), () => step);
-    void ready.then(() => {
-      console.log("THE-VEL: agents ready.");
-      ctx.modelPool.watch();
+    });
+    const failed = (e: unknown) => console.warn("Preparing agents failed: " + (e as Error).message);
+    ctx.router.setPreparation(prepared.usable.catch(failed), () => step);
+    warm = warmKeeperFor(ctx, { file: path.join(ctx.userHome, ".harness", "router-last-agent.json"), log: (line) => console.log("THE-VEL: " + line) });
+    warm.start([(l) => ctx.router.onChange(l), (l) => ctx.connections.onChange(l)]);
+    void prepared.done.catch(failed).then(() => {
+      console.log("THE-VEL: agents read.");
+      // Model lists are read again every 15 minutes (they were just read, so not now).
+      setInterval(() => void ctx.modelPool.refresh().catch(() => undefined), 15 * 60_000).unref();
       // Then THE-VEL connects every CLI agent itself: from each one's --help it finds a way to use
       // it as a model and tries it once; kept until the agent's version changes. Every 30 minutes
-      // agents that were busy, not signed in or new are tried again.
+      // agents that were busy, not signed in or new are tried again. With automatic connections off,
+      // only agents the user allowed are sent a prompt.
       const connect = () => {
-        const versions = new Map(ctx.modelPool.view().agents.map((a) => [a.agentId, a.version]));
-        void import("./routes/router.js").then(({ scannedAgents }) =>
-          ctx.connections.connectAll(scannedAgents().map((a) => ({ id: a.id, name: a.name, ready: a.ready, version: versions.get(a.id) ?? "?" }))),
-        ).then(() => {
+        void connectScanned(ctx).then(() => {
           console.log("THE-VEL: CLI connections: " + ctx.connections.view().map((c) => c.name + " " + c.state).join(", "));
-          // Every agent connected over ACP gets a live session ready now, kept ready while THE-VEL runs.
-          const live = ctx.connections.view().filter((c) => c.state === "connected" && c.transport === "CLI-ACP").map((c) => c.agentId);
-          if (live.length > 0) {
-            keepAgentsReady(live, ctx.workspace.path);
-            console.log("THE-VEL: live sessions ready for " + live.join(", "));
-          }
+          return warm?.update();
         });
       };
       connect();
@@ -298,7 +299,7 @@ async function main(): Promise<void> {
     });
     // Agents that can only work as MCP workers (Freebuff) get THE-VEL in their MCP settings,
     // merged in with a backup of the file, so they can pull tasks as soon as they are opened.
-    for (const m of MCP_APPS.filter((a) => a.present !== undefined && a.present() && !mcpAppConnected(a))) {
+    for (const m of automaticConnections(ctx.routerSettings) ? MCP_APPS.filter((a) => a.present !== undefined && a.present() && !mcpAppConnected(a)) : []) {
       try {
         console.log("THE-VEL added itself to " + m.name + "'s MCP settings: " + connectMcpApp(m, bridgeEntry(options.port)));
       } catch (e) {
@@ -313,6 +314,7 @@ async function main(): Promise<void> {
     if (closing) return;
     closing = true;
     console.log(`\n${signal} received, shutting down`);
+    warm?.stop();
     void closeWarmAcp()
       .catch(() => undefined)
       .then(() => closeAllBrains())

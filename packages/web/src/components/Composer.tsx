@@ -76,6 +76,7 @@ export function Composer() {
   const [uploading, setUploading] = useState(false);
   const [popover, setPopover] = useState<Popover | null>(null);
   const [mentionFiles, setMentionFiles] = useState<FileRow[]>([]);
+  const [mentionPending, setMentionPending] = useState(false);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const lastEsc = useRef(0);
@@ -106,6 +107,7 @@ export function Composer() {
   useEffect(() => {
     if (mentionQuery === null) return;
     let cancelled = false;
+    setMentionPending(true);
     const timer = setTimeout(() => {
       void api
         .files(mentionQuery, 12)
@@ -114,6 +116,9 @@ export function Composer() {
         })
         .catch(() => {
           if (!cancelled) setMentionFiles([]);
+        })
+        .finally(() => {
+          if (!cancelled) setMentionPending(false);
         });
     }, 90);
     return () => {
@@ -443,7 +448,7 @@ export function Composer() {
                 ))
               )
             ) : mentionMatches.length === 0 ? (
-              <div className="px-1.5 py-1 font-mono text-[11px] text-faint">no files match</div>
+              <div className={"px-1.5 py-1 font-mono text-[11px] text-faint" + (mentionPending ? " animate-pulse motion-reduce:animate-none" : "")}>{mentionPending ? "searching files…" : "no files match"}</div>
             ) : (
               mentionMatches.map((file, index) => (
                 <button

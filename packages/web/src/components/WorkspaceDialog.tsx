@@ -8,6 +8,7 @@ import type { WorkspaceBrowseResponse } from "@harness-studio/shared";
 import { api } from "../lib/api";
 import { useApp } from "../store/app";
 import { Icon } from "./icons";
+import { Skeleton } from "./primitives";
 
 const LIST_ROW =
   "flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-left font-mono text-[11px] text-muted hover:bg-surface-2 hover:text-fg";
@@ -22,13 +23,15 @@ export function WorkspaceDialog() {
   const [missing, setMissing] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [browse, setBrowse] = useState<WorkspaceBrowseResponse | null>(null);
+  const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setPath(workspace?.path ?? "");
     setMissing(false);
     void api.workspaceRecent().then((res) => setRecent(res.recent)).catch(() => setRecent([]));
-    void api.workspaceBrowse(workspace?.path).then(setBrowse).catch(() => setBrowse(null));
+    setBrowsing(true);
+    void api.workspaceBrowse(workspace?.path).then(setBrowse).catch(() => setBrowse(null)).finally(() => setBrowsing(false));
   }, [open, workspace?.path]);
 
   if (!open) return null;
@@ -115,6 +118,11 @@ export function WorkspaceDialog() {
             </div>
           )}
 
+          {browse === null && browsing && (
+            <div className="mt-2">
+              <Skeleton label="Reading folders…" rows={4} testId="workspace-skeleton" />
+            </div>
+          )}
           {browse !== null && (
             <div className="mt-2" data-testid="workspace-browse">
               <div className="mb-0.5 truncate font-mono text-[10px] uppercase tracking-wider text-faint">inside {browse.path}</div>

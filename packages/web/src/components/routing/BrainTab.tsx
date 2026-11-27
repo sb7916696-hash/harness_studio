@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { OpenClawPutBody, OpenClawView } from "../../lib/routing-types";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON, INPUT } from "./shared";
 
 export function BrainTab() {
@@ -26,9 +26,12 @@ export function BrainTab() {
     setTimeoutMs(String(next.settings.timeoutMs));
   }, []);
 
-  useEffect(() => {
-    void api.openclaw().then(adopt).catch((e: unknown) => toastNow(errorText(e), "error"));
-  }, [adopt, toastNow]);
+  const [failure, setFailure] = useState<string | null>(null);
+  const read = useCallback(() => {
+    setFailure(null);
+    void api.openclaw().then(adopt).catch((e: unknown) => setFailure(errorText(e)));
+  }, [adopt]);
+  useEffect(read, [read]);
 
   const act = async (work: () => Promise<OpenClawView>, done?: string): Promise<void> => {
     setBusy(true);
@@ -43,7 +46,7 @@ export function BrainTab() {
   };
   const save = (body: OpenClawPutBody, done?: string) => act(() => api.saveOpenclaw(body), done);
 
-  if (view === null) return <div className="text-[11px] text-faint">Loading…</div>;
+  if (view === null) return <Skeleton label="Asking about the routing brain…" rows={5} testId="brain-skeleton" error={failure} onRetry={read} />;
   const { settings, status } = view;
   const fallbackRate = status.decisions + status.fallbacks === 0 ? null : Math.round((status.fallbacks / (status.decisions + status.fallbacks)) * 100);
 

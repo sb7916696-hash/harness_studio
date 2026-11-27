@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AppProfileView, InventoryReportView, RouterCandidateView } from "../../lib/routing-types";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 
 const STATE_TONE: Record<string, "ok" | "accent" | "warn" | "neutral" | "danger"> = {
@@ -43,7 +43,7 @@ export function InventoryTab() {
     void api.refreshInventory().then(setReport).then(() => api.inventoryCandidates()).then((r) => setCandidates(r.candidates)).catch((e: unknown) => toastNow(errorText(e), "error")).finally(() => setBusy(false));
   };
 
-  if (candidates === null && report === null) return <div className="text-[11px] text-faint">Reading this computer…</div>;
+  if (candidates === null && report === null) return <Skeleton label="Reading this computer…" rows={6} testId="inventory-skeleton" />;
   return (
     <div className="flex flex-col gap-3" data-testid="routing-inventory">
       <div className="flex items-center gap-2">
@@ -56,7 +56,8 @@ export function InventoryTab() {
 
       <section className="flex flex-col gap-1" data-testid="inventory-candidates">
         <h3 className="text-[12px] text-fg">Choices for the router</h3>
-        {(candidates ?? []).length === 0 && <div className="text-[11px] text-faint">No AI app found yet.</div>}
+        {candidates === null && <Skeleton label="Reading the router's choices…" testId="inventory-candidates-skeleton" />}
+        {candidates?.length === 0 && <div className="text-[11px] text-faint">No AI app found yet.</div>}
         {(candidates ?? []).map((c) => (
           <div key={c.app + c.source} className="flex flex-wrap items-center gap-1.5 border-t border-line/60 py-0.5 text-[11px]" data-testid="inventory-candidate" data-state={c.state} data-routable={c.routable}>
             <span className="w-32 shrink-0 truncate text-fg" title={c.app}>{c.appName}</span>
@@ -78,7 +79,8 @@ export function InventoryTab() {
 
       <section className="flex flex-col gap-1.5" data-testid="inventory-apps">
         <h3 className="text-[12px] text-fg">What each app supports</h3>
-        {(report?.apps ?? []).length === 0 && <div className="text-[11px] text-faint">No installed app profiled yet.</div>}
+        {report === null && <Skeleton label="Asking each app what it supports…" rows={4} testId="inventory-apps-skeleton" />}
+        {report !== null && (report.apps ?? []).length === 0 && <div className="text-[11px] text-faint">No installed app profiled yet.</div>}
         {(report?.apps ?? []).map((a) => <AppCard key={a.appId} app={a} />)}
       </section>
 

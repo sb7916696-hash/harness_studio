@@ -43,6 +43,8 @@ export function providerAndModel(modelId: string): { providerID: string; modelID
   return at > 0 ? { providerID: modelId.slice(0, at), modelID: modelId.slice(at + 1) } : { providerID: "opencode", modelID: modelId };
 }
 
+const providerAndModelNames = (id: string): { modelId: string; providerId: string } => ({ modelId: providerAndModel(id).modelID, providerId: providerAndModel(id).providerID });
+
 /** The one OpenCode server THE-VEL runs, started on first use. */
 class OpenCodeServer {
   private base: Promise<string> | null = null;
@@ -174,8 +176,8 @@ export function json<T>(url: string, init: { method?: string; headers?: Record<s
  * back from the session (result or structured error). The session is deleted afterwards so the
  * user's OpenCode history isn't filled with THE-VEL's calls.
  */
-export async function askOpenCode(opts: { taskId?: string; modelId: string; system: string; text: string; directory: string; structured: boolean; signal: AbortSignal; timeoutMs?: number }): Promise<OpenCodeReply> {
-  const base = await openCodeServer.url();
+export async function askOpenCode(opts: { taskId?: string; modelId: string; system: string; text: string; directory: string; structured: boolean; signal: AbortSignal; timeoutMs?: number; onProgress?: (chars: number) => void; /** Tests: a stand-in server's address, and shorter waits. */ base?: string; pollMs?: number; idleMs?: number }): Promise<OpenCodeReply> {
+  const base = opts.base ?? (await openCodeServer.url());
   const q = "?directory=" + encodeURIComponent(opts.directory);
   const ids = await json<string[]>(base + "/experimental/tool/ids" + q);
   const tools = Object.fromEntries(ids.map((t) => [t, false]));
@@ -200,8 +202,10 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
         parts: [{ type: "text", text: opts.text }],
       }),
     });
+    // Since when the session has been idle with no answer begun (null: it is working, or nothing is known).
+    let idleSince: number | null = null;
     while (Date.now() < deadline && !opts.signal.aborted) {
-      await new Promise((r) => setTimeout(r, 1_500));
+      await new Promise((r) => setTimeout(r, opts.pollMs ?? 1_500));
       let msgs: Array<{ info: Record<string, unknown>; parts: Array<Record<string, unknown>> }>;
       try {
         msgs = await json(base + "/session/" + ses.id + "/message" + q, { ms: Math.max(2_000, Math.min(30_000, deadline - Date.now())) });
@@ -217,9 +221,19 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
         if (s?.type === "retry" && (/limit reached|quota|insufficient|credits|subscribe/i.test(message) || (s.attempt ?? 0) >= 3)) {
           return { modelId: providerAndModel(opts.modelId).modelID, providerId: providerAndModel(opts.modelId).providerID, text: "", structured: null, tokens: null, error: { name: "APIError", message: message || "OpenCode kept retrying the provider" }, messageId: null };
         }
+        // A busy or retrying session is listed here; an idle one is not.
+        idleSince = s === undefined || s.type === "idle" ? (idleSince ?? Date.now()) : null;
       } catch { /* status is a shortcut; the messages below still tell */ }
       const last = msgs.filter((m) => m.info.role === "assistant").at(-1);
-      if (last === undefined) continue;
+      if (last === undefined) {
+        // It took the prompt and then did nothing (a provider it cannot start, seen live: no assistant message, not busy): not waited out.
+        const limit = opts.idleMs ?? 45_000;
+        if (idleSince !== null && Date.now() - idleSince >= limit) {
+          return { ...providerAndModelNames(opts.modelId), text: "", structured: null, tokens: null, error: { name: "NoStart", message: "OpenCode accepted the prompt for " + opts.modelId + " but started no answer within " + Math.round(limit / 1000) + " s" }, messageId: null };
+        }
+        continue;
+      }
+      opts.onProgress?.(last.parts.reduce((n, p) => n + (typeof p.text === "string" ? p.text.length : 0), 0));
       const info = last.info as { id?: string; modelID?: string; providerID?: string; error?: { name: string; data?: { message?: string; statusCode?: number; responseHeaders?: Record<string, string> } }; tokens?: { input: number; output: number; reasoning: number; cache: { read: number } }; time?: { completed?: number }; structured?: unknown };
       if (info.error === undefined && info.time?.completed === undefined) continue;
       const retryAfter = info.error?.data?.responseHeaders?.["retry-after"];
@@ -250,8 +264,23 @@ function kindOf(name: string): string {
 }
 
 /** One step of OpenCode as a model through its server, as provider events THE-VEL's loop understands. */
-export async function* openCodeServerStream(modelId: string, req: HarnessModelRequest, cwd: string, signal: AbortSignal, structured: boolean): AsyncGenerator<ProviderEvent> {
-  const reply = await askOpenCode({ modelId, system: req.system ?? "", text: textModePrompt({ ...req, system: "" }, structured), directory: cwd, structured, signal });
+export async function* openCodeServerStream(modelId: string, req: HarnessModelRequest, cwd: string, signal: AbortSignal, structured: boolean, ask: typeof askOpenCode = askOpenCode, progressEveryMs = 10_000): AsyncGenerator<ProviderEvent> {
+  let chars = 0;
+  let settled = false;
+  const pending = ask({ modelId, system: req.system ?? "", text: textModePrompt({ ...req, system: "" }, structured), directory: cwd, structured, signal, onProgress: (n) => (chars = n) });
+  const done = pending.then(() => undefined, () => undefined).then(() => void (settled = true));
+  // A long answer says that it is arriving, only when more of it came: a hung call stays silent for the stall guard.
+  let told = 0;
+  while (!settled) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([done, new Promise<void>((r) => (timer = setTimeout(r, progressEveryMs)))]);
+    clearTimeout(timer);
+    if (!settled && chars > told) {
+      told = chars;
+      yield { type: "thinking-delta", text: "opencode: working, " + told + " characters of output so far\n" };
+    }
+  }
+  const reply = await pending;
   if (signal.aborted) return;
   if (reply.modelId !== null) yield { type: "answered-by", appId: "opencode", modelId: (reply.providerId ?? "opencode") + "/" + reply.modelId, transport: "LOCAL-HTTP", modelSource: "reported" };
   if (reply.tokens !== null) yield { type: "usage", inputTokens: reply.tokens.input, outputTokens: reply.tokens.output, callId: "opencode-" + (reply.messageId ?? crypto.randomUUID()), source: "provider" };

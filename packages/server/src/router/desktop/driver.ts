@@ -39,6 +39,8 @@ export interface UiaNode {
   focusable: boolean;
   enabled: boolean;
   offscreen: boolean;
+  /** The text is a code block (its lines and spacing are exact). Only the DevTools transport can tell. */
+  code?: boolean;
   readOnly?: boolean;
   /** SelectionItem state, when the control has one. */
   selected?: boolean;

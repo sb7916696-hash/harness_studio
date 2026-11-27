@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { DEFAULT_SHORTCUTS, SHORTCUT_LABELS, comboFromEvent, currentShortcuts, setShortcuts, type ShortcutAction } from "../lib/keybindings";
 import { errorText, pickDefaultModel, pickDefaultProvider, useApp } from "../store/app";
 import { useSession } from "../store/session";
-import { Badge, Divider } from "./primitives";
+import { Badge, Divider, Skeleton } from "./primitives";
 
 const INPUT =
   "h-6 w-full min-w-0 rounded-sm border border-line bg-surface px-1.5 font-mono text-[11px] text-fg outline-none focus:border-accent";
@@ -20,9 +20,13 @@ const LINK = "font-mono text-[10px] text-muted hover:text-fg";
 export function OutputStyleField() {
   const toastNow = useApp((s) => s.toastNow);
   const [data, setData] = useState<OutputStylesResponse | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    api.outputStyles().then(setData).catch((error: unknown) => toastNow(errorText(error), "error"));
+    api.outputStyles().then(setData).catch((error: unknown) => {
+      setFailed(true);
+      toastNow(errorText(error), "error");
+    });
   }, [toastNow]);
 
   const choose = (id: string): void => {
@@ -43,9 +47,12 @@ export function OutputStyleField() {
         <select
           value={data?.selected ?? "default"}
           onChange={(event) => choose(event.target.value)}
-          className={INPUT + " w-auto"}
+          disabled={data === null}
+          aria-busy={data === null && !failed}
+          className={INPUT + " w-auto" + (data === null && !failed ? " animate-pulse motion-reduce:animate-none" : "")}
           data-testid="output-style"
         >
+          {data === null && <option value="default">{failed ? "Not available" : "Loading…"}</option>}
           {(data?.styles ?? []).map((style) => (
             <option key={style.id} value={style.id}>{style.name}</option>
           ))}
@@ -61,10 +68,11 @@ export function OutputStyleField() {
 /** Where everything global is kept, so the user can find it, back it up or edit it by hand. */
 export function GlobalHomeField() {
   const [home, setHome] = useState<GlobalHomeResponse | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    void api.globalHome().then(setHome).catch(() => setHome(null));
+    void api.globalHome().then(setHome).catch(() => setFailed(true));
   }, []);
-  if (home === null) return null;
+  if (home === null) return failed ? null : <Skeleton label="Finding the global folder…" rows={1} testId="global-home-skeleton" />;
   return (
     <div data-testid="global-home" className="flex flex-col gap-1">
       <span className="text-[12px] text-muted">Global folder</span>
@@ -126,7 +134,7 @@ export function MemoryField() {
             className={"h-6 rounded-sm border px-2 text-[11px] " + (data?.enabled === true ? "border-accent/50 text-fg" : "border-line text-muted hover:text-fg")}
             data-testid="memory-toggle"
           >
-            {data?.enabled === true ? "On" : "Off"}
+            {data === null ? "…" : data.enabled === true ? "On" : "Off"}
           </button>
         </span>
       </div>
@@ -213,9 +221,11 @@ export function SchedulesSection() {
   const [prompt, setPrompt] = useState("");
   const [schedule, setSchedule] = useState("daily 09:00");
 
+  const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.schedules().then((res) => setTasks(res.tasks)).catch((error: unknown) => toastNow(errorText(error), "error"));
-  }, [toastNow]);
+    setFailure(null);
+    api.schedules().then((res) => setTasks(res.tasks)).catch((error: unknown) => setFailure(errorText(error)));
+  }, []);
   useEffect(load, [load]);
 
   const run = (work: Promise<unknown>, done?: string): void => {
@@ -252,6 +262,7 @@ export function SchedulesSection() {
         Runs a prompt on a schedule in this folder, as a new session. It only runs while UNIVERSAL-HARNESS is open. If a run needs
         your approval, it waits for you.
       </p>
+      {tasks === null && <Skeleton label="Reading scheduled tasks…" testId="schedules-skeleton" error={failure} onRetry={load} />}
       {tasks?.length === 0 && <div className="text-[11px] text-faint">Nothing scheduled.</div>}
       {tasks?.map((task) => (
         <div key={task.id} className={ROW} data-testid={"schedule-" + task.id}>

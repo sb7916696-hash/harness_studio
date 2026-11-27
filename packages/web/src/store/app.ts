@@ -65,6 +65,8 @@ const DENSITY_KEY = "hs.density";
 
 let toastSeq = 0;
 let composerSeq = 0;
+/** The provider list being read now. */
+let providersPending: Promise<void> = Promise.resolve();
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function errorText(error: unknown): string {
@@ -120,6 +122,11 @@ interface AppState {
   bootError: string | null;
   health: HealthView | null;
   providers: ProviderView[];
+  /** False until the first provider list (and MCP list, session list) arrived: panels show a loading state, not "none". */
+  providersLoaded: boolean;
+  providersLoading: boolean;
+  mcpLoaded: boolean;
+  sessionsLoaded: boolean;
   catalog: CatalogView | null;
   workspace: WorkspaceView | null;
   mcpServers: McpServerView[];
@@ -175,6 +182,10 @@ export const useApp = create<AppState>()((set, get) => ({
   bootError: null,
   health: null,
   providers: [],
+  providersLoaded: false,
+  providersLoading: false,
+  mcpLoaded: false,
+  sessionsLoaded: false,
   catalog: null,
   workspace: null,
   mcpServers: [],
@@ -262,27 +273,17 @@ export const useApp = create<AppState>()((set, get) => ({
     applyDensity(density);
     set({ theme, density });
 
+    // The shell needs only these: it is shown as soon as they are here. Provider lists (read live from each
+    // provider) and MCP servers can take a while, so they arrive behind it.
     try {
-      const [health, providers, catalog, workspace, mcp] = await Promise.all([
-        api.health(),
-        api.providers(),
-        api.catalog(),
-        api.workspace(),
-        api.mcp(),
-      ]);
-      set({
-        health,
-        providers: providers.providers,
-        catalog,
-        workspace,
-        mcpServers: mcp.servers,
-        booted: true,
-        bootError: null,
-      });
+      const [health, catalog, workspace] = await Promise.all([api.health(), api.catalog(), api.workspace()]);
+      set({ health, catalog, workspace, booted: true, bootError: null });
     } catch (error) {
       set({ bootError: errorText(error), booted: false });
       return;
     }
+    const providersRead = get().refreshProviders();
+    void get().refreshMcp();
 
     await get().refreshTrust();
     await get().refreshSessions();
@@ -295,6 +296,8 @@ export const useApp = create<AppState>()((set, get) => ({
 
     if (active === null) {
       try {
+        // A first session needs a model to start on.
+        await providersRead;
         const provider = pickDefaultProvider(get().providers);
         const modelId = provider !== null ? pickDefaultModel(provider) : null;
         const created = await api.createSession({
@@ -317,9 +320,9 @@ export const useApp = create<AppState>()((set, get) => ({
     try {
       const response = await api.sessions();
       const sessions = [...response.sessions].sort((a, b) => b.updatedAt - a.updatedAt);
-      set({ sessions });
+      set({ sessions, sessionsLoaded: true });
     } catch (error) {
-      set({ toast: { id: ++toastSeq, text: errorText(error), tone: "error" } });
+      set({ sessionsLoaded: true, toast: { id: ++toastSeq, text: errorText(error), tone: "error" } });
     }
   },
 
@@ -331,20 +334,24 @@ export const useApp = create<AppState>()((set, get) => ({
     }
   },
 
-  async refreshProviders() {
-    try {
-      const response = await api.providers();
-      set({ providers: response.providers });
-    } catch (error) {
-      get().toastNow(errorText(error), "error");
-    }
+  refreshProviders() {
+    set({ providersLoading: true });
+    providersPending = api.providers().then(
+      (response) => set({ providers: response.providers, providersLoaded: true, providersLoading: false }),
+      (error: unknown) => {
+        set({ providersLoaded: true, providersLoading: false });
+        get().toastNow(errorText(error), "error");
+      },
+    );
+    return providersPending;
   },
 
   async refreshMcp() {
     try {
       const response = await api.mcp();
-      set({ mcpServers: response.servers });
+      set({ mcpServers: response.servers, mcpLoaded: true });
     } catch (error) {
+      set({ mcpLoaded: true });
       get().toastNow(errorText(error), "error");
     }
   },
@@ -357,6 +364,8 @@ export const useApp = create<AppState>()((set, get) => ({
   async newSession(worktree) {
     const workspace = get().workspace;
     if (workspace === null) return;
+    // Asked for before the first provider list arrived: wait for it, so the session starts on a real model.
+    if (!get().providersLoaded) await providersPending;
     const provider = pickDefaultProvider(get().providers);
     const modelId = provider !== null ? pickDefaultModel(provider) : null;
     // Settings may have changed since the last check, e.g. after a `git pull`.
@@ -394,7 +403,7 @@ export const useApp = create<AppState>()((set, get) => ({
   async switchWorkspace(path, create = false) {
     try {
       const workspace = await api.setWorkspace(path, create);
-      set({ workspace, workspaceDialogOpen: false, sessions: [], activeSessionId: null });
+      set({ workspace, workspaceDialogOpen: false, sessions: [], sessionsLoaded: false, activeSessionId: null });
       await Promise.all([get().refreshTrust(), get().refreshProviders(), get().refreshMcp()]);
       await get().refreshSessions();
       const first = get().sessions[0]?.id ?? null;

@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
-import { acpBrainStream, closeAllBrains, useAcpCommand } from "../src/router/acp-brain.js";
+import { acpBrainStream, closeAllBrains, proposedCommands, useAcpCommand } from "../src/router/acp-brain.js";
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "acp-log-")), "log.jsonl");
@@ -60,6 +60,39 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     expect(prompts[1]!.text).not.toContain("You are THE-VEL.");
     expect(prompts[1]!.text).toContain("RESULT (ok): removed old/");
   }, 60_000);
+
+  it("refuses a change the agent makes with its own tool, and runs it as THE-VEL's command instead", async () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-own-"));
+    const write = [{ name: "Write", description: "Write a file", parameters: { type: "object", properties: { file_path: { type: "string" }, content: { type: "string" } } } as never }];
+    const ask = (text: string, offered = write): HarnessModelRequest => ({ model: "m", system: "", tools: offered, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text }] }] });
+    const events = await collect(acpBrainStream("chat-own", "fake", null, ask("OWN WRITE TOOL"), cwd, new AbortController().signal));
+    const calls = events.filter((e) => e.type === "tool-call") as Array<{ name: string; argsDelta: string }>;
+    expect(calls.map((c) => c.name)).toEqual(["Write"]);
+    expect(JSON.parse(calls[0]!.argsDelta)).toEqual({ file_path: path.join(cwd, "notes.txt"), content: "hello\n" });
+    // The agent itself was refused and nothing was written by it.
+    expect(fs.existsSync(path.join(cwd, "notes.txt"))).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: "finish", reason: "tool_use" });
+    // Outside the workspace, or with no write tool offered (plan mode), nothing is taken over.
+    for (const [key, req] of [["chat-out", ask("OWN WRITE TOOL OUTSIDE")], ["chat-plan", ask("OWN WRITE TOOL", [])]] as const) {
+      const none = await collect(acpBrainStream(key, "fake", null, req, cwd, new AbortController().signal));
+      expect(none.filter((e) => e.type === "tool-call")).toEqual([]);
+    }
+  }, 60_000);
+
+  it("reads a proposed edit without guessing: a fragment becomes an Edit, an unclear one stays refused", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-prop-"));
+    fs.writeFileSync(path.join(cwd, "a.txt"), "one two three");
+    fs.writeFileSync(path.join(cwd, "b.txt"), "x x");
+    const all = new Set(["Write", "Edit"]);
+    const diff = (file: string, oldText: string, newText: string) => proposedCommands({ kind: "edit", content: [{ type: "diff", path: file, oldText, newText }] }, cwd, all);
+    expect(diff("a.txt", "two", "2")).toMatchObject([{ name: "Edit", args: { old_string: "two", new_string: "2" } }]);
+    expect(diff("a.txt", "one two three", "new")).toMatchObject([{ name: "Write", args: { content: "new" } }]);
+    expect(diff("b.txt", "x", "y")).toEqual([]); // twice in the file
+    expect(diff("a.txt", "", "overwrite?")).toEqual([]); // not empty on disk, and nothing says it replaces it
+    expect(proposedCommands({ kind: "edit", rawInput: { filePath: "c.txt", content: "c" } }, cwd, all)).toMatchObject([{ name: "Write", file: path.join(cwd, "c.txt") }]);
+    expect(proposedCommands({ kind: "edit", rawInput: { path: ".env", content: "k" } }, cwd, all)).toEqual([]);
+    expect(proposedCommands({ kind: "execute", rawInput: { command: "rm -rf ." } }, cwd, all)).toEqual([]);
+  });
 
   it("recovers from an un-read Edit tool error with Read guidance in newPart", async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));

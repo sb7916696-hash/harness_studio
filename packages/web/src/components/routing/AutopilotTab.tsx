@@ -4,9 +4,9 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AutopilotReportView, AutopilotStepView, AutopilotView } from "../../lib/routing-types";
-import { api } from "../../lib/api";
+import { api, type AutoConnectView } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 
 const STEP_LABEL: Record<AutopilotStepView["step"], string> = {
@@ -38,7 +38,7 @@ function useAutopilot(): [AutopilotView | null, (v: AutopilotView) => void, stri
 /** One line at the top of the Live tab. */
 export function AutopilotLine() {
   const [view] = useAutopilot();
-  if (view === null) return null;
+  if (view === null) return <p className="animate-pulse text-[11px] leading-4 text-faint motion-reduce:animate-none" role="status" data-testid="autopilot-line-loading">Checking the autopilot…</p>;
   const failed = view.report?.steps.filter((s) => s.status === "failed").length ?? 0;
   const text = view.running
     ? "Autopilot is checking this computer now."
@@ -96,12 +96,48 @@ function NewSince({ report }: { report: AutopilotReportView | null }) {
   );
 }
 
+/** "Connect apps automatically": kept on the server; read at once by the connection permission and the desktop apps. */
+function AutoConnectSwitch() {
+  const toastNow = useApp((s) => s.toastNow);
+  const [state, setState] = useState<AutoConnectView | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(() => {
+    setFailure(null);
+    void api.autoConnect().then(setState).catch((e: unknown) => setFailure(errorText(e)));
+  }, []);
+  useEffect(load, [load]);
+  if (state === null) return <Skeleton label="Reading the automatic connections setting…" rows={1} testId="auto-connect-skeleton" error={failure} onRetry={load} />;
+  const set = (on: boolean) => {
+    const before = state;
+    setSaving(true);
+    // The switch moves at once; a failed save puts it back.
+    setState({ ...state, autoConnect: on });
+    void api.setAutoConnect(on).then(setState).catch((e: unknown) => {
+      setState(before);
+      toastNow(errorText(e), "error");
+    }).finally(() => setSaving(false));
+  };
+  return (
+    <section className="flex flex-col gap-1" data-testid="auto-connect">
+      <label className="flex items-start gap-1.5 text-[11px] text-fg">
+        <input type="checkbox" className="mt-0.5" checked={state.autoConnect && !state.envOff} disabled={saving || state.envOff} onChange={(e) => set(e.target.checked)} data-testid="auto-connect-toggle" />
+        <span>
+          Connect apps automatically
+          <span className="block text-[10px] leading-4 text-muted">On by default. UNIVERSAL-HARNESS connects your coding agents by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
+          {state.envOff && <span className="block text-[10px] leading-4 text-warn" data-testid="auto-connect-env">Off for this run: UNIVERSAL-HARNESS was started with HARNESS_AUTO_CONNECT=0.</span>}
+        </span>
+      </label>
+    </section>
+  );
+}
+
 export function AutopilotTab() {
   const toastNow = useApp((s) => s.toastNow);
   const [view, setView, error] = useAutopilot();
   const [busy, setBusy] = useState<"run" | "consent" | null>(null);
 
-  if (view === null) return <div className="text-[11px] text-faint">{error !== null ? "Autopilot is not reachable: " + error : "Loading…"}</div>;
+  if (view === null) return <Skeleton label="Reading the autopilot…" rows={5} testId="autopilot-skeleton" error={error !== null ? "Autopilot is not reachable: " + error : null} />;
   const report = view.report;
   const runNow = () => {
     setBusy("run");
@@ -125,6 +161,8 @@ export function AutopilotTab() {
         UNIVERSAL-HARNESS looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
         each model's level and connects what it can. It never sends your prompts anywhere and never spends paid quota.
       </p>
+
+      <AutoConnectSwitch />
 
       <section className="flex flex-col gap-1" data-testid="autopilot-consent">
         <label className="flex items-start gap-1.5 text-[11px] text-fg">

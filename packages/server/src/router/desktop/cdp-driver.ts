@@ -100,7 +100,7 @@ interface TargetInfo {
 /** The page script: walks the DOM and returns the controls and text of the page as UI-Automation-shaped nodes (see the header). */
 const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): string => `(() => {
   const MAXN = ${maxNodes}, MAXC = ${maxChars};
-  const els = []; const nodes = []; let chars = 0, walked = 0, truncated = false, passwordField = false;
+  const els = []; let nodes = []; let chars = 0, walked = 0, truncated = false, passwordField = false;
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','HEAD','META','LINK','SVG','CANVAS','VIDEO','AUDIO','IFRAME','OBJECT','EMBED']);
   const INLINE = new Set(['SPAN','B','I','EM','STRONG','CODE','SMALL','SUB','SUP','U','MARK','BR','WBR','ABBR','CITE','Q','S','DEL','INS','KBD','SAMP','VAR','TIME','FONT']);
@@ -166,18 +166,33 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
     if (exp !== null) n.expanded = exp === 'true';
     add(n, el);
   };
-  const emitText = (name, r, el) => {
+  const emitText = (name, r, el, code) => {
     const t = (name || '').replace(/\\r\\n?/g, '\\n').trim();
     if (!t) return;
-    add({ type: 'Text', name: t, automationId: '', className: '', rect: rectOf(r), focusable: false, enabled: true, offscreen: off(r), depth: 1 }, null);
+    add({ type: 'Text', name: t, automationId: '', className: '', rect: rectOf(r), focusable: false, enabled: true, offscreen: off(r), depth: 1, ...(code ? { code: true } : {}) }, null);
   };
   const simple = (el) => { for (const d of el.querySelectorAll('*')) { if (!INLINE.has(d.tagName) || roleOf(d)) return false; } return true; };
+  // Code is one piece of text however a highlighter or an editor cuts it into elements: a file's content must arrive unbroken.
+  const codeBox = (el, cs) => (el.tagName === 'PRE' || el.tagName === 'CODE' || cs.whiteSpace === 'pre') && !Array.from(el.querySelectorAll('*')).some((d) => roleOf(d));
+  // A read-only "text box" that is not a form field is a viewer showing text (a code editor in a chat), not somewhere to type.
+  const viewer = (el, role) => role === 'textbox' && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && el.getAttribute('aria-disabled') !== 'true'
+    && (el.getAttribute('aria-readonly') === 'true' || (el.getAttribute('contenteditable') === 'false' && el.getAttribute('aria-multiline') === 'true')) && norm(el.innerText) !== '';
   const walk = (el) => {
-    if (nodes.length >= MAXN || chars >= MAXC) { truncated = true; return; }
+    // The reading limits are applied afterwards (oldest text goes first); this is only a stop for a runaway page.
+    if (nodes.length >= Math.max(MAXN * 10, 40000) || chars >= Math.max(MAXC * 10, 4000000)) { truncated = true; return; }
     if (SKIP.has(el.tagName)) return;
     const cs = getComputedStyle(el);
     if (hidden(el, cs)) return;
     const role = roleOf(el);
+    const shown = viewer(el, role);
+    if (shown || (!role && codeBox(el, cs))) {
+      // Inline code in a sentence is not a block, nor is a label in a code block's header (it only inherits the spacing).
+      const text = el.innerText || el.textContent || '';
+      const inPre = !!el.closest('pre');
+      const block = shown || el.tagName === 'PRE'
+        || (inPre ? el.tagName === 'CODE' || !!el.querySelector('code') || text.trim().includes('\\n') : el.tagName !== 'CODE' && cs.whiteSpace === 'pre' && cs.display !== 'inline');
+      emitText(text, el.getBoundingClientRect(), el, block); return;
+    }
     if (role) { emitControl(el, role); return; }
     const kids = el.shadowRoot ? Array.from(el.shadowRoot.children).concat(Array.from(el.children)) : Array.from(el.children);
     const own = Array.from(el.childNodes).filter((c) => c.nodeType === 3 && c.textContent.trim() !== '');
@@ -190,6 +205,17 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
   nodes.push({ id: 'doc', type: 'Document', name: document.title, automationId: '', className: '', rect: [0, 0, vw, vh], focusable: false, enabled: true, offscreen: false, depth: 0 });
   els.push(null);
   if (document.body) walk(document.body);
+  // A long chat: the newest text and every control are kept, the oldest text is left out.
+  if (nodes.length > MAXN || chars > MAXC) {
+    truncated = true;
+    const last = nodes.reduce((at, n, i) => (n.type === 'Text' ? i : at), -1);
+    let count = nodes.length, size = chars;
+    nodes = nodes.filter((n, i) => {
+      if (n.type !== 'Text' || i === last || (count <= MAXN && size <= MAXC)) return true;
+      count--; size -= (n.name || '').length;
+      return false;
+    });
+  }
   window.__hv = { seq: ${seq}, els };
   return JSON.stringify({ title: document.title, rect: [0, 0, vw, vh], nodes, truncated, walked, passwordField });
 })()`;
@@ -433,8 +459,8 @@ export class CdpDriver implements DesktopDriver {
     await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
 
-  private async clickPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean }> {
-    return this.call(session, oid, `function(){ this.scrollIntoView({block:'center',inline:'center'}); const r=this.getBoundingClientRect(); const dis = !!this.disabled || this.getAttribute('aria-disabled')==='true'; const name = (this.getAttribute('aria-label')||this.innerText||this.value||this.getAttribute('title')||'').replace(/\\s+/g,' ').trim(); return {x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2), name, type: this.tagName, enabled: !dis && r.width>0 && r.height>0}; }`);
+  private async clickPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean; outside: boolean }> {
+    return this.call(session, oid, `function(){ this.scrollIntoView({block:'center',inline:'center'}); const r=this.getBoundingClientRect(); const dis = !!this.disabled || this.getAttribute('aria-disabled')==='true'; const name = (this.getAttribute('aria-label')||this.innerText||this.value||this.getAttribute('title')||'').replace(/\\s+/g,' ').trim(); const x = Math.round(r.left+r.width/2), y = Math.round(r.top+r.height/2); return {x, y, name, type: this.tagName, enabled: !dis && r.width>0 && r.height>0, outside: x < 0 || y < 0 || x > innerWidth || y > innerHeight}; }`);
   }
 
   private async click(session: CdpSession, x: number, y: number): Promise<void> {
@@ -449,7 +475,9 @@ export class CdpDriver implements DesktopDriver {
     const p = await this.clickPoint(session, oid);
     if (!p.enabled) throw new DesktopDriverError("REFUSED", "the control is disabled");
     if (NEVER_CLICK.test(p.name)) throw new DesktopDriverError("REFUSED", JSON.stringify(p.name) + " is never clicked");
-    await this.click(session, p.x, p.y);
+    // Slid out of the window (a collapsed side bar): the pointer cannot reach it, so the control itself is asked to act.
+    if (p.outside) await this.call(session, oid, `function(){ this.click(); }`);
+    else await this.click(session, p.x, p.y);
     return p.name;
   }
 

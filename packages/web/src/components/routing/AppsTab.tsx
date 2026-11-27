@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ModelPoolView, RouterView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
 import { errorText, useApp } from "../../store/app";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 import { DesktopPanel } from "./DesktopPanel";
 
@@ -154,14 +154,16 @@ export function ModelPoolPanel() {
   const [pool, setPool] = useState<ModelPoolView | null>(null);
   const [filter, setFilter] = useState<"usable" | "all" | "tested" | "free" | "paid">("usable");
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
-  const load = useCallback(() => void api.modelPool().then(setPool).catch(() => undefined), []);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const load = useCallback(() => void api.modelPool().then((p) => { setPool(p); setFailure(null); }).catch((e: unknown) => setFailure(errorText(e))), []);
   useEffect(() => {
     load();
     const timer = window.setInterval(load, 3000);
     return () => window.clearInterval(timer);
   }, [load]);
   const act = (work: Promise<unknown>) => void work.then(load).catch((e: unknown) => toastNow(errorText(e), "error"));
-  if (pool === null) return null;
+  if (pool === null) return <Skeleton label="Reading your agents' models…" rows={6} testId="models-skeleton" error={failure} onRetry={load} />;
   const keep = (m: PoolModelView) =>
     filter === "all" ? true : filter === "tested" ? m.probe !== undefined : filter === "free" ? m.access === "free" : filter === "paid" ? m.access === "paid" : !m.gone && m.state !== "failed" && m.state !== "paid (not tested)";
   return (
@@ -169,7 +171,7 @@ export function ModelPoolPanel() {
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[12px] text-fg">Models from your agents</h3>
         <span className="text-[10px] text-faint">listed for free every 15 min; each tested at most once, free and sign-in models first</span>
-        <button type="button" className={BUTTON + " ml-auto"} onClick={() => act(api.refreshModelPool())} data-testid="router-pool-refresh">Check for new models</button>
+        <button type="button" className={BUTTON + " ml-auto"} disabled={checking} aria-busy={checking} onClick={() => { setChecking(true); act(api.refreshModelPool().finally(() => setChecking(false))); }} data-testid="router-pool-refresh">{checking ? "Checking…" : "Check for new models"}</button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
         <label className="flex items-center gap-1">

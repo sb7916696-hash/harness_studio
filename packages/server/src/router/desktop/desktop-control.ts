@@ -53,7 +53,8 @@ export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win:
   const byHint = hint !== undefined ? nodes.find((n) => visible(n) && n.type === hint.type && ((hint.automationId !== "" && n.automationId === hint.automationId) || (hint.automationId === "" && n.name === hint.name))) : undefined;
   if (byHint !== undefined) return byHint;
   const input = findInput(nodes)?.node ?? null;
-  const triggers = nodes.filter((n) => visible(n) && n.enabled && ["ComboBox", "Button", "MenuItem", "SplitButton", "Hyperlink"].includes(n.type) && n.name.trim() !== "" && n.name.length <= 80 && !NOT_PICKER.test(n.name));
+  // A plain link is not a dropdown: a chat in the history list whose title reads like a model ("Try the max plan") must not be opened.
+  const triggers = nodes.filter((n) => visible(n) && n.enabled && ["ComboBox", "Button", "MenuItem", "SplitButton", "Hyperlink"].includes(n.type) && (n.type !== "Hyperlink" || n.expanded !== undefined || /model/i.test(n.name + " " + n.automationId)) && n.name.trim() !== "" && n.name.length <= 80 && !NOT_PICKER.test(n.name));
   const scored = triggers.map((n) => {
     let score = 0;
     const text = n.name + " " + n.automationId;
@@ -94,7 +95,9 @@ function modelOf(item: UiaNode, rowText: UiaNode[]): AppModel & { descr: string 
   return { id: item.name, label: item.name, usable, ...(lockedReason !== undefined ? { lockedReason } : {}), ...(selected ? { selected: true } : {}), descr };
 }
 
-export function makeControl(manager: DesktopManager, appId: string): AppControl {
+export type DesktopControl = AppControl & { selectIn(win: DesktopWindow, signal: AbortSignal, opts: { model?: string; effort?: string }): Promise<SelectResult> };
+
+export function makeControl(manager: DesktopManager, appId: string): DesktopControl {
   const info = () => manager.app(appId);
 
   /** Opens a dropdown and reads what appeared; the caller must close it. */
@@ -191,7 +194,10 @@ export function makeControl(manager: DesktopManager, appId: string): AppControl 
       const effortItems = options.filter((o) => effortRank(norm(o.name)) !== null);
       const effortSubs = new Set(menu.subs.filter((s) => EFFORT_CONTROL.test(s.trigger.name) || /power|speed|intensity/i.test(s.trigger.name)).flatMap((s) => s.items));
       const modelSubs = menu.subs.filter((s) => /model/i.test(s.trigger.name));
-      const pool = menu.subs.length === 0 ? options : modelSubs.length > 0 ? modelSubs.flatMap((s) => s.items) : options.filter((o) => !effortSubs.has(o));
+      // "More models" / "Legacy models" hold the rest of the list: the models shown at the top level belong to it too.
+      const overflow = modelSubs.length > 0 && modelSubs.every((s) => /\b(more|other|older|legacy|additional|all)\b/i.test(s.trigger.name));
+      const top = overflow ? menu.items.filter((i) => !menu.subs.some((s) => s.trigger === i || s.items.includes(i)) && i.type !== "Hyperlink" && LOOKS_LIKE_MODEL.test(i.name)) : [];
+      const pool = menu.subs.length === 0 ? options : modelSubs.length > 0 ? [...top, ...modelSubs.flatMap((s) => s.items)] : options.filter((o) => !effortSubs.has(o));
       for (const o of effortSubs) if (!effortItems.includes(o)) effortItems.push(o);
       const modelItems = pool.filter((o) => !effortItems.includes(o) && !EFFORT_CONTROL.test(o.name));
       const models = modelItems.map((i) => modelOf(i, rowText));
@@ -300,7 +306,14 @@ export function makeControl(manager: DesktopManager, appId: string): AppControl 
     },
 
     async select(opts): Promise<SelectResult> {
-      return manager.withWindow(appId, opts.signal, async (win, signal): Promise<SelectResult> => {
+      return manager.withWindow(appId, opts.signal, (win, signal) => selectIn(win, signal, opts));
+    },
+
+    selectIn,
+  };
+
+  /** select() on a window the caller already holds (a routed prompt picks its model under its own lock). */
+  async function selectIn(win: DesktopWindow, signal: AbortSignal, opts: { model?: string; effort?: string }): Promise<SelectResult> {
         const driver = manager.driver;
         const profile = manager.profile(appId);
         const before = await readPicker(driver, win, signal);
@@ -317,12 +330,23 @@ export function makeControl(manager: DesktopManager, appId: string): AppControl 
               const picker = findPicker(snap.nodes, profile?.modelPicker ?? before.pickerHint, win, "model");
               if (picker === null) throw new DesktopRunError("NO_PICKER", "the model picker is gone");
               const opened = await openPicker(driver, win, picker, snap);
-              const item = opened.items.find((i) => i.name === id);
+              let at = opened.snap;
+              let item = opened.items.find((i) => i.name === id);
+              // Not at the top: the submenus ("More models") are opened one by one until it shows.
+              for (const t of item === undefined ? opened.items.filter((i) => i.type === "MenuItem" && i.expanded !== undefined && i.enabled).slice(0, 5) : []) {
+                const cur = at.nodes.find((n) => visible(n) && key(n) === key(t));
+                if (cur === undefined) continue;
+                await driven(driver.expand(win, at.seq, cur.id)).catch(() => undefined);
+                await sleep(600);
+                at = await driven(driver.snapshot(win));
+                item = at.nodes.find((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name === id && !sameBox(n, picker));
+                if (item !== undefined) break;
+              }
               if (item === undefined || !item.enabled) {
                 await closePicker(driver, win, opened);
                 throw new DesktopRunError("NO_OPTION", "the option " + JSON.stringify(id) + " is not in the open picker");
               }
-              await driven(driver.invoke(win, opened.snap.seq, item.id));
+              await driven(driver.invoke(win, at.seq, item.id));
               await sleep(700);
               // A picker that stays open is closed; one that closed itself needs nothing.
               const s = await driven(driver.snapshot(win));
@@ -369,7 +393,5 @@ export function makeControl(manager: DesktopManager, appId: string): AppControl 
         }
         const final = await readPicker(driver, win, signal);
         return { ok: true, selected: final?.models.find((m) => m.selected === true)?.id ?? null, effort: final?.effortCurrent ?? null, ...(note !== "" ? { note } : {}) };
-      });
-    },
-  };
+  }
 }

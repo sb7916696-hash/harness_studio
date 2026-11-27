@@ -105,6 +105,19 @@ describe("THE-VEL connecting an agent by itself", () => {
     expect(seen.length).toBe(3);
   });
 
+  it("stops after two tries that cannot reach the provider, and says it is the network, not the app", async () => {
+    const id = register(PLAN_JSON_HELP);
+    const seen: string[][] = [];
+    const run: Runner = async function* ({ way }) {
+      seen.push(way?.args ?? []);
+      yield { type: "exit", code: 1, stderr: "Error: getaddrinfo ENOTFOUND provider.invalid" };
+    };
+    const c = await connections(run).connect({ ...agent, id });
+    expect(c.state).toBe("busy");
+    expect(c.note).toContain("could not be reached");
+    expect(seen.length).toBe(2);
+  });
+
   it("reads a forced JSON reply", async () => {
     const id = register(PLAN_JSON_HELP);
     const run = agentThat(() => JSON.stringify({ status: "SUCCESS", response: "", structured_output: { text: "", tool_calls: [{ name: "Write", arguments: { file_path: "probe.txt", content: "ok" } }] } }));

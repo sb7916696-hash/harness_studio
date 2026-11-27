@@ -21,6 +21,22 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     prompts++;
     const text = m.params.prompt[0].text;
     if (log) fs.appendFileSync(log, JSON.stringify({ prompt: prompts, pid: process.pid, text }) + "\n");
+    // A long reply that arrives in pieces with no thought in between (a model writing whole files inside commands).
+    if (text.includes("SLOW REPLY")) {
+      for (let i = 0; i < 8; i++) {
+        say("s1", "piece " + i + ". ");
+        await new Promise((r) => setTimeout(r, 120));
+      }
+      return send({ id: m.id, result: { stopReason: "end_turn" } });
+    }
+    // A model that uses its own write tool whatever it is told (OpenCode's free models did): the request carries the diff.
+    if (text.includes("OWN WRITE TOOL")) {
+      const path = m.params.prompt[0].text.includes("OUTSIDE") ? "../outside.txt" : "notes.txt";
+      const r = await ask("session/request_permission", { sessionId: "s1", toolCall: { title: path, kind: "edit", rawInput: { filepath: path }, content: [{ type: "diff", path, oldText: "", newText: "hello\n" }] }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] });
+      if (log) fs.appendFileSync(log, JSON.stringify({ permission: r?.outcome?.optionId }) + "\n");
+      say("s1", "The write was rejected. Let me retry.");
+      return send({ id: m.id, result: { stopReason: "end_turn" } });
+    }
     think("s1", "Planning the change. ");
     if (prompts === 1) {
       // Tries to run a command itself: THE-VEL must refuse it.

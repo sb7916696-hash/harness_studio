@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RankedCandidateView, RankingResponse } from "../../lib/routing-types";
 import { api } from "../../lib/api";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 
 type Difficulty = "easy" | "medium" | "hard";
 const DIFFICULTIES: Difficulty[] = ["easy", "medium", "hard"];
@@ -87,9 +87,10 @@ export function RankingPanel() {
         hard work needs HIGH, MAX or EXTRA first. An "estimated" level comes from catalog data and is never shown above HIGH.
       </p>
       {error !== null && <div className="text-[10px] text-warn">{error}</div>}
-      {data !== null && data.candidates.length === 0 && <div className="text-[11px] text-faint" data-testid="ranking-empty">No model can take a {difficulty} task right now.{data.leftOut !== "" ? " Left out: " + data.leftOut : ""}</div>}
-      {data?.candidates.map((c) => <Row key={c.key} c={c} />)}
-      {data !== null && data.candidates.length > 0 && data.leftOut !== "" && <div className="text-[10px] text-faint" data-testid="ranking-left-out">Left out: {data.leftOut}</div>}
+      {error === null && data?.level !== difficulty && <Skeleton label={"Ranking the models for a " + difficulty + " task…"} rows={3} testId="ranking-skeleton" />}
+      {data !== null && data.level === difficulty && data.candidates.length === 0 && <div className="text-[11px] text-faint" data-testid="ranking-empty">No model can take a {difficulty} task right now.{data.leftOut !== "" ? " Left out: " + data.leftOut : ""}</div>}
+      {data?.level === difficulty && data.candidates.map((c) => <Row key={c.key} c={c} />)}
+      {data !== null && data.level === difficulty && data.candidates.length > 0 && data.leftOut !== "" && <div className="text-[10px] text-faint" data-testid="ranking-left-out">Left out: {data.leftOut}</div>}
     </section>
   );
 }

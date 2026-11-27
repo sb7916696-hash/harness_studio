@@ -158,11 +158,19 @@ export function sendButtons(nodes: UiaNode[], input: UiaNode): SendButton[] {
 }
 
 /** A transient status line an app shows while it works ("Starting chat", "Thinking..."): it is progress, never the answer. */
-export const TRANSIENT_STATUS = /^(starting( chat| up)?|thinking|loading|connecting|generating( response)?|working|reasoning|preparing|waiting|searching|sending)[ .…]*$/i;
+export const TRANSIENT_STATUS = /^(starting( chat| up)?|thinking|loading|connecting|reconnecting( \d+ ?\/ ?\d+)?|retrying( \d+ ?\/ ?\d+)?|generating( response)?|working|reasoning|preparing|waiting|searching|sending)[ .…]*$/i;
 const isTransient = (text: string): boolean => text.split(/\r?\n/).every((l) => TRANSIENT_STATUS.test(l.trim()));
 
 /** A line saying the app refuses to answer because a limit was used up ("You've used today's free messages", "rate limit reached"): the answer will never come, and what follows is interface text. */
 export const LIMIT_TEXT = /(used (up )?(all |your |today.?s )?(free )?(messages|requests|prompts|credits)|(daily|usage|rate|message|free|monthly) (limit|quota)|(reached|hit|exceeded|exhausted) (the |your )?(daily |usage |message |free |monthly )?(limit|quota)|out of (free )?(messages|credits)|run out of (free )?(messages|credits)|upgrade to (continue|keep)|too many requests|quota (exceeded|exhausted))/i;
+
+/** The app's own report that its service turned the request down for money ("unexpected status 402 Payment Required: …"): often a long line with an address in it. */
+export const PAYMENT_ERROR = /(unexpected status|status code|http( error)?|error)\s*:?\s*402\b|\binsufficient (credits|balance|funds|quota)\b/i;
+
+/** The line in which the app says it will not answer (a used-up limit or a payment), or null. */
+export function refusalLine(lines: string[]): string | null {
+  return lines.find((l) => (l.length < 240 && LIMIT_TEXT.test(l)) || (l.length < 600 && PAYMENT_ERROR.test(l))) ?? null;
+}
 
 /** The chat is still working: a visible Stop / Cancel-generating button, or a transient status line ("Starting chat"). */
 export function looksBusy(nodes: UiaNode[]): boolean {

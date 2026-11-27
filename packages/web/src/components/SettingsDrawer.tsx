@@ -10,7 +10,7 @@ import { ConnectorsSection, ProviderDirectorySection } from "./AddSections";
 import { DesktopControlField, HooksSection, ImportSection, PluginsSection, SkillsSection } from "./ExtensionSections";
 import { GlobalHomeField, MemoryField, OutputStyleField, SchedulesSection, ShortcutsField } from "./FeatureSections";
 import { Icon } from "./icons";
-import { Badge, Divider } from "./primitives";
+import { Badge, Divider, Skeleton } from "./primitives";
 import { RoutingSection } from "./routing/RoutingSection";
 
 type Section = "appearance" | "router" | "providers" | "connectors" | "mcp" | "lsp" | "skills" | "plugins" | "hooks" | "schedules" | "import";
@@ -23,6 +23,8 @@ export function SettingsDrawer() {
   const density = useApp((s) => s.density);
   const setDensity = useApp((s) => s.setDensity);
   const providers = useApp((s) => s.providers);
+  const providersLoaded = useApp((s) => s.providersLoaded);
+  const mcpLoaded = useApp((s) => s.mcpLoaded);
   const refreshProviders = useApp((s) => s.refreshProviders);
   const mcpServers = useApp((s) => s.mcpServers);
   const refreshMcp = useApp((s) => s.refreshMcp);
@@ -174,6 +176,7 @@ export function SettingsDrawer() {
 
           {section === "providers" && (
             <div className="flex flex-col gap-2">
+              {!providersLoaded && <Skeleton label="Reading your providers…" rows={4} testId="providers-skeleton" />}
               {providers.map((provider) => (
                 <ProviderRow
                   key={provider.id}
@@ -191,7 +194,8 @@ export function SettingsDrawer() {
 
           {section === "connectors" && <ConnectorsSection onChanged={() => void refreshMcp()} />}
 
-          {section === "mcp" && (
+          {section === "mcp" && !mcpLoaded && <Skeleton label="Reading your MCP servers…" rows={3} testId="mcp-skeleton" />}
+          {section === "mcp" && mcpLoaded && (
             <McpSection servers={mcpServers} onChanged={() => void refreshMcp()} onToast={toastNow} />
           )}
 
@@ -580,6 +584,7 @@ function LspSection() {
         </button>
       </div>
       {error !== null && <div className="text-[11px] text-danger">{error}</div>}
+      {data === null && error === null && <Skeleton label="Looking for language servers…" rows={4} testId="lsp-skeleton" />}
       {(data?.warnings ?? []).map((warning, index) => (
         <div key={index} className="break-all rounded-sm border border-warn/40 px-1.5 py-1 text-[11px] text-warn">
           {warning}

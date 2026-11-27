@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBodySchema, RouterViewSchema, type RouterView } from "@harness-studio/shared";
-import { rememberUserCommand, type ServerContext } from "../context.js";
+import { automaticConnections, rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
 import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource } from "../router/desktop/index.js";
@@ -61,20 +61,43 @@ export function startScan(_ctx: Omit<ServerContext, "app">): Promise<void> {
   return scanning;
 }
 
+export interface Preparation {
+  /** Resolves as soon as a prompt has somewhere to go: at once when something saved from before can answer, else with `done`. */
+  usable: Promise<void>;
+  /** Resolves when the CLI agents are found and every model list was read again (background work). */
+  done: Promise<void>;
+}
+
+/** Whether a prompt could be routed right now from what is already known (saved connections, model lists, configured providers). */
+async function somethingRoutable(ctx: Omit<ServerContext, "app">): Promise<boolean> {
+  try {
+    return (await ctx.modelRouter.rank("medium", { conversation: true })).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Gets every agent on this device ready before the first prompt: finds them, lists their
- * models, and starts a session for each agent that speaks ACP (which can take minutes), so the
- * first prompt doesn't pay for it. Tests of each quota group then go on in the background.
+ * Reads this device in the background: finds the CLI agents and lists their models. The first prompt waits for it only when
+ * nothing is known yet (a first start); otherwise it goes straight to what is saved. No session is started here: live
+ * sessions are kept only for the agent that is used (routes/warm-agents.ts).
  */
-export async function prepareAgents(ctx: Omit<ServerContext, "app">, onStep: (step: string) => void): Promise<void> {
-  onStep("finding the CLI agents");
-  await startScan(ctx);
-  onStep("listing each agent's models");
-  ctx.modelPool.setBudget({});
-  await ctx.modelPool.refresh().catch(() => undefined);
-  // No session is started here for every ACP agent: a signed-out or broken agent's session was
-  // left running for nothing. Live sessions are kept only for agents the connection test proved
-  // (keepAgentsReady, after the connections).
+export function prepareAgents(ctx: Omit<ServerContext, "app">, onStep: (step: string) => void): Preparation {
+  const done = (async () => {
+    onStep("finding the CLI agents");
+    await startScan(ctx);
+    onStep("listing each agent's models");
+    ctx.modelPool.setBudget({});
+    await ctx.modelPool.refresh().catch(() => undefined);
+  })();
+  const usable = Promise.race([done, somethingRoutable(ctx).then((yes) => (yes ? undefined : done))]);
+  return { usable, done };
+}
+
+/** Connects every agent the last scan found, in the background (read-only for those that may not be sent a prompt). */
+export function connectScanned(ctx: Omit<ServerContext, "app">): Promise<void> {
+  const versions = new Map(ctx.modelPool.view().agents.map((a) => [a.agentId, a.version]));
+  return ctx.connections.connectAll(scan.agents.map((a) => ({ id: a.id, name: a.name, ready: a.ready, version: versions.get(a.id) ?? "?" }))).catch((e: unknown) => ctx.log("warn", "connecting the CLI agents failed: " + (e as Error).message));
 }
 
 /**
@@ -186,6 +209,24 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.delete("/api/router/desktop/:id/profile", async (request, reply) => {
     const id = desktopApp(request);
     return reply.send({ removed: ctx.desktop.removeProfile(id), ...desktopView() });
+  });
+
+  // ---- the switch for automatic connections (Settings > Routing > Autopilot); kept in the user's settings. ----
+  const autoConnectView = () => ({
+    autoConnect: ctx.routerSettings.autoConnect,
+    // What really applies: HARNESS_AUTO_CONNECT=0 forces it off whatever the switch says.
+    effective: automaticConnections(ctx.routerSettings),
+    envOff: process.env.HARNESS_AUTO_CONNECT === "0",
+  });
+  app.get("/api/router/auto-connect", async (_request, reply) => reply.send(autoConnectView()));
+  app.put("/api/router/auto-connect", async (request, reply) => {
+    const { autoConnect } = parseBody(z.object({ autoConnect: z.boolean() }).strict(), request.body);
+    const before = automaticConnections(ctx.routerSettings);
+    ctx.routerSettings.setAutoConnect(autoConnect);
+    // Switched on: the agents the last scan found are connected now, in the background. Nothing runs before a scan (an empty
+    // list would forget the saved connections).
+    if (!before && automaticConnections(ctx.routerSettings) && scan.agents.length > 0) connectScanned(ctx);
+    return reply.send(autoConnectView());
   });
 
   app.get("/api/router", async (_request, reply) => sendParsed(reply, RouterViewSchema, view(ctx)));

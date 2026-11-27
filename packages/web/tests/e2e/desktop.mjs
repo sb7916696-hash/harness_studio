@@ -3,7 +3,7 @@
  * Browser test of the desktop apps panel (Settings → Routing → Apps), on the built UI served by the real server. The desktop routes are
  * answered by a stateful stand-in with the real response shape (routes/router.ts desktopView), and nothing reaches the real driver: the
  * PUT and POST requests are recorded and answered too, so no real app can be driven by this test. Checks the grant toggle sends its PUT,
- * Connect its POST, the consent switch, the states ungranted / granted-not-calibrated / ready / not inspectable / unsupported, the model
+ * Connect its POST, the consent switch (desktop control is ON by default, the owner's decision: off and on again), the states ungranted / granted-not-calibrated / ready / not inspectable / unsupported, the model
  * list (usable, locked, selected, level), no sideways overflow at the drawer width and at 390 px, axe, and no page errors. Needs `npm run build`.
  */
 import fs from "node:fs";
@@ -44,8 +44,9 @@ const model = (id, usable, extra = {}) => ({ id, label: id, usable, level: "medi
 
 const state = {
   platform: { ok: true },
-  consent: false,
-  consentText: "Lets THE-VEL bring your desktop chatbots to the front and type one short test message into each, so it can connect them by itself. Each app can still be switched off.",
+  consent: true,
+  // The text the server sends today (routes/router.ts desktopView).
+  consentText: "On by default and nothing asks you: THE-VEL may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
   apps: [
     app("chatgpt", "ChatGPT Desktop", "ungranted", { statusText: TEXT.ungranted }),
     app("gemini-app", "Gemini (desktop)", "granted", { statusText: TEXT.granted }),
@@ -130,9 +131,9 @@ async function main() {
     await id("desktop-app-copilot").waitFor();
 
     // the warning and the consent text, in plain words
-    check(/types into it/.test(await text(id("desktop-warning"))) && /never to a terminal, a browser/.test(await text(id("desktop-warning"))), "the warning is missing");
-    check(/bring your desktop chatbots to the front and type one short test message/.test(await text(id("desktop-consent-text"))), "the consent text is missing");
-    check(!(await id("desktop-consent").isChecked()), "the consent starts off");
+    check(/allowed by default/.test(await text(id("desktop-warning"))) && /type into it/.test(await text(id("desktop-warning"))) && /never drives a terminal, a browser/.test(await text(id("desktop-warning"))), "the warning is missing");
+    check(/On by default and nothing asks you/.test(await text(id("desktop-consent-text"))) && /type one short test message into each/.test(await text(id("desktop-consent-text"))), "the consent text is missing");
+    check(await id("desktop-consent").isChecked(), "the consent starts on");
 
     // each state renders its text
     check((await id("desktop-app-chatgpt").getAttribute("data-state")) === "ungranted" && /not allowed: THE-VEL will not touch this app until you allow it/.test(await text(id("desktop-status-chatgpt"))), "ungranted text wrong");
@@ -152,7 +153,10 @@ async function main() {
     const m3 = await text(models.nth(2));
     check(/locked: Requires Pro plan/i.test(m3) && /EXTRA/i.test(m3) && (await models.nth(2).getAttribute("data-usable")) === "no", "locked model wrong: " + m3);
 
-    // the consent switch sends its PUT
+    // the consent switch sends its PUT: off, then on again
+    await id("desktop-consent").click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="desktop-consent"]').checked);
+    check(calls.some((c) => c.method === "PUT" && c.path.endsWith("/api/router/desktop-consent") && c.body.consent === false), "the consent-off PUT was not sent");
     await id("desktop-consent").click();
     await page.waitForFunction(() => document.querySelector('[data-testid="desktop-consent"]').checked);
     check(calls.some((c) => c.method === "PUT" && c.path.endsWith("/api/router/desktop-consent") && c.body.consent === true), "the consent PUT was not sent");

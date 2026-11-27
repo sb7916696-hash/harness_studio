@@ -3,7 +3,7 @@ import type { HarnessModelRequest } from "@harness-studio/providers";
 import { describe, expect, it } from "vitest";
 import { describeActivity, readActivity } from "../src/router/desktop/activity.js";
 import { chatMemory, ensureHarnessChat, newMarker } from "../src/router/desktop/harness-chat.js";
-import { DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
+import { DesktopDriverError, DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
 
 /** A chat app with several chats, a list of them and a New chat button. A chat is titled after its first line. */
 class Chats implements DesktopDriver {
@@ -39,7 +39,12 @@ class Chats implements DesktopDriver {
     return { seq: this.seq, hwnd: 5, title: "Chats", rect: [0, 0, 1000, 800] as [number, number, number, number], nodes, truncated: false, walked: nodes.length };
   }
   async readValue() { return this.box; }
-  async insert(_w: DesktopWindow, _s: number, _id: string, text: string) { this.box = text; return { method: "value" as const, clipboardRestored: true }; }
+  async insert(_w: DesktopWindow, _s: number, _id: string, text: string) {
+    // As the real drivers: a box that holds text is never overwritten.
+    if (this.box !== "") throw new DesktopDriverError("NOT_EMPTY", "the message box already holds text; it was not overwritten");
+    this.box = text;
+    return { method: "value" as const, clipboardRestored: true };
+  }
   async clear() { this.box = ""; return true; }
   async press(_w: DesktopWindow, keys: string) { if (keys === "ENTER" && this.box !== "") this.submit(); }
   async invoke(_w: DesktopWindow, _s: number, id: string) {
@@ -122,18 +127,140 @@ describe("one chat per desktop app", () => {
     expect(text(events, "text-delta")).toContain("Here is answer number");
   }, 60_000);
 
+  it("says what happens while it is still connecting the app", async () => {
+    const { fake, manager } = setup();
+    fake.thinkingMs = 900;
+    const events = await ask(manager, "build me a small page about frogs");
+    const said = text(events.slice(0, events.findIndex((e) => e.type === "answered-by")), "thinking-delta");
+    expect(said).toContain("Chats: send (enter)");
+    expect(said).toMatch(/Chats: Researching 3 sources[^\n]*\n[\s\S]*Chats: verify/);
+  }, 60_000);
+
+  it("stops at once when the app reports that its service wants payment", async () => {
+    const { fake, manager } = setup();
+    const real = fake.snapshot.bind(fake);
+    fake.snapshot = async () => {
+      const snap = await real();
+      if (fake.sentInto.length === 0) return snap;
+      const at: [number, number, number, number] = [200, 500, 900, 520];
+      return { ...snap, nodes: [...snap.nodes, { id: "err", type: "Text", name: "unexpected status 402 Payment Required: " + "x".repeat(300), automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1, rect: at }] };
+    };
+    fake.thinkingMs = 5000;
+    const started = Date.now();
+    const events = await ask(manager, "build me a small page about owls");
+    expect(events.find((e) => e.type === "error")?.error?.detail).toContain("402 Payment Required");
+    expect(Date.now() - started).toBeLessThan(4000);
+  }, 60_000);
+
+  it("a dialog that covers the message box after sending is reported with what it says, and no further key is pressed", async () => {
+    const { fake, manager } = setup();
+    let covered = false;
+    const keys: string[] = [];
+    const real = fake.snapshot.bind(fake);
+    fake.press = async (_w: DesktopWindow, key: string) => {
+      keys.push(key);
+      if (key === "ENTER") covered = true;
+      if (key === "ESCAPE") covered = false;
+    };
+    fake.snapshot = async () => {
+      const snap = await real();
+      if (!covered) return snap;
+      const dialog: UiaNode = { id: "d", type: "Text", name: "Connect a provider to keep going", automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1, rect: [100, 100, 600, 130] };
+      return { ...snap, nodes: [dialog] };
+    };
+    const events = await ask(manager, "build me a small page about bees");
+    expect(events.find((e) => e.type === "error")?.error?.detail).toContain("Connect a provider to keep going");
+    expect(keys).toEqual(["ENTER", "ESCAPE"]);
+    expect(fake.box).toBe("");
+  }, 60_000);
+
+  it("removes a message of its own that never left, but never text of the user's", async () => {
+    const { fake, manager } = setup();
+    fake.box = "Reply with exactly one word: PONG";
+    expect((await manager.connect("chats")).ok).toBe(true);
+    const other = setup();
+    other.fake.box = "a note the user is typing";
+    expect((await other.manager.connect("chats")).ok).toBe(false);
+    expect(other.fake.sentInto).toEqual([]);
+  }, 60_000);
+
+  it("starts its own chat with a control in a collapsed side bar, and leaves a long open chat alone when there is none", async () => {
+    const { fake, manager } = setup();
+    const real = fake.snapshot.bind(fake);
+    fake.snapshot = async () => {
+      const snap = await real();
+      return { ...snap, nodes: snap.nodes.map((n) => (n.id === "new" ? { ...n, offscreen: true, rect: [-229, 10, -3, 30] as [number, number, number, number] } : n)) };
+    };
+    await ask(manager, "build me a small page about ants");
+    expect(fake.sentInto).not.toContain(0);
+
+    const long = setup();
+    long.fake.chats[0]!.lines = Array.from({ length: 30 }, (_, i) => "the user's own message number " + i);
+    const bare = long.fake.snapshot.bind(long.fake);
+    long.fake.snapshot = async () => {
+      const snap = await bare();
+      return { ...snap, nodes: snap.nodes.filter((n) => n.id !== "new") };
+    };
+    const events = await ask(long.manager, "build me a small page about moths");
+    expect(events.find((e) => e.type === "error")).toBeDefined();
+    expect(long.fake.sentInto).toEqual([]);
+  }, 60_000);
+
   it("uses the open chat when the app has no way to start one", async () => {
     const { fake } = setup();
     const plain = { ...fake, snapshot: async () => ({ ...(await fake.snapshot()), nodes: [] }) } as unknown as DesktopDriver;
     expect((await ensureHarnessChat(plain, fake.window, null, { settleMs: 0 })).state).toBe("current");
   });
 
-  it("remembers pieces long enough to tell chats apart", () => {
+  it("remembers only the marker, so the same words in another chat never make it count as ours", async () => {
     const marker = newMarker("abc123");
-    const memory = chatMemory(marker, marker + "\nplease add a footer to the page\nok", "ok\nThe footer is now in place.");
-    expect(memory.anchors).toContain(marker);
-    expect(memory.anchors).not.toContain("ok");
+    expect(chatMemory(marker).anchors).toEqual([marker]);
+    const { fake } = setup();
+    // A profile stored by an older version also listed pieces of a reply: the user's chat holds the same words.
+    const old = { marker, anchors: [marker, "My own private conversation about holidays"] };
+    expect((await ensureHarnessChat(fake, fake.window, old, { settleMs: 0 })).state).toBe("new");
   });
+
+  it("the Connect test message and the first prompt share one chat, and every message carries the marker", async () => {
+    const { fake, manager } = setup();
+    expect((await manager.connect("chats")).ok).toBe(true);
+    await ask(manager, "build me a small page about dogs");
+    await ask(manager, "now add a footer to that page please");
+    expect(new Set(fake.sentInto).size).toBe(1);
+    expect(fake.sentInto).toHaveLength(3);
+    expect(fake.chats).toHaveLength(2);
+    expect(fake.chats[0]!.lines).toEqual(["My own private conversation about holidays"]);
+    const marker = manager.profile("chats")!.chat!.marker;
+    expect(fake.chats[1]!.lines.filter((l) => l === marker)).toHaveLength(3);
+  }, 60_000);
+
+  it("waits for a just-started app to draw its controls before choosing a chat", async () => {
+    const { fake, manager } = setup();
+    const real = fake.snapshot.bind(fake);
+    let looks = 0;
+    fake.snapshot = async () => {
+      const snap = await real();
+      return looks++ < 2 ? { ...snap, nodes: [] } : snap;
+    };
+    expect((await manager.connect("chats")).ok).toBe(true);
+    expect(fake.sentInto).not.toContain(0);
+  }, 60_000);
+
+  it("sends nothing when its chat is gone and the app offers no way to start another", async () => {
+    const { fake, manager } = setup();
+    await ask(manager, "build me a small page about birds");
+    const sent = fake.sentInto.length;
+    fake.chats.splice(1, 1);
+    fake.at = 0;
+    const real = fake.snapshot.bind(fake);
+    fake.snapshot = async () => {
+      const snap = await real();
+      return { ...snap, nodes: snap.nodes.filter((n) => n.id !== "new") };
+    };
+    const events = await ask(manager, "now add a footer to that page please");
+    expect(events.find((e) => e.type === "error")?.error?.detail).toContain("nothing was sent");
+    expect(fake.sentInto).toHaveLength(sent);
+  }, 60_000);
 });
 
 describe("activity", () => {

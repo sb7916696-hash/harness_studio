@@ -31,6 +31,8 @@ export interface DesktopProfile {
   chat?: { marker: string; anchors: string[] };
   modelPicker?: ControlHint;
   effortControl?: ControlHint;
+  /** The models the app's picker listed when it was last read. */
+  models?: Array<{ id: string; label: string; usable: boolean; lockedReason?: string; selected?: boolean; effortLevels?: string[] }>;
   /** Largest message that went in whole, when one was tried. */
   maxInputChars?: number | null;
   calibratedAt: number;

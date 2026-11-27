@@ -4,7 +4,9 @@
  */
 import { describeActivity, readActivity } from "./activity.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
-import { chooseWindow, chromeNames, contentLines, extractReply, findInput, LIMIT_TEXT, looksBusy, looksSent, matchInput, norm, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
+import { fenced } from "./file-reply.js";
+import { chatMemory } from "./harness-chat.js";
+import { chooseWindow, chromeNames, contentLines, extractReply, findInput, looksBusy, looksSent, matchInput, norm, refusalLine, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
 import type { DesktopProfile } from "./profiles.js";
 
 export const PROBE_PROMPT = "Reply with exactly one word: PONG";
@@ -84,6 +86,12 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 function checkStop(signal?: AbortSignal): void {
   if (signal?.aborted === true) throw new DesktopRunError("STOPPED", "stopped");
+}
+
+/** Text only THE-VEL writes into a message box: its test message, or a prompt of its own. */
+export function isOwnText(text: string): boolean {
+  const t = norm(text);
+  return t === norm(PROBE_PROMPT) || /^(Task: .{0,130}? )?(UNIVERSAL-HARNESS chat [0-9a-f]{4,}\b|\(This message comes from THE-VEL)/.test(t);
 }
 
 /** Driver errors become run errors with the same code. */
@@ -167,6 +175,18 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   const signature: InputSignature = profile?.input ?? (choice !== null && choice.node.id === input.id ? signatureOf(choice) : { type: input.type, automationId: input.automationId, name: input.name, className: input.className, multiline: input.rect[3] - input.rect[1] >= 40 });
   await stage("input", async () => input, (n) => (n === null ? "" : n.type + (n.automationId !== "" ? " #" + n.automationId : "") + (n.name !== "" ? ' "' + n.name.slice(0, 40) + '"' : "")));
 
+  // A message of THE-VEL's own that never left (an earlier run was stopped, or the app covered its box) is taken out first.
+  const draftIn = input.id;
+  const draft = await Promise.resolve().then(() => driver.readValue(snap.seq, draftIn)).catch(() => null);
+  if (draft !== null && isOwnText(draft)) {
+    await stage("own draft", async () => {
+      await guarded(driver.clear(snap.seq, input!.id));
+      snap = await guarded(driver.snapshot(win));
+      input = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
+    }, () => "removed an earlier unsent message of THE-VEL's");
+    if (input === null) throw new DesktopRunError("NO_INPUT", "the message box disappeared; nothing more was sent");
+  }
+
   await opts.altReader?.baseline(snap).catch(() => undefined);
   const before = contentLines(snap.nodes);
   const promptKey = norm(prompt).slice(0, 30);
@@ -174,6 +194,32 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   let usedInsert: "value" | "paste" = "value";
   let usedSend: SendWay | null = null;
   let clipboardRestored = true;
+
+  /**
+   * The message box is not there after a send was tried. Null: the message left and the view changed. A node: the box came back.
+   * Otherwise something covers the chat (a dialog about a sign-in, a model or a limit): what it says is the failure.
+   */
+  const boxGone = async (): Promise<UiaNode | null> => {
+    const first = norm(prompt.split(/\r?\n/)[0] ?? "").slice(0, 30);
+    for (let i = 0; i < 10; i++) {
+      snap = await guarded(driver.snapshot(win));
+      if (looksSent(first, null, before, contentLines(snap.nodes))) return null;
+      const back = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
+      if (back !== null) return back;
+      await sleep(400, signal);
+    }
+    const shown = contentLines(snap.nodes).filter((l) => !before.includes(l));
+    const refusal = refusalLine(shown);
+    // Escape closes a dialog; the message that is still in the box is then removed.
+    await guarded(driver.press(win, "ESCAPE")).catch(() => undefined);
+    await sleep(600, signal);
+    snap = await guarded(driver.snapshot(win));
+    const box = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
+    if (box !== null && isOwnText((await guarded(driver.readValue(snap.seq, box.id)).catch(() => null)) ?? "")) await guarded(driver.clear(snap.seq, box.id)).catch(() => false);
+    const says = shown.map(norm).filter((l) => l !== "").slice(0, 4).join(" / ").slice(0, 240);
+    if (refusal !== null) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + norm(refusal).slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
+    throw new DesktopRunError("NO_INPUT", "the message box was covered after sending was tried; nothing more was sent" + (says !== "" ? " (the app shows: \"" + says + "\")" : ""));
+  };
 
   outer: for (const mode of modes) {
     checkStop(signal);
@@ -250,7 +296,17 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
       }
       // Not sent: take the app's snapshot again for the next way.
       snap = await guarded(driver.snapshot(win));
-      input = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes) ?? input;
+      let still = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes);
+      // Without the box no further key is pressed: an old control id would point at something else.
+      if (still === null) {
+        const after = await boxGone();
+        if (after === null) {
+          usedSend = way;
+          break outer;
+        }
+        still = after;
+      }
+      input = still;
     }
     // None of the ways sent it with this insert mode: empty the box and try the next mode.
     snap = await guarded(driver.snapshot(win));
@@ -278,18 +334,21 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   const busyLimitMs = timing.replyTimeoutMs * BUSY_TIMEOUT_FACTOR;
   let said = "";
   let saidAt = started;
+  /** The lines on screen that are code blocks. */
+  let codes = new Set<string>();
   while (true) {
     await sleep(timing.pollMs, signal);
     const s = await guarded(driver.snapshot(win));
     const shown = contentLines(s.nodes);
+    codes = new Set(contentLines(s.nodes.filter((n) => n.code === true)));
     extracted = extractReply(before, shown, prompt, chromeNames(s.nodes));
     // The app says it will not answer (a used-up limit): what else appeared is interface text, not an answer.
     // If the prompt's echo was found, only consider limit messages that appear AFTER the prompt's echo.
     const limitCandidates = extracted.echoFound
       ? extracted.lines
       : shown.filter((l) => !before.includes(l));
-    const limit = limitCandidates.find((l) => l.length < 240 && LIMIT_TEXT.test(l));
-    if (limit !== undefined) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + limit.replace(/\s+/g, " ").slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
+    const limit = refusalLine(limitCandidates);
+    if (limit !== null) throw new DesktopRunError("LIMIT", "the app refused to answer: its window says \"" + limit.replace(/\s+/g, " ").slice(0, 160) + "\" (a limit or payment is needed; nothing more was sent)");
     readVia = "uia";
     if (extracted.text === "" && opts.altReader !== undefined && Date.now() - started >= altAfterMs) {
       // A throttled or failed read keeps what the last good one found (the screen readers are slow and are not asked on every poll).
@@ -329,7 +388,8 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     insert: usedInsert,
     send: usedSend,
     quietMs: Math.min(8000, Math.max(1500, Math.round(Math.max(maxGap, timing.pollMs) * 2 + 500))),
-    reply: extracted.text,
+    // A code block is given back as one (a chat shows no fences), so a file named above it can be told from the talk around it.
+    reply: readVia === "uia" ? extracted.lines.map((l) => (codes.has(l) ? fenced(l) : l)).join("\n").trim() : extracted.text,
     echoFound: extracted.echoFound,
     timedOut,
     clipboardRestored,
@@ -357,7 +417,7 @@ export interface CalibrationResult {
 /**
  * Connect: one harmless probe. Only a probe that comes back with PONG stores a profile.
  */
-export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts: { signal?: AbortSignal; timing?: Partial<Timing>; pickWindow?: (ws: DesktopWindow[]) => DesktopWindow | null; onStage?: (s: Stage) => void } = {}): Promise<CalibrationResult> {
+export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts: { signal?: AbortSignal; timing?: Partial<Timing>; pickWindow?: (ws: DesktopWindow[]) => DesktopWindow | null; onStage?: (s: Stage) => void; onProgress?: (line: string) => void; marker?: string } = {}): Promise<CalibrationResult> {
   const stages: Stage[] = [];
   const record = (s: Stage) => { stages.push(s); opts.onStage?.(s); };
   const done = (status: CalibrationResult["status"], reason: string, extra: Partial<CalibrationResult> = {}): CalibrationResult => ({ ok: status === "ready", status, reason, stages, at: Date.now(), ...extra });
@@ -370,7 +430,8 @@ export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts
     record({ stage: "find window", ok: win !== null, detail: win === null ? "no visible window of " + app.exe + " (is it running and signed in?)" : '"' + win.title.slice(0, 60) + '" (pid ' + win.pid + ")", ms: Date.now() - t0 });
     if (win === null) return done("not-running", "not running: no window of " + app.exe + " is open. Start the app and sign in, then press Connect again.");
     const probeStart = Date.now();
-    const learned = await converse(driver, win, PROBE_PROMPT, { ...(opts.signal !== undefined ? { signal: opts.signal } : {}), ...(opts.timing !== undefined ? { timing: opts.timing } : {}), newChatShortcut: null, onStage: record });
+    // In a new chat of THE-VEL's the test message carries its marker, so the first prompt can go into the same chat.
+    const learned = await converse(driver, win, opts.marker !== undefined ? opts.marker + "\n" + PROBE_PROMPT : PROBE_PROMPT, { ...(opts.signal !== undefined ? { signal: opts.signal } : {}), ...(opts.timing !== undefined ? { timing: opts.timing } : {}), newChatShortcut: null, onStage: record, ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
     const ok = /\bPONG\b/i.test(learned.reply) && learned.reply.length <= 200;
     record({ stage: "verify", ok, detail: ok ? "the reply holds PONG" : "the app replied, but not with PONG: " + learned.reply.slice(0, 120), ms: 0 });
     if (!ok) return done("failed", "the probe did not round-trip: the app answered " + JSON.stringify(learned.reply.slice(0, 120)) + ". No profile was stored.", { reply: learned.reply });
@@ -387,6 +448,7 @@ export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts
       calibratedAt: now,
       verifiedAt: now,
       probeMs: now - probeStart,
+      ...(opts.marker !== undefined ? { chat: chatMemory(opts.marker) } : {}),
     };
     return done("ready", "the probe round-tripped (" + learned.send.method + ", " + learned.insert + ")", { profile, reply: learned.reply });
   } catch (e) {

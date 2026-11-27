@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { TaskDetailResponse, TaskView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
-import { Badge } from "../primitives";
+import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 
 type Tone = "neutral" | "ok" | "warn" | "danger" | "accent";
@@ -108,7 +108,7 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
     const timer = window.setInterval(load, 5000);
     return () => window.clearInterval(timer);
   }, [load]);
-  if (data === null) return <div className="text-[11px] text-faint" data-testid="task-detail">{error ?? "Loading…"}</div>;
+  if (data === null) return <div data-testid="task-detail"><Skeleton label="Reading the task…" rows={5} testId="task-detail-skeleton" error={error} onRetry={load} /></div>;
   const v = data.finalVerification;
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-sm border border-line bg-surface-2 p-2 text-[10px]" data-testid="task-detail">
@@ -215,7 +215,7 @@ export function TasksTab() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  if (tasks === null) return <div className="text-[11px] text-faint" data-testid="routing-tasks">{error ?? "Loading…"}</div>;
+  if (tasks === null) return <div data-testid="routing-tasks"><Skeleton label="Reading the tasks…" rows={5} testId="tasks-skeleton" error={error} onRetry={load} /></div>;
   return (
     <div className="flex flex-col gap-3" data-testid="routing-tasks">
       <p className="text-[11px] leading-4 text-muted">

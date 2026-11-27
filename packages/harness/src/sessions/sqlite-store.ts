@@ -452,9 +452,10 @@ export class SessionStore {
     return this.db.prepare("SELECT * FROM permissions_log WHERE session_id = ? ORDER BY created_at ASC").all(sessionId) as Array<Record<string, unknown>>;
   }
 
+  /** Saved again after every file of a turn: the newest manifest (it only grows) replaces the earlier one. */
   saveCheckpoint(sessionId: string, ckptId: string, turnId: string, manifestJson: string, createdAt: number): void {
     this.write(
-      this.db.prepare("INSERT INTO checkpoints(session_id, ckpt_id, turn_id, manifest_json, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, ckpt_id) DO NOTHING"),
+      this.db.prepare("INSERT INTO checkpoints(session_id, ckpt_id, turn_id, manifest_json, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, ckpt_id) DO UPDATE SET manifest_json = excluded.manifest_json"),
       [sessionId, ckptId, turnId, manifestJson, createdAt],
     );
   }

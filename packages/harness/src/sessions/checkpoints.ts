@@ -100,9 +100,12 @@ export class TurnCheckpointer {
     let files = this.manifests.get(ckptId);
     const entry: CheckpointManifestFile = { path: abs };
     if (files === undefined) {
-      files = new Map();
+      // A checkpoint of this name saved earlier (another loop, or before a restart) keeps its files: their original bytes stay.
+      const saved = this.listTurnCheckpoints().find((m) => m.ckptId === ckptId);
+      files = new Map((saved?.files ?? []).map((f) => [f.path, f]));
       this.manifests.set(ckptId, files);
-    } else if (files.has(abs)) {
+    }
+    if (files.has(abs)) {
       return files.get(abs) ?? null; // already snapshotted this turn
     }
     try {
