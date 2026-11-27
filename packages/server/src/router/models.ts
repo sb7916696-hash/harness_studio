@@ -13,6 +13,7 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-guard.js";
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
 import { classifyUnavailable, describeUnavailable, type Unavailable } from "./availability.js";
 import type { CanonicalMessage } from "@harness-studio/shared";
@@ -285,6 +286,9 @@ export class ModelRouter {
 
   /** Same-agent repair rounds a step gets (intent-only or empty reply) before the next model takes it. 0 switches repair off. */
   repairRounds = DEFAULT_REPAIR_ROUNDS;
+
+  /** How long a model may give nothing before the next one takes the step (0 switches the limit off). */
+  stall: StallLimits = { ...DEFAULT_STALL_LIMITS };
   /** The user's explicit consent to `high` risk approval flags (never set by anything but the user's own setting). */
   consentHighRiskApproval = false;
   /** The cookbook approval flags known to exist for an agent (from its help); none by default, so no approval flag is applied unless a source says so. */
@@ -808,7 +812,9 @@ export class ModelRouter {
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
-        for await (const event of this.open(opened, withBrief, cwd, signal, state.resolve, guard, state.key, prep?.launch, this.repairHooks(state, c, who))) {
+        // Desktop apps and workers answer all at once too, and driving a window takes time.
+        const stallMs = c.kind === "direct" ? this.stall.directMs : c.kind !== "cli-text" || c.acts ? this.stall.actingMs : this.stall.agentMs;
+        for await (const event of withStallGuard((attempt) => this.open(opened, withBrief, cwd, attempt, state.resolve, guard, state.key, prep?.launch, this.repairHooks(state, c, who)), signal, stallMs)) {
           if (!emitted && event.type === "error") {
             // From the error's status, structured kind and documented wording only.
             const u = classifyUnavailable(event.error, Date.now(), c.kind === "direct" ? c.model.providerId : undefined);
