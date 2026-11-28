@@ -237,6 +237,21 @@ export async function reapStaleDebuggables(deps: ReapDeps = {}): Promise<number[
   return ended;
 }
 
+/**
+ * Ends copies of a program that THIS process started without a DevTools port (the ordinary start used when a first start with the
+ * port did not answer), so that it can be started with the port again. A copy anyone else started is never touched.
+ */
+export async function endOwnPlainStarts(exePath: string, deps: ReapDeps = {}): Promise<number[]> {
+  const running = await (deps.processes ?? listProcesses)();
+  const own = running.filter((p) => p.ppid === process.pid && p.path !== undefined && samePath(p.path, exePath) && !PORT_FLAG.test(p.cmd) && !/--type=/.test(p.cmd));
+  const ended: number[] = [];
+  for (const p of own) {
+    try { (deps.kill ?? killTree)(p.pid); ended.push(p.pid); } catch { /* already gone */ }
+  }
+  if (ended.length > 0) procCache = null;
+  return ended;
+}
+
 /** Why arguments or environment values must not be used: they would open the DevTools port to other machines or to any web page. */
 export function unsafeDebugArgument(values: string[]): string | null {
   for (const v of values) {

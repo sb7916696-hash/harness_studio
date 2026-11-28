@@ -11,8 +11,8 @@ export interface Rating {
   why: string[];
 }
 
-const HARD = /\b(architect\w*|design (?:a|the) system|refactor\w*|migrat\w*|race condition|deadlock|memory leak|concurren\w*|security audit|vulnerab\w*|performance (?:issue|problem)|optimi[sz]e\w*|from scratch|whole (?:project|app|codebase)|all (?:the )?files|end[- ]to[- ]end|production[- ]ready|full[- ]stack|e-?commerce|authentication|distributed|scal(?:e|able|ing))\b/i;
-const MEDIUM = /\b(implement\w*|add (?:a |an )?(?:feature|endpoint|page|route|test)|write (?:a |the )?tests?|integrat\w*|build (?:a|an|the)|create (?:a|an|the)|fix (?:a|the) bug|debug\w*|api|component|module|function that|script that|parse|convert|verification failed|fix (?:it|this|that|these)|write (?:a |an |the )?\w+ that|encrypt\w*|ransomware|malware)\b/i;
+const HARD = /\b(master ?prompt\w*|specification|full (?:system|application)|architect\w*|design (?:a|the) system|refactor\w*|migrat\w*|race condition|deadlock|memory leak|concurren\w*|security audit|vulnerab\w*|performance (?:issue|problem)|optimi[sz]e\w*|from scratch|whole (?:project|app|codebase)|all (?:the )?files|end[- ]to[- ]end|production[- ]ready|full[- ]stack|e-?commerce|authentication|distributed|scal(?:e|able|ing))\b/i;
+const MEDIUM = /\b(build (?:it|this|that|everything)|finish (?:it|the|all|this|everything)|implement\w*|add (?:a |an )?(?:feature|endpoint|page|route|test)|write (?:a |the )?tests?|integrat\w*|build (?:a|an|the)|create (?:a|an|the)|fix (?:a|the) bug|debug\w*|api|component|module|function that|script that|parse|convert|verification failed|fix (?:it|this|that|these)|write (?:a |an |the )?\w+ that|encrypt\w*|ransomware|malware)\b/i;
 const EASY = /\b(typo|rename|format\w*|comment\w*|docstring|readme|explain|what is|what does|how do i|summari[sz]e|translate|list|boilerplate|hello world|one[- ]liner|small change|quick)\b/i;
 const FILE = /[\w./-]+\.(?:ts|tsx|js|jsx|py|rs|go|java|cs|cpp|c|rb|php|kt|swift|vue|svelte|html|css|sql|md|json|ya?ml)\b/g;
 
@@ -63,6 +63,19 @@ export function ratePrompt(prompt: string): Rating {
 const SMALL_TALK = /^(?:hi+|hey+|hello+|hiya|yo|sup|howdy|greetings|good (?:morning|afternoon|evening|night)|thanks?(?: you)?|thank u|thx|ty|cheers|ok(?:ay)?|cool|nice|great|bye|goodbye|see you|how are you(?: doing)?|how's it going|what's up|who are you|what are you|what can you do|are you there)\b/i;
 const WORK_WORDS = /\b(?:code|file|files|folder|project|repo|repository|function|class|bug|error|fix|build|create|make|write|add|delete|remove|run|test|install|deploy|implement|refactor|change|update|edit|debug|explain|api|app|page|script|hello world|python|javascript|typescript|java|rust|golang|html|css|sql|react|node)\b/i;
 
+/** What may follow a greeting in a message that is still only small talk. */
+const FILLER = /^(?:[\s,.!?:;'"()-]|\b(?:there|all|everyone|folks|team|buddy|bro|man|sir|mate|friend|again|so|very|much|a lot|doing|going|today|tonight|you|your|for|the|that|this|help|well|good|fine|and|im|i'm|am)\b)*$/i;
+
+/** Whether the message holds nothing but greetings, thanks and the like. */
+function onlyTalk(text: string): boolean {
+  let rest = text;
+  for (;;) {
+    const found = SMALL_TALK.exec(rest.replace(/^[^a-z]+/i, ""));
+    if (found === null) return rest !== text && FILLER.test(rest);
+    rest = rest.replace(/^[^a-z]+/i, "").slice(found[0].length);
+  }
+}
+
 /**
  * A conversational prompt ("hi", "thanks", "who are you"): answered on the fast path, with no
  * agent scan, no connection work, no brief and no tools sent. Strict on purpose: a wrong "no"
@@ -72,5 +85,5 @@ export function isConversation(prompt: string): boolean {
   const text = prompt.trim();
   if (text === "" || text.length > 80 || text.split(/\s+/).length > 12) return false;
   if ((text.match(FILE) ?? []).length > 0 || WORK_WORDS.test(text) || /[`{}<>/\\]/.test(text)) return false;
-  return SMALL_TALK.test(text.replace(/^[^a-z]+/i, ""));
+  return onlyTalk(text);
 }

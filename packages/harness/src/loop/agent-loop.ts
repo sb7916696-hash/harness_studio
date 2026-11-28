@@ -39,6 +39,7 @@ import { executeToolCalls, resultsAsUserMessage } from "./turn-executor.js";
 import { LOAD_TOOLS, offeredTools } from "./tool-loader.js";
 import { InvocationLedger } from "./invocation-ledger.js";
 import type { HookStages, ExecutedCall } from "./turn-executor.js";
+import { announcesAction, commandsInText, waitsForUser } from "./text-commands.js";
 import { DEFAULT_TURN_CONFIG, type AnsweredBy, type EmitFn, type TurnConfig, type TurnStopReason, type TurnUsage } from "./runtime-events.js";
 
 export interface SubagentRegistryView {
@@ -173,6 +174,8 @@ export class AgentLoop {
   private rejectedToolCalls = 0;
   private modelSwitches = 0;
   private emptyReplies = 0;
+  /** Times in a row the model stopped with work left and was asked to carry on. */
+  private carriedOn = 0;
   private shrinksThisRun = 0;
 
   constructor(private opts: AgentLoopOptions) {
@@ -638,6 +641,30 @@ export class AgentLoop {
     return true;
   }
 
+  /**
+   * A reply with no tool call ends the turn only when the work is over. A command that could not be read, a next step that was only
+   * announced, or items left on the task list send the model back to work, a few times at most.
+   */
+  private carryOn(reply: string): boolean {
+    const mode = String(this.opts.mode ?? "");
+    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || mode === "plan" || mode === "explore" || this.carriedOn >= MAX_CARRY_ON) return false;
+    const open = this.opts.store !== undefined && this.opts.sessionId !== undefined ? this.opts.store.listTodos(this.opts.sessionId).filter((t) => t.status !== "completed") : [];
+    const working = this.toolCallsThisRun > 0;
+    let say: string | null = null;
+    if (commandsInText(reply, new Set(this.tools.map((t) => t.name))).unreadable) say = "Your last reply wrote a command as text that could not be read, so nothing ran. Call the tool itself, with complete arguments.";
+    else if (!working || waitsForUser(reply)) return false;
+    else if (announcesAction(reply)) say = "You said what you would do next but called no tool. Do it now with a tool call.";
+    else if (open.length > 0) say = "Your task list still has " + open.length + " unfinished item" + (open.length === 1 ? "" : "s") + " (next: " + open[0]!.content.slice(0, 160) + "). Carry on with it now. Stop only when everything is done, or say plainly what you need from the user.";
+    if (say === null) return false;
+    this.carriedOn++;
+    this.pushHistory({
+      id: "user-" + HARNESS_REMINDER_ID + "-" + Date.now(),
+      role: "user",
+      blocks: [{ kind: "text", text: HARNESS_REMINDER_OPEN + say + HARNESS_REMINDER_CLOSE }],
+    });
+    return true;
+  }
+
   async run(userText: string, notes: string[] = []): Promise<TurnResult> {
     this.stopHookContinued = false;
     this.toolCallsThisRun = 0;
@@ -646,6 +673,7 @@ export class AgentLoop {
     this.shrinksThisRun = 0;
     this.modelSwitches = 0;
     this.emptyReplies = 0;
+    this.carriedOn = 0;
     let text = userText;
     const runner = this.opts.hooksRunner;
     if (runner !== undefined) {
@@ -979,6 +1007,18 @@ export class AgentLoop {
       this.rejectedToolCalls = 0;
       this.shrinksThisRun = 0;
       const finalized = assembler.finalize(finishSeen);
+      // Commands a model wrote as text are run as the tool calls they are.
+      if (!this.signal.aborted && !finalized.assistantBlocks.some((b) => b.kind === "tool_use")) {
+        const written = finalized.assistantBlocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n");
+        const read = commandsInText(written, new Set(this.tools.map((t) => t.name)));
+        if (read.calls.length > 0) {
+          finalized.assistantBlocks = [
+            ...finalized.assistantBlocks.filter((b) => b.kind !== "text"),
+            ...(read.rest !== "" ? [{ kind: "text" as const, text: read.rest }] : []),
+            ...read.calls.map((c, i) => ({ kind: "tool_use" as const, toolUseId: "text_" + Date.now().toString(36) + "_" + i, toolName: c.name, input: c.input })),
+          ];
+        }
+      }
       if (finalized.assistantBlocks.length > 0) {
         this.pushHistory({
           id: "assistant-" + Date.now() + "-" + Math.random().toString(36).slice(2),
@@ -1022,6 +1062,7 @@ export class AgentLoop {
           });
           continue;
         }
+        if (this.carryOn(reply)) continue;
         if (this.challengeUnbackedClaim(reply)) continue;
         const reason = await this.stopHookReason();
         if (reason !== null) {
@@ -1038,6 +1079,7 @@ export class AgentLoop {
       }
 
       this.toolCallsThisRun += toolCalls.length;
+      this.carriedOn = 0;
       const { results, inOrder } = await executeToolCalls(toolCalls, {
         // The loader is not in the registry: it exists only while MCP tools wait to be loaded.
         tools: [...this.tools, ...this.offered.filter((t) => t.name === LOAD_TOOLS)],
@@ -1123,6 +1165,7 @@ const HARNESS_REMINDER_ID = "harness-reminder";
 const REQUEST_TOO_LARGE = /request too large|context[_ ]length|prompt is too long|maximum context|input is too long|too many (?:input )?tokens/i;
 const MAX_SHRINKS = 2;
 const MAX_EMPTY_REPLIES = 2;
+const MAX_CARRY_ON = 3;
 /** Every model in a role's list failing in turn ends here, rather than going round forever. */
 const MAX_MODEL_SWITCHES = 8;
 const REJECTED_TOOL_CALL = /tool call validation failed|tool_use_failed|failed to call a function|not in request\.tools/i;

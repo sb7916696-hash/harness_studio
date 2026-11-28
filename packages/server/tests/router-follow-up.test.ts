@@ -1,0 +1,38 @@
+/** A short follow-up stays part of its task: it keeps its tools and difficulty, and slow apps lose points. */
+import { describe, expect, it } from "vitest";
+import type { CanonicalMessage } from "@harness-studio/shared";
+import { carriedRating, ongoingWork, slowPoints } from "../src/router/models.js";
+import { isConversation, ratePrompt } from "../src/router/rate.js";
+
+const user = (text: string): CanonicalMessage => ({ id: "u" + text.length, role: "user", blocks: [{ kind: "text", text }] }) as CanonicalMessage;
+const acted: CanonicalMessage = { id: "a", role: "assistant", blocks: [{ kind: "tool_use", toolUseId: "t1", toolName: "Read", input: {} }] } as CanonicalMessage;
+
+describe("a follow-up in work under way", () => {
+  const first = "hey in this directory, i attachted the masterprompt as .md file. use it and build it";
+
+  it("is never small talk when it asks for something", () => {
+    for (const t of ["hey finish the abalnce tasks,", "okey do the rest", "just do it", "hey you just doing only mysql"]) expect(isConversation(t)).toBe(false);
+    for (const t of ["ok thanks", "hey there", "thanks a lot"]) expect(isConversation(t)).toBe(true);
+  });
+
+  it("is as hard as the task it continues", () => {
+    expect(ratePrompt(first).level).toBe("hard");
+    const messages = [user(first), acted, user("okey do the rest")];
+    expect(ongoingWork(messages)).toBe(true);
+    expect(carriedRating(messages, ratePrompt("okey do the rest")).level).toBe("hard");
+  });
+
+  it("is not carried into a first message", () => {
+    expect(ongoingWork([user("do the rest")])).toBe(false);
+    expect(carriedRating([user("do the rest")], ratePrompt("do the rest")).level).toBe("easy");
+  });
+});
+
+describe("an app with slow steps", () => {
+  it("loses points only past a minute, up to a limit", () => {
+    expect(slowPoints(undefined)).toBe(0);
+    expect(slowPoints(30_000)).toBe(0);
+    expect(slowPoints(160_000)).toBe(10);
+    expect(slowPoints(3_600_000)).toBe(30);
+  });
+});

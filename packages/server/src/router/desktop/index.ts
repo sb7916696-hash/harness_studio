@@ -15,7 +15,7 @@ import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 import { CdpDriver } from "./cdp-driver.js";
-import { freePort, launchDebuggable, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
+import { endOwnPlainStarts, freePort, launchDebuggable, listProcesses, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
 import { planForApp } from "./connector-bridge.js";
 import { HybridDesktopDriver } from "./hybrid-driver.js";
 
@@ -116,6 +116,9 @@ export function desktopManager(): DesktopManager | null {
   return current;
 }
 
+/** How long a started app gets to open its developer port: some need two minutes on a busy computer. */
+const START_WAIT_MS = 150_000;
+
 /** Where the local model's verdicts on unknown programs are kept, in the data folder. */
 export const VERDICTS_FILE = "app-judgments.json";
 
@@ -173,16 +176,23 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // Out of sight: an app opened for a prompt never appears in front of the user. A copy the user already has open is untouched.
       const hidden = appsHidden();
       const front = hidden ? await driver.foregroundInfo().catch(() => null) : null;
+      // A copy the harness itself started the ordinary way, whose window cannot be read, makes room for one with the port.
+      let running = app.running;
+      if (running && (await endOwnPlainStarts(app.path)).length > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        running = (await listProcesses()).some((p) => p.path?.toLowerCase() === app.path!.toLowerCase());
+      }
       // Hiding starts with the process, so its window barely shows while it loads.
       let early: Promise<unknown> = Promise.resolve();
-      const r = await launchDebuggable({ ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: app.running, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
+      const r = await launchDebuggable({ ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: running, waitMs: START_WAIT_MS, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       await early;
       if (r.ok && hidden && r.pid !== undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
       // It ignores the DevTools flag: started the ordinary way, shown, and driven through Windows UI Automation.
       // "Running" can also mean only a background helper, or a copy in the tray: with no window to drive, starting it again does what
       // clicking its icon does (nothing the user has open is closed or restarted).
-      if (!r.ok && r.status !== "NO_PATH" && (!app.running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startForUia(app.path, r.reason);
+      // A start that is only slow stays as it is: a second copy beside it would take its place without the port.
+      if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startForUia(app.path, r.reason);
       return r;
     } } : {}),
     // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.

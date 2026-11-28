@@ -79,6 +79,8 @@ export interface CandidateMeta {
   rest?: { until: number; reason: string; state?: string };
   /** The app whose time window applies, if it has one. */
   appId?: string | null;
+  /** A desktop app that still has to be opened and connected. */
+  openable?: boolean;
 }
 
 export type ModelCandidate =
@@ -264,6 +266,35 @@ function lastUserText(messages: CanonicalMessage[]): string {
   return "";
 }
 
+/** Whether work was already done in this conversation: a later message then continues it. */
+export function ongoingWork(messages: CanonicalMessage[]): boolean {
+  return messages.slice(0, -1).some((m) => m.role === "assistant" && m.blocks.some((b) => b.kind === "tool_use"));
+}
+
+const LEVEL_RANK: Record<Difficulty, number> = { easy: 0, medium: 1, hard: 2 };
+/** A message longer than this says what it wants by itself. */
+const FOLLOW_UP_WORDS = 40;
+
+/** A short follow-up ("do the rest") is as hard as the task it belongs to: the user's earlier requests set the floor. */
+export function carriedRating(messages: CanonicalMessage[], latest: Rating): Rating {
+  const prompt = lastUserText(messages);
+  if (!ongoingWork(messages) || prompt.split(/\s+/).length > FOLLOW_UP_WORDS) return latest;
+  let level = latest.level;
+  for (const m of messages.slice(0, -1)) {
+    if (m.role !== "user" || m.blocks.some((b) => b.kind === "tool_result")) continue;
+    const text = m.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n").trim();
+    if (text === "" || text.startsWith("Verification failed:")) continue;
+    const earlier = ratePrompt(text).level;
+    if (LEVEL_RANK[earlier] > LEVEL_RANK[level]) level = earlier;
+  }
+  return level === latest.level ? latest : { level, confidence: latest.confidence, why: [...latest.why, "continues a " + level + " task"] };
+}
+
+/** An app whose steps take longer than this loses points, one for each further ten seconds, up to the most. */
+const SLOW_STEP_MS = 60_000;
+const SLOW_MOST_POINTS = 30;
+export const slowPoints = (stepMs: number | undefined): number => (stepMs === undefined ? 0 : Math.min(SLOW_MOST_POINTS, Math.max(0, Math.floor((stepMs - SLOW_STEP_MS) / 10_000))));
+
 /** Parameter count in billions from a name like "lfm-3-1.7b" or "Xing4.0 29B A4B" (total, not active). */
 export function paramsB(name: string): number | null {
   const sizes = [...name.matchAll(/(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)\s*b(?![a-z0-9])/gi)].map((x) => Number(x[1]));
@@ -285,6 +316,14 @@ export class ModelRouter {
   private quota: QuotaLedger | null = null;
 
   constructor(private readonly router: Router) {}
+
+  /** How long each app's steps have been taking (a running average since the server started). */
+  private readonly pace = new Map<string, number>();
+
+  noteStepTime(appId: string, ms: number): void {
+    const before = this.pace.get(appId);
+    this.pace.set(appId, before === undefined ? ms : (before + ms) / 2);
+  }
 
   /** Same-agent repair rounds a step gets (intent-only or empty reply) before the next model takes it. 0 switches repair off. */
   repairRounds = DEFAULT_REPAIR_ROUNDS;
@@ -523,7 +562,7 @@ export class ModelRouter {
           const recent = this.router.recentUse(agent.agentId);
           const lv = levelResolver.resolve({ key, modelId: "default", legacyTier: "balanced" });
           const fit = fitFor(level, lv.level);
-          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4, why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; THE-VEL runs its commands") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
+          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4 - slowPoints(this.pace.get(agent.agentId)), why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; THE-VEL runs its commands") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
         }
         continue;
       }
@@ -542,7 +581,7 @@ export class ModelRouter {
         const fit = fitFor(level, lv.level);
         let score = fit + (way.model === m.modelId ? 10 : 0) + qualityPoints(level, lv.score);
         const recent = this.router.recentUse(agent.agentId);
-        score -= recent * 4;
+        score -= recent * 4 + slowPoints(this.pace.get(agent.agentId));
         keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (THE-VEL runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
       }
     }
@@ -560,7 +599,7 @@ export class ModelRouter {
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
         const recent = this.router.recentUse(d.id);
-        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4, why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
+        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4 - slowPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
       }
     }
     // Installed desktop apps that are closed or not connected yet: opened and connected when picked. Never for small talk, and not
@@ -574,7 +613,7 @@ export class ModelRouter {
         if (this.router.restOf(key) !== undefined) continue;
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
-        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4, why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(undefined));
+        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
       }
     }
     // Between equal policy scores the higher public benchmark score goes first (a model without one counts as lowest).
@@ -623,7 +662,8 @@ export class ModelRouter {
 
   /** Open time windows first (soonest end, then the same app as last time); everything else in its order. */
   private withWindows(out: ModelCandidate[], level: Difficulty, estimated?: number): ModelCandidate[] {
-    return this.router.orderByWindows(out, (c) => ({ id: c.key, appId: this.agentOf(c) }), level, estimated).map(({ item, note }) => (note === "" ? item : { ...item, why: item.why + "; " + note }));
+    // An app that still has to be opened is never put first for its time window: that costs minutes and may fail.
+    return this.router.orderByWindows(out, (c) => ({ id: c.key, appId: c.meta?.openable === true ? null : this.agentOf(c) }), level, estimated).map(({ item, note }) => (note === "" ? item : { ...item, why: item.why + "; " + note }));
   }
 
   /** The model chosen for the prompt in progress, per session loop. */
@@ -643,7 +683,9 @@ export class ModelRouter {
         await this.router.waitUntilReady();
       }
       const prompt = lastUserText(req.messages);
-      let rating: Rating = chat ? { level: "easy", confidence: 1, why: ["conversation: fast path, no tools sent"] } : ratePrompt(prompt);
+      // A message that continues work already under way is never stopped with a question, and keeps that work's difficulty.
+      const ongoing = ongoingWork(req.messages);
+      let rating: Rating = chat ? { level: "easy", confidence: 1, why: ["conversation: fast path, no tools sent"] } : carriedRating(req.messages, ratePrompt(prompt));
       delete state.handoffNote;
       delete state.contextFailure;
       if (chat) delete state.analysis;
@@ -675,7 +717,7 @@ export class ModelRouter {
         } catch { /* the rules answer */ }
         // needs_information stops the turn with a question, unless the user already answered one or told us to just do it.
         // A harness repair round and a resumed task continue accepted work: never stopped.
-        if (advice?.needsInformation !== undefined && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
+        if (advice?.needsInformation !== undefined && !ongoing && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
           const question = clarifyingQuestion(advice.needsInformation.reason);
           state.clarifying = prompt;
           state.queue = [];
@@ -704,7 +746,7 @@ export class ModelRouter {
         }
       }
       // When the brain is off or gave no advice, rule-based ambiguity check:
-      if (!chat && advice === null) {
+      if (!chat && !ongoing && advice === null) {
         const ruleAmbiguity = checkRuleAmbiguity(prompt);
         if (ruleAmbiguity !== null && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
           const question = clarifyingQuestion(ruleAmbiguity);
@@ -873,6 +915,7 @@ export class ModelRouter {
       // An agent that could edit files: what it really changed, even when it failed or was stopped.
       if (guard.report !== undefined) yield { type: "text-delta", text: ["", "", guard.report, ""].join("\n") };
       if (signal.aborted) return;
+      if (c.kind !== "direct") this.noteStepTime(who.appId, Date.now() - started);
       if (failure === null) {
         // What THE-VEL itself observed: one more request (and the tokens the app reported) on this model and application.
         if (this.quota !== null && state.conversation !== true) {

@@ -1,0 +1,59 @@
+/** A turn does not end on a command written as text or a task left half done; installed servers are named to the model. */
+import { describe, expect, it } from "vitest";
+import { announcesAction, commandsInText, waitsForUser } from "../src/loop/text-commands.js";
+import { describeServices, parseServices } from "../src/context/local-services.js";
+
+const tools = new Set(["Bash", "Write"]);
+
+describe("a command written into the reply", () => {
+  it("is read in the JSON form, alone or after a sentence", () => {
+    const got = commandsInText('<tool_call>{"name":"Bash","arguments":{"command":"ls -la","description":"look"}}</tool_call>', tools);
+    expect(got.calls).toEqual([{ name: "Bash", input: { command: "ls -la", description: "look" } }]);
+    expect(got.rest).toBe("");
+  });
+
+  it("is read in the function form some models use", () => {
+    const reply = "Let me start by setting up the database.\n<tool_call>\n<function=Bash>\n<parameter=command>\nps aux | grep -i mysql\n</parameter>\n<parameter=timeout>\n5000\n</parameter>\n</function>\n</tool_call>\n";
+    const got = commandsInText(reply, tools);
+    expect(got.calls).toEqual([{ name: "Bash", input: { command: "ps aux | grep -i mysql", timeout: 5000 } }]);
+    expect(got.rest).toBe("Let me start by setting up the database.");
+  });
+
+  it("is reported when it cannot be read, and nothing of it runs", () => {
+    expect(commandsInText('<tool_call>{"name": "Bash", "arguments": {...}}</tool_call>', tools)).toMatchObject({ calls: [], unreadable: true });
+  });
+
+  it("is left alone inside an explanation, a code block, or for a tool that does not exist", () => {
+    expect(commandsInText('Commands look like <tool_call>{"name":"Bash","arguments":{}}</tool_call> in this app.', tools).calls).toEqual([]);
+    expect(commandsInText('Example:\n```\n<tool_call>{"name":"Bash","arguments":{}}</tool_call>\n```', tools).calls).toEqual([]);
+    expect(commandsInText('<tool_call>{"name":"Delete","arguments":{}}</tool_call>', tools).calls).toEqual([]);
+    expect(commandsInText('<tool_call>{"name":"Bash","arguments":{}}</tool_call>\nThat is how it is written.', tools)).toMatchObject({ calls: [], unreadable: false });
+  });
+});
+
+describe("a reply that stops short", () => {
+  it("is known by the step it announces", () => {
+    expect(announcesAction("Now wait and check log.")).toBe(true);
+    expect(announcesAction("MySQL runs already. Let me start by creating the database:")).toBe(true);
+    expect(announcesAction("Done: the site is built. Let me know if you want changes.")).toBe(false);
+    expect(announcesAction("All tests pass.")).toBe(false);
+  });
+
+  it("is left to the user when it asks or says what it needs", () => {
+    expect(waitsForUser("Which port should it use?")).toBe(true);
+    expect(waitsForUser("I cannot go on without the database password.")).toBe(true);
+    expect(waitsForUser("Phase 1 is complete.")).toBe(false);
+  });
+});
+
+describe("servers installed on this computer", () => {
+  it("are read from the service list, with their program folder and no arguments", () => {
+    const services = parseServices(JSON.stringify({ Name: "MySQL80", State: "Running", PathName: '"C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin\\mysqld.exe" --defaults-file="C:\\x\\my.ini" MySQL80' }));
+    expect(services).toEqual([{ name: "MySQL80", state: "running", folder: "C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin" }]);
+    const said = describeServices(services).join("\n");
+    expect(said).toContain("MySQL80 (running");
+    expect(said).not.toContain("my.ini");
+    expect(describeServices([])).toEqual([]);
+    expect(parseServices("not json")).toEqual([]);
+  });
+});

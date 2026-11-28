@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { resolveShell } from "../shell.js";
 import { analyzeProjectStack, describeStack } from "../context/project-stack.js";
+import { describeServices, localServices } from "../context/local-services.js";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.js";
 import { outputStyleSection } from "./output-styles.js";
 import { autoMemorySection } from "../context/auto-memory.js";
@@ -143,6 +144,7 @@ export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
     "- workspace: " + env.workspaceRoot + " (your working folder; relative paths and every Bash call start here)",
     "- os: " + env.os + " ; shell for the Bash tool: " + env.shell + ". " + resolveShell().guidance,
     "- date: " + env.date,
+    ...describeServices(localServices()),
     ...(stackLine !== null ? ["- project stack: " + stackLine] : []),
     ...(env.gitBranch !== undefined ? ["- git branch: " + env.gitBranch] : []),
     ...(env.gitStatus !== undefined ? ["- git status (porcelain): " + env.gitStatus] : []),

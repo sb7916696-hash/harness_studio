@@ -5,7 +5,29 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0f. 2026-11-28 morning: the open items of 0e (newest; supersedes 0e where they differ)
+## 0g. 2026-11-28 midday: why the owner's own task was slow and kept stopping (newest)
+
+Read from the owner's chat `ses_f62c` (C:\\TEST) in `~/.harness/data/harness.db` (read only).
+
+CAUSES AND FIXES (unit tests, plus a replay of the real messages through the new code; NOT yet run live with a real model):
+* Turns ended on a command written as text (3x): `harness/loop/text-commands.ts` runs complete commands at the end of a reply as
+  tool calls; an unreadable one, an announced-but-undone step, or open todos send the model back (3 times at most).
+* "What do you mean?" on follow-ups (2x) and a follow-up treated as small talk with NO tools: small talk must be the whole
+  message; in work under way no clarifying question is asked and a short message keeps the task's difficulty.
+* Step limit 60 hit: now 200 for sessions.
+* 2.5 minutes lost opening Freebuff first: an app still to be opened gets no time-window priority; an unreadable app is left
+  alone 6 h; apps with steps over a minute lose points (agy took 3 to 6 minutes per step).
+* 35 minutes on MySQL (Linux paths, a second server, a winget upgrade): the system prompt now lists installed server services
+  and says to ask for a missing password (`context/local-services.ts`).
+* Freebuff 0.0.206 can take over a minute to open its developer port here: wait is 150 s, a slow start no longer gets a second
+  plain copy beside it, and the harness's own plain copy is ended before a start with the port. NOT verified live: a plain copy
+  from the test run was still open and the permission to close it was denied.
+
+OPEN: in bypass mode an installer ran with licence agreements accepted without asking (owner to decide whether installs should
+ask); desktop apps and each agent's MCP servers stay running and use about 2 GB (1.4 GB free of 16); MCP servers in settings
+time out at start (github token missing; vercel, postman, supabase).
+
+## 0f. 2026-11-28 morning: the open items of 0e (supersedes 0e where they differ)
 
 All live runs went through the harness and the local OpenClaw brain; Claude models stayed blocked.
 

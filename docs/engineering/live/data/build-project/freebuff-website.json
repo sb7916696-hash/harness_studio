@@ -5,60 +5,35 @@
   "status": "not-connected",
   "connection": {
     "ok": false,
-    "status": "failed",
-    "reason": "the probe did not round-trip: the app answered \"⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\\n), or r\". No profile was stored. (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:44987)",
+    "status": "not-inspectable",
+    "reason": "not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed. (a debuggable instance was started: Freebuff.exe did not open a DevTools port within 60 s (it may not be an Electron/Chromium app, or it ignores the flag).; started normally for Windows UI Automation)",
     "stages": [
       {
         "stage": "find window",
         "ok": true,
-        "detail": "\"Freebuff Desktop\" (pid 8716)",
-        "ms": 879
+        "detail": "\"Freebuff\" (pid 30864)",
+        "ms": 1019
       },
       {
         "stage": "foreground",
         "ok": true,
         "detail": "the app's window is in front",
-        "ms": 1
+        "ms": 279
       },
       {
         "stage": "snapshot",
-        "ok": true,
-        "detail": "61 controls, 10 text lines",
-        "ms": 6
-      },
-      {
-        "stage": "input",
-        "ok": true,
-        "detail": "Edit \"Message\"",
-        "ms": 0
-      },
-      {
-        "stage": "insert (value)",
-        "ok": true,
-        "detail": "value, clipboard restored",
-        "ms": 57
-      },
-      {
-        "stage": "send (enter)",
-        "ok": true,
-        "detail": "left the message box",
-        "ms": 449
-      },
-      {
-        "stage": "reply",
-        "ok": true,
-        "detail": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep",
-        "ms": 10224
-      },
-      {
-        "stage": "verify",
         "ok": false,
-        "detail": "the app replied, but not with PONG: ⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or r",
+        "detail": "not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.",
+        "ms": 4300
+      },
+      {
+        "stage": "error",
+        "ok": false,
+        "detail": "NOT_INSPECTABLE: not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.",
         "ms": 0
       }
     ],
-    "at": 1795840174803,
-    "reply": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or restart Freebuff Desktop to update it (or download it again from\n).\nnpm install -g freebuff@latest\nLatest refund confirmed: 5 Freebucks for DeepSeek V4.1 Flash Efficient's failed start. 5 credited back to the Nov 28 daily pool.\n1%"
+    "at": 1795846203399
   },
-  "ms": 105941
+  "ms": 200384
 }

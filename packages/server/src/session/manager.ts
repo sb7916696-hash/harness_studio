@@ -1159,7 +1159,7 @@ export class SessionRuntime {
       systemPrompt: assembled.systemPrompt,
       workspaceRoot: this.workspaceRoot,
       history: this.loadHistory(),
-      config: { maxTurns: 60, budgetFraction: 0.8, parallelReads: 6, loopGuardLimit: 3 },
+      config: { maxTurns: 200, budgetFraction: 0.8, parallelReads: 6, loopGuardLimit: 3 },
       onEvent: (event) => this.forward(event),
       permissions: this.permissions,
       hooksRunner: this.hooksRunner,

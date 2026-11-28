@@ -234,6 +234,8 @@ async function* relay(job: Promise<unknown>, lines: string[], name: string, hear
 
 /** How long a failed app is left alone before a prompt may open it again, and how long a started app gets to show its window. */
 const ON_DEMAND_RETRY_MS = 15 * 60_000;
+/** An app whose window could not be read costs minutes to try: left alone much longer. */
+const UNREADABLE_RETRY_MS = 6 * 60 * 60_000;
 const OPEN_WAIT_MS = 60_000;
 
 export class DesktopManager {
@@ -350,7 +352,7 @@ export class DesktopManager {
     if (!app.running && (this.o.launcher === undefined || app.path == null)) return false;
     // One that just failed (signed out, no message box...) is left alone for a while, so prompts don't keep opening it.
     const last = this.lastConnect.get(id);
-    return last === undefined || last.ok || last.status === "stopped" || Date.now() - last.at >= ON_DEMAND_RETRY_MS;
+    return last === undefined || last.ok || last.status === "stopped" || Date.now() - last.at >= (last.status === "not-inspectable" ? UNREADABLE_RETRY_MS : ON_DEMAND_RETRY_MS);
   }
 
   /** Installed apps the router may open and connect when a prompt needs them. */
