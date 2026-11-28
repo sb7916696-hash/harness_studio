@@ -5,6 +5,7 @@
  * Never uses innerHTML (spec 16 §Edge cases: no half-rendered/injected HTML).
  */
 import type { ReactNode } from "react";
+import { CopyBox } from "./CopyBox";
 import { commandBlockAt } from "../lib/text-commands";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
@@ -77,7 +78,9 @@ export function Markdown({ text, testId, chat = false }: { text: string; testId?
       blocks.push(
         <details key={"cmd" + key++} className="my-1 rounded-sm border border-line bg-code-bg" data-testid="text-command">
           <summary className="cursor-pointer truncate px-1.5 py-1 font-mono text-[11px] text-muted">Command written as text: {command.block.title}</summary>
-          <pre className="hs-code hs-pre max-h-72 overflow-auto border-t border-line p-1.5 text-[11px] text-fg/90">{command.block.raw}</pre>
+          <CopyBox text={command.block.raw}>
+            <pre className="hs-code hs-pre max-h-72 overflow-auto border-t border-line p-1.5 pr-10 text-[11px] text-fg/90">{command.block.raw}</pre>
+          </CopyBox>
         </details>,
       );
       continue;
@@ -92,12 +95,11 @@ export function Markdown({ text, testId, chat = false }: { text: string; testId?
       }
       index += 1;
       blocks.push(
-        <pre
-          key={"pre" + key++}
-          className="hs-code hs-pre my-1 max-h-72 overflow-auto rounded-sm border border-line bg-code-bg p-1.5 text-[11px] text-fg/90"
-        >
-          {body.join("\n")}
-        </pre>,
+        <CopyBox key={"pre" + key++} text={body.join("\n")}>
+          <pre className="hs-code hs-pre my-1 max-h-72 overflow-auto rounded-sm border border-line bg-code-bg p-1.5 pr-10 text-[11px] text-fg/90">
+            {body.join("\n")}
+          </pre>
+        </CopyBox>,
       );
       continue;
     }

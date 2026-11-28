@@ -2,6 +2,7 @@
  * The signature one-line tool card (master §11.1): icon + tool name + primary
  * target + diff stats + duration + status badge, expanding into a per-tool body.
  */
+import { CopyBox, CopyButton } from "./CopyBox";
 import { useMemo, useState } from "react";
 import { activityKindForTool } from "../lib/activity";
 import { formatDuration, formatTokens } from "../lib/format";
@@ -166,6 +167,7 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
               <div className="flex items-center gap-2 font-mono text-[11px] text-muted">
                 <span className="text-faint">$</span>
                 <span className="truncate">{String((part.input as { command?: unknown } | null)?.command ?? "")}</span>
+                <CopyButton text={String((part.input as { command?: unknown } | null)?.command ?? "")} className="ml-auto shrink-0" />
                 {part.state === "running" && busy && (
                   <button
                     type="button"
@@ -177,8 +179,9 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                   </button>
                 )}
               </div>
+              <CopyBox text={part.output}>
               <pre
-                className="hs-code hs-pre mt-1 max-h-72 overflow-auto whitespace-pre-wrap text-[11px] text-fg/90"
+                className="hs-code hs-pre mt-1 max-h-72 overflow-auto whitespace-pre-wrap pr-10 text-[11px] text-fg/90"
                 data-testid="tool-output"
               >
                 {part.output === "" ? (
@@ -191,6 +194,7 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                   part.output
                 )}
               </pre>
+              </CopyBox>
             </div>
           ) : (
             <ToolTextBody part={part} />
@@ -217,15 +221,17 @@ function ToolTextBody({ part }: { part: ToolPart }) {
   const lines = part.output.split("\n").length;
   return (
     <div className="px-2 py-1.5">
-      <pre
-        className={
-          "hs-code hs-pre max-h-80 overflow-auto whitespace-pre-wrap " +
-          (part.isError ? "text-danger" : "text-fg/90")
-        }
-        data-testid="tool-output"
-      >
-        {part.output}
-      </pre>
+      <CopyBox text={part.output}>
+        <pre
+          className={
+            "hs-code hs-pre max-h-80 overflow-auto whitespace-pre-wrap pr-10 " +
+            (part.isError ? "text-danger" : "text-fg/90")
+          }
+          data-testid="tool-output"
+        >
+          {part.output}
+        </pre>
+      </CopyBox>
       {lines > 12 && (
         <div className="mt-1 font-mono text-[10px] text-faint">
           {lines} lines · {formatTokens(part.output.length)} chars
