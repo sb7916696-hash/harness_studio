@@ -71,7 +71,9 @@ export function ModelPicker() {
         );
         return { provider, models };
       })
-      .filter((group) => group.models.length > 0);
+      .filter((group) => group.models.length > 0)
+      // The router, which picks the model for each request, is offered first.
+      .sort((a, b) => Number(b.provider.id === "router") - Number(a.provider.id === "router"));
   }, [providers, query, freeOnly]);
 
   if (!open) return null;

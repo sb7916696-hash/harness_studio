@@ -42,7 +42,10 @@ export function systemPart(system: string, max = inputLimits(null).system): stri
 }
 
 function toolList(req: HarnessModelRequest): string {
+  // Outside plan mode there is no plan to hand in: a text-command app that sees the tool wastes a whole run on it.
+  const planning = (req.system ?? "").includes("# Mode: Plan");
   return (req.tools ?? [])
+    .filter((t) => planning || t.name !== "ExitPlanMode")
     .map((t) => {
       const params = (t.parameters as unknown as { properties?: Record<string, { type?: string; description?: string }>; required?: string[] } | undefined) ?? {};
       const fields = Object.entries(params.properties ?? {}).map(([k, v]) => k + ((params.required ?? []).includes(k) ? "" : "?") + (v.type !== undefined ? ": " + v.type : ""));
@@ -78,6 +81,9 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
   return out;
 }
 
+/** Every reply costs a whole run of the app, so the work is asked for in as few replies as possible. */
+const BATCH = "Each reply takes a long time, so do as much as you can in every reply: when several files are needed, send one Write command for EVERY one of them now, in this reply, with their full contents. Do not announce what you will do: send the commands.";
+
 /** The whole prompt for one step. */
 export function textModePrompt(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null): string {
   return textModeReport(req, structured, mayAct, maxInputChars).prompt;
@@ -95,11 +101,13 @@ export function textModeReport(req: HarnessModelRequest, structured = false, may
         "To have THE-VEL do something, put the commands in your reply's tool_calls list, e.g.",
         '{"name": "Write", "arguments": {"file_path": "hello.js", "content": "console.log(1)"}}',
         "THE-VEL runs them and shows you the results. When the task is done, give a short answer in text and an empty tool_calls list.",
+        BATCH,
       ]
     : [
         "To have THE-VEL do something, reply with one or more commands, each on its own line, exactly like:",
         '<tool_call>{"name": "Write", "arguments": {"file_path": "hello.js", "content": "console.log(1)"}}</tool_call>',
         "THE-VEL runs them and shows you the results. When the task is done, reply with a short answer for the user and no commands.",
+        BATCH,
       ];
   const prompt = [
     "You are the brain inside THE-VEL, a coding harness; THE-VEL is the harness that uses you. It holds the tools, the conversation and the rules below, and runs the tools you ask for.",
@@ -143,7 +151,8 @@ export function parseReply(reply: string): { text: string; calls: Array<{ name: 
     }
     return "";
   });
-  return { text: misclosed(text, calls).trim(), calls };
+  // Some copy the conversation's "YOU:" label into their own reply.
+  return { text: misclosed(text, calls).replace(/^(?:YOU:[ \t]*)+|(?:\s*YOU:)+\s*$/g, "").trim(), calls };
 }
 
 /** Where the JSON object that starts at `from` ends (the index after its last brace), or -1 when it is not complete. */

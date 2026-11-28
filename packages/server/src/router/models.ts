@@ -297,10 +297,10 @@ const STUCK_REST_MS = 5 * 60_000;
 const WAIT_FOR_MODELS_MS = 3 * 60_000;
 const MAX_WAITS = 3;
 
-/** An app whose steps take longer than this loses points, one for each further ten seconds, up to the most. */
-const SLOW_STEP_MS = 60_000;
+/** An app whose steps take longer than this loses points, one for each further five seconds, up to the most. */
+const SLOW_STEP_MS = 30_000;
 const SLOW_MOST_POINTS = 30;
-export const slowPoints = (stepMs: number | undefined): number => (stepMs === undefined ? 0 : Math.min(SLOW_MOST_POINTS, Math.max(0, Math.floor((stepMs - SLOW_STEP_MS) / 10_000))));
+export const slowPoints = (stepMs: number | undefined): number => (stepMs === undefined ? 0 : Math.min(SLOW_MOST_POINTS, Math.max(0, Math.floor((stepMs - SLOW_STEP_MS) / 5_000))));
 
 /** Parameter count in billions from a name like "lfm-3-1.7b" or "Xing4.0 29B A4B" (total, not active). */
 export function paramsB(name: string): number | null {

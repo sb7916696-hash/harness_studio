@@ -94,6 +94,27 @@ export function pickDefaultModel(provider: ProviderView): string | null {
   return free?.id ?? usable[0]?.id ?? provider.models[0]?.id ?? null;
 }
 
+const LAST_MODEL_KEY = "hs.lastModel";
+
+/** Keeps the model the user picked, so the next new session starts on it. */
+export function rememberModel(providerId: string, modelId: string): void {
+  try {
+    localStorage.setItem(LAST_MODEL_KEY, JSON.stringify({ providerId, modelId }));
+  } catch { /* private window: the default is used */ }
+}
+
+/** What a new session starts on: the user's own last pick while it is still offered, else the default above. */
+export function newSessionModel(providers: ProviderView[]): { providerId?: string; modelId?: string } {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST_MODEL_KEY) ?? "null") as { providerId?: unknown; modelId?: unknown } | null;
+    const provider = providers.find((p) => p.id === last?.providerId);
+    if (provider !== undefined && typeof last?.modelId === "string" && provider.models.some((m) => m.id === last.modelId)) return { providerId: provider.id, modelId: last.modelId };
+  } catch { /* nothing kept */ }
+  const provider = pickDefaultProvider(providers);
+  const modelId = provider !== null ? pickDefaultModel(provider) : null;
+  return { ...(provider !== null ? { providerId: provider.id } : {}), ...(modelId !== null ? { modelId } : {}) };
+}
+
 export function hashSessionId(): string | null {
   const match = /^#\/s\/([^/?#]+)/.exec(window.location.hash);
   return match?.[1] === undefined ? null : decodeURIComponent(match[1]);
@@ -304,12 +325,9 @@ export const useApp = create<AppState>()((set, get) => ({
       try {
         // A first session needs a model to start on.
         await providersRead;
-        const provider = pickDefaultProvider(get().providers);
-        const modelId = provider !== null ? pickDefaultModel(provider) : null;
         const created = await api.createSession({
           workspacePath: get().workspace?.path ?? "",
-          ...(provider !== null ? { providerId: provider.id } : {}),
-          ...(modelId !== null ? { modelId } : {}),
+          ...newSessionModel(get().providers),
         });
         await get().refreshSessions();
         active = created.id;
@@ -372,15 +390,12 @@ export const useApp = create<AppState>()((set, get) => ({
     if (workspace === null) return;
     // Asked for before the first provider list arrived: wait for it, so the session starts on a real model.
     if (!get().providersLoaded) await providersPending;
-    const provider = pickDefaultProvider(get().providers);
-    const modelId = provider !== null ? pickDefaultModel(provider) : null;
     // Settings may have changed since the last check, e.g. after a `git pull`.
     void get().refreshTrust();
     try {
       const created = await api.createSession({
         workspacePath: workspace.path,
-        ...(provider !== null ? { providerId: provider.id } : {}),
-        ...(modelId !== null ? { modelId } : {}),
+        ...newSessionModel(get().providers),
         ...(worktree !== undefined ? { worktree } : {}),
       });
       await get().refreshSessions();

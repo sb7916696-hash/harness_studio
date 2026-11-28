@@ -29,10 +29,10 @@ describe("a follow-up in work under way", () => {
 });
 
 describe("an app with slow steps", () => {
-  it("loses points only past a minute, up to a limit", () => {
+  it("loses points only past half a minute, up to a limit", () => {
     expect(slowPoints(undefined)).toBe(0);
     expect(slowPoints(30_000)).toBe(0);
-    expect(slowPoints(160_000)).toBe(10);
+    expect(slowPoints(80_000)).toBe(10);
     expect(slowPoints(3_600_000)).toBe(30);
   });
 });

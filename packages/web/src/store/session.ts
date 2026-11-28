@@ -25,7 +25,7 @@ import {
   type FileAttachment,
   type TranscriptPart,
 } from "../lib/parts";
-import { errorText, useApp } from "./app";
+import { errorText, useApp, rememberModel } from "./app";
 
 export type ApprovalView = SessionDetailResponse["pendingApprovals"][number];
 export type QuestionView = SessionDetailResponse["pendingQuestions"][number];
@@ -939,6 +939,7 @@ export const useSession = create<SessionState>()((set, get) => {
       }));
       try {
         await api.patchSession(id, { providerId, modelId });
+        rememberModel(providerId, modelId);
         refreshSessions();
       } catch (error) {
         toast(errorText(error));
