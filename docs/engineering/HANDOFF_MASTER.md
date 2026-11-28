@@ -5,7 +5,27 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0g. 2026-11-28 midday: why the owner's own task was slow and kept stopping (newest)
+## 0h. 2026-11-28 afternoon: never stop; a big project built through the UI (newest)
+
+LIVE: a library app (Node only: server, page, 4 test files) was built through the harness UI on the Universal Router with
+OpenCode as the model. `npm test` 29/29, health and API checked independently. A follow-up task then ended cleanly with a
+correct summary. Each run's faults and fixes: `docs/engineering/live/E2E_LOG_2026-11-28.md` (12 entries).
+
+* A stuck model is replaced instead of the turn ending (repeated failing call, unreadable commands, work left after 3
+  reminders, a broken stream): `AgentLoop.moveOn` -> `RouterAdapter.moveOn`. The router waits up to 3 min (3 times) for a
+  resting model when none is free.
+* The harness's reminders are never treated as the user's message. Commands merely quoted by a model, repeats, the prompt's
+  own example and "..." never run (this had re-run old commands). Commands that would end every Node process are refused.
+* Setting `router.desktopRestart` (Routing > Autopilot, off by default): a running app that cannot be driven is asked to close,
+  ended if it stays, and started with its developer port; an app that quits on the port is not closed for it again. Turned ON
+  for this owner on request, with the Antigravity desktop app switched off so the editor in use is never closed.
+* Freebuff 0.0.206 exits (code 1) when given `--remote-debugging-port`. Deliberate on its side: not patched or bypassed.
+
+OPEN: 35 to 60 s per step with command-line apps and one file per step (OpenCode ignores the request for several); the model's
+own rambling can show in the chat; MCP servers in the settings time out at start-up; parallel agents on request not built;
+Windows and Playwright MCP are not loaded in the tester's session (built-in browser used instead).
+
+## 0g. 2026-11-28 midday: why the owner's own task was slow and kept stopping
 
 Read from the owner's chat `ses_f62c` (C:\\TEST) in `~/.harness/data/harness.db` (read only).
 

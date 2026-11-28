@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { announcesAction, commandsInText, waitsForUser } from "../src/loop/text-commands.js";
 import { describeServices, parseServices } from "../src/context/local-services.js";
+import { selfProtectRefusal } from "../src/tools/self-protect.js";
 
 const tools = new Set(["Bash", "Write"]);
 
@@ -43,6 +44,16 @@ describe("a reply that stops short", () => {
     expect(waitsForUser("Which port should it use?")).toBe(true);
     expect(waitsForUser("I cannot go on without the database password.")).toBe(true);
     expect(waitsForUser("Phase 1 is complete.")).toBe(false);
+  });
+});
+
+describe("a command that would end the harness", () => {
+  it("is refused, whatever the shell", () => {
+    for (const c of ["taskkill /F /IM node.exe", "taskkill //IM node.exe //F", "powershell Stop-Process -Name node -Force", "Get-Process node | Stop-Process", "pkill -9 node", "killall node"]) expect(selfProtectRefusal(c)).toContain("Refused");
+  });
+
+  it("leaves a single process and other programs alone", () => {
+    for (const c of ["taskkill /F /PID 1234", "taskkill /IM nginx.exe", "kill 4321", "node server.js", "grep node package.json"]) expect(selfProtectRefusal(c)).toBeNull();
   });
 });
 
