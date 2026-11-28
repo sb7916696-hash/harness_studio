@@ -5,6 +5,7 @@
  * Never uses innerHTML (spec 16 §Edge cases: no half-rendered/injected HTML).
  */
 import type { ReactNode } from "react";
+import { commandBlockAt } from "../lib/text-commands";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -67,6 +68,18 @@ export function Markdown({ text, testId, chat = false }: { text: string; testId?
 
     if (line.trim() === "") {
       index += 1;
+      continue;
+    }
+
+    const command = chat ? commandBlockAt(lines, index) : null;
+    if (command !== null) {
+      index = command.next;
+      blocks.push(
+        <details key={"cmd" + key++} className="my-1 rounded-sm border border-line bg-code-bg" data-testid="text-command">
+          <summary className="cursor-pointer truncate px-1.5 py-1 font-mono text-[11px] text-muted">Command written as text: {command.block.title}</summary>
+          <pre className="hs-code hs-pre max-h-72 overflow-auto border-t border-line p-1.5 text-[11px] text-fg/90">{command.block.raw}</pre>
+        </details>,
+      );
       continue;
     }
 
@@ -142,6 +155,7 @@ export function Markdown({ text, testId, chat = false }: { text: string; testId?
       index < lines.length &&
       (lines[index] ?? "").trim() !== "" &&
       !(lines[index] ?? "").startsWith("```") &&
+      !(chat && commandBlockAt(lines, index) !== null) &&
       !/^(#{1,4})\s+/.test(lines[index] ?? "") &&
       !/^\s*([-*]|\d+\.)\s+/.test(lines[index] ?? "") &&
       !(lines[index] ?? "").startsWith(">")
