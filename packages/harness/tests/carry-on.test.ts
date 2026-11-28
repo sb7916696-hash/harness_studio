@@ -1,6 +1,6 @@
 /** A turn does not end on a command written as text or a task left half done; installed servers are named to the model. */
 import { describe, expect, it } from "vitest";
-import { announcesAction, commandsInText, waitsForUser } from "../src/loop/text-commands.js";
+import { announcesAction, commandsInText, holdsUnreadCommand, waitsForUser } from "../src/loop/text-commands.js";
 import { describeServices, parseServices } from "../src/context/local-services.js";
 import { selfProtectRefusal } from "../src/tools/self-protect.js";
 
@@ -18,6 +18,18 @@ describe("a command written into the reply", () => {
     const got = commandsInText(reply, tools);
     expect(got.calls).toEqual([{ name: "Bash", input: { command: "ps aux | grep -i mysql", timeout: 5000 } }]);
     expect(got.rest).toBe("Let me start by setting up the database.");
+  });
+
+  it("is read when a file's content has real line breaks in it, backticks and all", () => {
+    const reply = '<tool_call>{"name": "Write", "arguments": {"content": "const a = `x`;\nconst b = 2;\\n", "file_path": "a.js"}}</tool_call>';
+    expect(reply).toContain("\n");
+    expect(commandsInText(reply, tools).calls).toEqual([{ name: "Write", input: { content: "const a = `x`;\nconst b = 2;\n", file_path: "a.js" } }]);
+  });
+
+  it("left in the text beside others is known, but not one inside a code block", () => {
+    expect(holdsUnreadCommand('<tool_call>{"name": "Write", "arguments": {oops}}</tool_call>')).toBe(true);
+    expect(holdsUnreadCommand('Example:\n```\n<tool_call>{"name":"Bash"}</tool_call>\n```')).toBe(false);
+    expect(holdsUnreadCommand("All done.")).toBe(false);
   });
 
   it("is reported when it cannot be read, and nothing of it runs", () => {

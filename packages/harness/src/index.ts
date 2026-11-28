@@ -83,6 +83,7 @@ export { runEvalSuite, runEvalCommand, parseEvalArgs, findCaseDirs, findPluginRo
          GRADER_TYPES, type EvalCase, type EvalGrader, type EvalSuiteResult, type EvalRunner, type EvalRunRequest } from "./plugins/eval.js";
 export { scanClaudeConfig, applyClaudeImport, type ClaudeImportPreview, type ClaudeImportSelection, type ClaudeImportReport, type ImportableMcpServer } from "./compat/claude-import.js";
 export { createComputerTool, createDesktopRunner, parseKeyCombo, scaleToRgba, toScreenPoint, type DesktopNative, type DesktopRunner } from "./tools/computer.js";
+export { parseCommandJson } from "./loop/text-commands.js";
 export { listBackgroundShells, shutdownBackgroundShells, stopBackgroundShell, type BackgroundShellView } from "./tools/background-shells.js";
 export { bashTool } from "./tools/bash.js";
 export { findGitBash, findPowerShell, resolveShell, type ShellInfo } from "./shell.js";

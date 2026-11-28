@@ -24,6 +24,32 @@ const PARAMETER = /<parameter=([\w.-]+)>([\s\S]*?)<\/parameter>/g;
 /** Parameters that are text whatever they look like. */
 const TEXT_KEYS = new Set(["command", "content", "old_string", "new_string", "file_path", "path", "pattern", "description", "query", "prompt", "url"]);
 
+/**
+ * A command's JSON. Models often put real line breaks or tabs inside a string (a file's content), which JSON forbids: those are
+ * escaped and read again. Throws when it still is not JSON.
+ */
+export function parseCommandJson(body: string): unknown {
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    let out = "";
+    let quoted = false;
+    for (let i = 0; i < body.length; i++) {
+      const c = body[i]!;
+      if (quoted && c === "\\") {
+        out += c + (body[++i] ?? "");
+        continue;
+      }
+      if (c === '"') quoted = !quoted;
+      out += quoted && c < " " ? JSON.stringify(c).slice(1, -1) : c;
+    }
+    return JSON.parse(out) as unknown;
+  }
+}
+
+/** A command that starts on its own line and is still in the text: it was not read, so it did not run. */
+export const holdsUnreadCommand = (reply: string): boolean => /(?:^|\n)[ \t]*<tool_call>\s*\{/.test(reply.replace(/```[\s\S]*?```/g, ""));
+
 /** The index after the brace that closes the object starting at `from`, or -1. */
 function objectEnd(text: string, from: number): number {
   let depth = 0;
@@ -62,7 +88,7 @@ function readOne(text: string): { call: TextCommand; length: number } | null {
   const end = objectEnd(text, open[0].length);
   if (end < 0) return null;
   try {
-    const parsed = JSON.parse(text.slice(open[0].length, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
+    const parsed = parseCommandJson(text.slice(open[0].length, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
     const input = parsed.arguments ?? parsed.input ?? {};
     if (typeof parsed.name !== "string" || typeof input !== "object" || input === null || Array.isArray(input)) return null;
     return { call: { name: parsed.name, input: input as Record<string, unknown> }, length: end };

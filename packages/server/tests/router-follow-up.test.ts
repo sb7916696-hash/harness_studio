@@ -30,6 +30,16 @@ describe("a follow-up in work under way", () => {
   });
 });
 
+describe("a command with line breaks inside its text", () => {
+  it("is read beside the others, so no file is silently left out", () => {
+    const reply = '<tool_call>{"name":"Write","arguments":{"file_path":"a.js","content":"one\ntwo"}}</tool_call>\n<tool_call>{"name":"Bash","arguments":{"command":"ls"}}</tool_call>';
+    const got = parseReply(reply);
+    expect(got.calls.map((c) => c.name)).toEqual(["Write", "Bash"]);
+    expect(got.calls[0]!.args).toEqual({ file_path: "a.js", content: "one\ntwo" });
+    expect(got.text).toBe("");
+  });
+});
+
 describe("an earlier command quoted by the model", () => {
   const old = '<tool_call>{"name":"Bash","arguments":{"command":"npm start"}}</tool_call>';
 

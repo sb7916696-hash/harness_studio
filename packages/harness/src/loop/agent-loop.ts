@@ -39,7 +39,7 @@ import { executeToolCalls, resultsAsUserMessage } from "./turn-executor.js";
 import { LOAD_TOOLS, offeredTools } from "./tool-loader.js";
 import { InvocationLedger } from "./invocation-ledger.js";
 import type { HookStages, ExecutedCall } from "./turn-executor.js";
-import { announcesAction, commandsInText, waitsForUser } from "./text-commands.js";
+import { announcesAction, commandsInText, holdsUnreadCommand, waitsForUser } from "./text-commands.js";
 import { DEFAULT_TURN_CONFIG, type AnsweredBy, type EmitFn, type TurnConfig, type TurnStopReason, type TurnUsage } from "./runtime-events.js";
 
 export interface SubagentRegistryView {
@@ -1133,7 +1133,10 @@ export class AgentLoop {
           ...(this.opts.reviewAction !== undefined ? { review: this.opts.reviewAction } : {}),
         },
       });
-      this.pushHistory(resultsAsUserMessage("tools-" + Date.now(), results) as CanonicalMessage);
+      // Some commands ran and another stayed in the text: without being told, the model believes that one ran too.
+      const unread = finalized.assistantBlocks.some((b) => b.kind === "text" && holdsUnreadCommand(b.text));
+      const told = unread && results.length > 0 ? results.map((r, i) => (i === results.length - 1 ? { ...r, content: [...r.content, { kind: "text" as const, text: UNREAD_NOTE }] } : r)) : results;
+      this.pushHistory(resultsAsUserMessage("tools-" + Date.now(), told) as CanonicalMessage);
       await this.opts.onToolResults?.(results.filter((r) => r.isError === true).length, results.length);
 
       // loop guard (spec 1): track consecutive identical failures, in turn order
@@ -1193,6 +1196,7 @@ const REQUEST_TOO_LARGE = /request too large|context[_ ]length|prompt is too lon
 const MAX_SHRINKS = 2;
 const MAX_EMPTY_REPLIES = 2;
 const MAX_CARRY_ON = 3;
+const UNREAD_NOTE = "Note from the harness: another command in your reply could not be read, so it did NOT run (the one still shown as text). Send it again as a proper tool call, with line breaks inside strings written as \\n.";
 /** Every model in a role's list failing in turn ends here, rather than going round forever. */
 const MAX_MODEL_SWITCHES = 8;
 const REJECTED_TOOL_CALL = /tool call validation failed|tool_use_failed|failed to call a function|not in request\.tools/i;

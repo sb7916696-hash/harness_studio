@@ -14,6 +14,7 @@
 import crypto from "node:crypto";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
+import { parseCommandJson } from "@harness-studio/harness";
 import { CLI_AGENTS } from "../agents.js";
 import { APPROVAL_RE, extractAnswer } from "../connectors/text.js";
 import { detectMissing, retryMessage } from "./bridge.js";
@@ -154,7 +155,7 @@ export function parseReply(reply: string): { text: string; calls: Array<{ name: 
     const before = reply.slice(reply.lastIndexOf("\n", offset - 1) + 1, offset);
     if (QUOTED.test(before)) return _all;
     try {
-      const parsed = JSON.parse(body) as { name?: unknown; arguments?: unknown; input?: unknown };
+      const parsed = parseCommandJson(body) as { name?: unknown; arguments?: unknown; input?: unknown };
       if (typeof parsed.name === "string") calls.push({ name: parsed.name, args: parsed.arguments ?? parsed.input ?? {} });
     } catch {
       // Another form some models use: Name<param_key>k</param_key><param_value>v</param_value>…
@@ -199,7 +200,7 @@ function misclosed(text: string, calls: Array<{ name: string; args: unknown }>):
     let taken = false;
     if (tail !== null) {
       try {
-        const parsed = JSON.parse(rest.slice(open, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
+        const parsed = parseCommandJson(rest.slice(open, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
         if (typeof parsed.name === "string") {
           calls.push({ name: parsed.name, args: parsed.arguments ?? parsed.input ?? {} });
           rest = rest.slice(0, at) + rest.slice(end + tail[0].length);
