@@ -270,6 +270,8 @@ export interface LaunchResult {
   reason: string;
 }
 
+const EXIT_GRACE_MS = 30_000;
+
 /** Whether a DevTools endpoint answers on the port. */
 export async function endpointAnswers(port: number, timeoutMs = 1500): Promise<boolean> {
   try {
@@ -325,12 +327,14 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
   // Whatever already answers there is not the program about to be started, so it is never attached to.
   if (await probe(port, 400)) return { ok: false, status: "FAILED", port, reason: "not started: something else already answers on 127.0.0.1:" + port };
   let exited: number | null = null;
+  let exitedAt = 0;
   const flag = o.noFlag !== true;
   const start: NonNullable<LaunchOptions["spawnProcess"]> = o.spawnProcess ?? spawn;
   const a11y = o.accessibility === true ? ["--force-renderer-accessibility"] : [];
   const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port, ...a11y] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
   const gone = (code: number) => {
     exited = code;
+    exitedAt = Date.now();
     if (child.pid !== undefined) drop(child.pid);
     o.onExit?.(port);
   };
@@ -344,7 +348,8 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
   const deadline = Date.now() + (o.waitMs ?? 60_000);
   while (Date.now() < deadline) {
     if (await probe(port, 800)) return { ok: true, status: "launched", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: "started " + path.basename(o.exePath) + " with a DevTools port on 127.0.0.1:" + port };
-    if (exited !== null && o.alreadyRunning === true) break;
+    // A program that ended may have started itself again with the port; that is not waited for as long as a slow start.
+    if (exited !== null && (o.alreadyRunning === true || Date.now() - exitedAt >= EXIT_GRACE_MS)) break;
     await new Promise((r) => setTimeout(r, 400));
   }
   return {

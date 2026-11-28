@@ -6,25 +6,25 @@
   "connection": {
     "ok": false,
     "status": "not-inspectable",
-    "reason": "not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed. (a debuggable instance was started: Freebuff.exe did not open a DevTools port within 60 s (it may not be an Electron/Chromium app, or it ignores the flag).; started normally for Windows UI Automation)",
+    "reason": "not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed. (a debuggable instance was started: Freebuff.exe did not open a DevTools port within 150 s (it may not be an Electron/Chromium app, or it ignores the flag).; started normally for Windows UI Automation)",
     "stages": [
       {
         "stage": "find window",
         "ok": true,
-        "detail": "\"Freebuff\" (pid 30864)",
-        "ms": 1019
+        "detail": "\"Freebuff\" (pid 30344)",
+        "ms": 1233
       },
       {
         "stage": "foreground",
         "ok": true,
         "detail": "the app's window is in front",
-        "ms": 279
+        "ms": 358
       },
       {
         "stage": "snapshot",
         "ok": false,
         "detail": "not inspectable: UI Automation shows no text and no message box in this window (1 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.",
-        "ms": 4300
+        "ms": 4307
       },
       {
         "stage": "error",
@@ -33,7 +33,7 @@
         "ms": 0
       }
     ],
-    "at": 1795846203399
+    "at": 1795847908224
   },
-  "ms": 200384
+  "ms": 304428
 }

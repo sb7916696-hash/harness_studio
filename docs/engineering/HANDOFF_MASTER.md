@@ -20,8 +20,9 @@ CAUSES AND FIXES (unit tests, plus a replay of the real messages through the new
 * 35 minutes on MySQL (Linux paths, a second server, a winget upgrade): the system prompt now lists installed server services
   and says to ask for a missing password (`context/local-services.ts`).
 * Freebuff 0.0.206 can take over a minute to open its developer port here: wait is 150 s, a slow start no longer gets a second
-  plain copy beside it, and the harness's own plain copy is ended before a start with the port. NOT verified live: a plain copy
-  from the test run was still open and the permission to close it was denied.
+  plain copy beside it, and the harness's own plain copy is ended before a start with the port; a program that exited is given
+  30 s more, not the full wait. LIVE: still NOT connected. Since the 0.0.206 update no start has opened the port (the started
+  process exits) and Windows accessibility shows 1 control, so neither generic way can drive it. Not something to force.
 
 OPEN: in bypass mode an installer ran with licence agreements accepted without asking (owner to decide whether installs should
 ask); desktop apps and each agent's MCP servers stay running and use about 2 GB (1.4 GB free of 16); MCP servers in settings
