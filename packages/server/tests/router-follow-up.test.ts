@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { carriedRating, isNewPrompt, ongoingWork, slowPoints } from "../src/router/models.js";
 import { isConversation, ratePrompt } from "../src/router/rate.js";
+import { isExample } from "../src/router/cli-text.js";
 
 const user = (text: string): CanonicalMessage => ({ id: "u" + text.length, role: "user", blocks: [{ kind: "text", text }] }) as CanonicalMessage;
 const acted: CanonicalMessage = { id: "a", role: "assistant", blocks: [{ kind: "tool_use", toolUseId: "t1", toolName: "Read", input: {} }] } as CanonicalMessage;
@@ -25,6 +26,15 @@ describe("a follow-up in work under way", () => {
   it("is not carried into a first message", () => {
     expect(ongoingWork([user("do the rest")])).toBe(false);
     expect(carriedRating([user("do the rest")], ratePrompt("do the rest")).level).toBe("easy");
+  });
+});
+
+describe("a command that is only an example", () => {
+  it("is known: the instructions' own, or one with dots for its content", () => {
+    expect(isExample({ name: "Write", args: { file_path: "hello.js", content: "console.log(1)" } })).toBe(true);
+    expect(isExample({ name: "Bash", args: { command: "..." } })).toBe(true);
+    expect(isExample({ name: "Write", args: { file_path: "hello.js", content: "console.log('hello')" } })).toBe(false);
+    expect(isExample({ name: "Bash", args: { command: "ls ..." } })).toBe(false);
   });
 });
 

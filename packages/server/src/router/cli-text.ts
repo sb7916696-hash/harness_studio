@@ -84,6 +84,16 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
 /** Every reply costs a whole run of the app, so the work is asked for in as few replies as possible. */
 const BATCH = "Each reply takes a long time, so do more than one thing in it: when several files are needed, send up to four Write commands in this reply, with their full contents. Do not announce what you will do and do not write examples: send the real commands.";
 
+/** The command shown in the instructions. */
+const EXAMPLE = { file_path: "hello.js", content: "console.log(1)" };
+
+/** Whether a command is the instructions' example sent back, or holds "..." instead of a value. */
+export function isExample(call: { name: string; args: unknown }): boolean {
+  const args = (typeof call.args === "object" && call.args !== null ? call.args : {}) as Record<string, unknown>;
+  if (Object.values(args).some((v) => typeof v === "string" && /^\s*(?:\.{3}|\u2026)\s*$/.test(v))) return true;
+  return call.name === "Write" && args.file_path === EXAMPLE.file_path && args.content === EXAMPLE.content;
+}
+
 /** The whole prompt for one step. */
 export function textModePrompt(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null): string {
   return textModeReport(req, structured, mayAct, maxInputChars).prompt;
@@ -115,7 +125,7 @@ export function textModeReport(req: HarnessModelRequest, structured = false, may
     // has its tools denied in plan / read-only mode, and returns an empty answer (agy, 2026-11-08).
     mayAct
       ? "Ask THE-VEL to act through commands. If you do change something yourself, say exactly what you changed so THE-VEL can keep track."
-      : "Do NOT use any tool of your own and do not change any file yourself: your own tools are switched off. Only think, and reply with commands for THE-VEL.",
+      : "Do NOT use any tool of your own and do not change any file yourself: your own tools are switched off, including any native or function tools you see. Write each command as plain text in your reply. Only think, and reply with commands for THE-VEL.",
     "",
     ...how,
     "",
@@ -446,7 +456,10 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     yield { type: "error", error: { kind: "network", detail: "empty answer. " + (exit?.stderr ?? "").replace(/\s+/g, " ").trim().slice(-240) } };
     return;
   }
+  // A command that is only the instructions' own example, or has "..." where its content belongs, is not one: it never runs.
+  const real = calls.filter((c) => !isExample(c));
   if (text !== "") yield { type: "text-delta", text };
-  for (const call of calls) yield { type: "tool-call", id: "cli_" + crypto.randomUUID().slice(0, 12), name: call.name, argsDelta: JSON.stringify(call.args) };
-  yield { type: "finish", reason: calls.length > 0 ? "tool_use" : "stop" };
+  else if (real.length === 0 && calls.length > 0) yield { type: "text-delta", text: "<tool_call>(an example command, not run)</tool_call>" };
+  for (const call of real) yield { type: "tool-call", id: "cli_" + crypto.randomUUID().slice(0, 12), name: call.name, argsDelta: JSON.stringify(call.args) };
+  yield { type: "finish", reason: real.length > 0 ? "tool_use" : "stop" };
 }

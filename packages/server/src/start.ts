@@ -195,6 +195,9 @@ async function main(): Promise<void> {
   // Before anything is started: no flashing console windows, and no agent may open the browser.
   installQuietProcesses();
   const options = parseArgs(process.argv.slice(2));
+  // PORT is how this server was told where to listen (some launchers set it): the programs the agent starts must not inherit it,
+  // or the user's own app would try to listen on the harness's port.
+  if (process.env.PORT === String(options.port)) delete process.env.PORT;
   // Named on the command line, it stands. Otherwise reopen where the user was working.
   if (!process.argv.slice(2).some((arg, i, all) => !arg.startsWith("--") && !VALUE_OPTIONS.test(all[i - 1] ?? ""))) {
     options.workspace = initialWorkspace(process.cwd(), os.homedir());
