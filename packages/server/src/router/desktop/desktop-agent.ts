@@ -305,12 +305,13 @@ export class DesktopManager {
    * An app that shows a project by its message box is moved to `folder` (own-project.ts) before anything is typed; when it
    * cannot be moved nothing is sent, so a prompt never runs in one of the user's projects.
    */
-  private async keepOwnProject(id: string, win: DesktopWindow, folder: string | null, signal: AbortSignal, onStep: (line: string) => void): Promise<void> {
-    if (folder === null) return;
+  private async keepOwnProject(id: string, win: DesktopWindow, folder: string | null, signal: AbortSignal, onStep: (line: string) => void): Promise<boolean> {
+    if (folder === null) return false;
     const native = (this.o.driver as { uia?: DesktopDriver }).uia ?? this.o.driver;
     const waits = this.o.assist?.settleMs !== undefined ? { settleMs: this.o.assist.settleMs, dialogMs: this.o.assist.loadMs ?? 15_000 } : {};
     const r = await this.guard(ensureOwnProject(this.o.driver, win, folder, { native, signal, onStep, ...waits }));
     if (r.state === "refused") throw new DesktopRunError("OTHER_PROJECT", (this.app(id)?.name ?? id) + " is working in " + (r.shown ?? "another folder") + " and could not be moved to " + folder + "; nothing was sent (open that folder in the app and try again)");
+    return r.state === "switched";
   }
 
   /** The user's grant. Turning it off also stops anything running on that app and forgets nothing else. */
@@ -717,7 +718,11 @@ export class DesktopManager {
               // A new chat, or the app's empty start screen when it has no control for one: from now on it is THE-VEL's.
               else if (chat !== null) marker = newMarker();
             }
-            await this.keepOwnProject(id, win, folder, signal, (detail) => opts.onStage?.({ stage: "own project", ok: true, detail, ms: 0 }));
+            if ((await this.keepOwnProject(id, win, folder, signal, (detail) => opts.onStage?.({ stage: "own project", ok: true, detail, ms: 0 }))) && this.o.onDemand?.() === true) {
+              // Choosing a project can reopen an old chat of it: a new one is started there.
+              await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
+              marker ??= newMarker();
+            }
             const done = await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, keepBehind: this.keptBehind(win), ...(marker !== null ? { marker } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
             // Which folder the chat was made in, so a chat of another folder is not continued later.
             if (this.worksOnFiles(id) && folder !== null && done.profile?.chat !== undefined) done.profile.chat = { ...done.profile.chat, folder };
@@ -870,7 +875,12 @@ export class DesktopManager {
           // Every message starts with the chat's marker, so the chat is recognised however long it gets.
           if (marker !== null) prompt = marker + "\n" + asked;
         }
-        await this.keepOwnProject(id, win, folder, s, (line) => progress.push(line));
+        if ((await this.keepOwnProject(id, win, folder, s, (line) => progress.push(line))) && ownChat) {
+          // Choosing a project can reopen an old chat of it: a new one is started there.
+          await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
+          marker = newMarker();
+          prompt = marker + "\n" + asked;
+        }
         if (opts.model !== undefined || opts.effort !== undefined) {
           // A choice that cannot be verified leaves the app's own model in place, and says so.
           const chosen = await makeControl(this, id).selectIn(win, s, { ...(opts.model !== undefined ? { model: opts.model } : {}), ...(opts.effort !== undefined ? { effort: opts.effort } : {}) })
