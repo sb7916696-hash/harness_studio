@@ -82,7 +82,7 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
 }
 
 /** Every reply costs a whole run of the app, so the work is asked for in as few replies as possible. */
-const BATCH = "Each reply takes a long time, so do as much as you can in every reply: when several files are needed, send one Write command for EVERY one of them now, in this reply, with their full contents. Do not announce what you will do: send the commands.";
+const BATCH = "Each reply takes a long time, so do more than one thing in it: when several files are needed, send up to four Write commands in this reply, with their full contents. Do not announce what you will do and do not write examples: send the real commands.";
 
 /** The whole prompt for one step. */
 export function textModePrompt(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null): string {

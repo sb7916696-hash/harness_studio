@@ -253,15 +253,22 @@ export function checkRuleAmbiguity(text: string): string | null {
   return null;
 }
 
+/** The harness speaking to the model (a reminder, a hook's feedback): not a request of the user's. */
+function isHarnessNote(message: CanonicalMessage): boolean {
+  const first = message.blocks.find((b) => b.kind === "text");
+  return message.role === "user" && first !== undefined && first.kind === "text" && /^<(?:harness_reminder|hook_feedback)>/.test(first.text.trimStart());
+}
+
 /** The newest message is the user's own words (a new prompt), not tool results. */
-function isNewPrompt(messages: CanonicalMessage[]): boolean {
+export function isNewPrompt(messages: CanonicalMessage[]): boolean {
   const last = messages.at(-1);
+  if (last !== undefined && isHarnessNote(last)) return false;
   return last !== undefined && last.role === "user" && last.blocks.some((b) => b.kind === "text") && !last.blocks.some((b) => b.kind === "tool_result");
 }
 
 function lastUserText(messages: CanonicalMessage[]): string {
   for (const m of [...messages].reverse()) {
-    if (m.role !== "user") continue;
+    if (m.role !== "user" || isHarnessNote(m)) continue;
     const text = m.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n").trim();
     if (text !== "") return text;
   }
@@ -283,7 +290,7 @@ export function carriedRating(messages: CanonicalMessage[], latest: Rating): Rat
   if (!ongoingWork(messages) || prompt.split(/\s+/).length > FOLLOW_UP_WORDS) return latest;
   let level = latest.level;
   for (const m of messages.slice(0, -1)) {
-    if (m.role !== "user" || m.blocks.some((b) => b.kind === "tool_result")) continue;
+    if (m.role !== "user" || isHarnessNote(m) || m.blocks.some((b) => b.kind === "tool_result")) continue;
     const text = m.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n").trim();
     if (text === "" || text.startsWith("Verification failed:")) continue;
     const earlier = ratePrompt(text).level;
@@ -697,7 +704,10 @@ export class ModelRouter {
   }
 
   private async *run(state: RouteState, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
-    if (isNewPrompt(req.messages) || state.current === null) {
+    // The same task, between models (one stopped making progress, or the harness sent a reminder): it is not rated or questioned again.
+    if (!isNewPrompt(req.messages) && state.current === null && state.rating !== null) {
+      if (state.queue.every((q) => this.router.restOf(q.key) !== undefined)) state.queue = await this.rank(state.rating.level, { conversation: state.conversation === true });
+    } else if (isNewPrompt(req.messages) || state.current === null) {
       // Fast path: small talk doesn't wait for the agents to be prepared, scan anything, get a
       // task brief or carry THE-VEL's tool schemas.
       const chat = isNewPrompt(req.messages) && isConversation(lastUserText(req.messages));
@@ -925,7 +935,9 @@ export class ModelRouter {
         // Desktop apps and workers answer all at once too, and driving a window takes time.
         // A deep-reasoning model may think for a long time before its first word: the stronger the model, the longer it gets.
         const patience = c.level === "max" || c.level === "extra" ? 3 : c.level === "high" ? 2 : 1;
-        const stallMs = patience * (c.kind === "direct" ? this.stall.directMs : c.kind !== "cli-text" || c.acts ? this.stall.actingMs : this.stall.agentMs);
+        // A one-shot command-line run prints only when it is done, and a reply with several files takes it minutes: twice the patience.
+        const silent = c.kind === "cli-text" && !c.acts && (c.way.transport ?? "CLI-HEADLESS") === "CLI-HEADLESS" ? 2 : 1;
+        const stallMs = patience * silent * (c.kind === "direct" ? this.stall.directMs : c.kind !== "cli-text" || c.acts ? this.stall.actingMs : this.stall.agentMs);
         for await (const event of withStallGuard((attempt) => this.open(opened, withBrief, cwd, attempt, state.resolve, guard, state.key, prep?.launch, this.repairHooks(state, c, who)), signal, stallMs)) {
           if (!emitted && event.type === "error") {
             // From the error's status, structured kind and documented wording only.
