@@ -26,10 +26,17 @@ const OPENS_PROJECT = /^open (a |the )?(folder|project|directory|workspace)(\.\.
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const baseName = (folder: string) => folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? folder;
 
-/** The safe controls that could move the app forward, best first. */
-export function forwardControls(nodes: UiaNode[]): UiaNode[] {
+/** How far from the window's top right corner its own close button sits. */
+const TITLE_BAR_PX = 48;
+const TITLE_BUTTON_PX = 60;
+/** The window's own close button: pressing it would put the app away instead of moving it on. */
+const closesWindow = (n: UiaNode, window: readonly number[] | undefined): boolean =>
+  window !== undefined && /^close$/i.test(norm(n.name)) && n.rect[1] - window[1]! <= TITLE_BAR_PX && window[2]! - n.rect[2] <= TITLE_BUTTON_PX;
+
+/** The safe controls that could move the app forward, best first. `window` is the window's rectangle. */
+export function forwardControls(nodes: UiaNode[], window?: readonly number[]): UiaNode[] {
   const rank = (n: UiaNode) => WAYS_FORWARD.findIndex((r) => r.test(norm(n.name)));
-  return nodes.filter((n) => CLICKABLE.has(n.type) && n.enabled && visible(n) && !FORBIDDEN_CONTROL.test(n.name) && rank(n) >= 0).sort((a, b) => rank(a) - rank(b));
+  return nodes.filter((n) => CLICKABLE.has(n.type) && n.enabled && visible(n) && !FORBIDDEN_CONTROL.test(n.name) && !closesWindow(n, window) && rank(n) >= 0).sort((a, b) => rank(a) - rank(b));
 }
 
 export interface AssistOptions {
@@ -76,13 +83,13 @@ export async function unblockApp(driver: DesktopDriver, win: DesktopWindow, opts
     if (opener !== undefined && !pressed.has(norm(opener.name))) {
       pressed.add(norm(opener.name));
       opts.onStep?.('pressed "' + norm(opener.name) + '"');
-      await driver.invoke(win, snap.seq, opener.id);
+      await driver.invoke(win, snap.seq, opener.id, { background: true });
       step++;
       await pause();
       continue;
     }
     if (findInput(snap.nodes) !== null) return true;
-    const options = forwardControls(snap.nodes).filter((n) => !pressed.has(norm(n.name)));
+    const options = forwardControls(snap.nodes, snap.rect).filter((n) => !pressed.has(norm(n.name)));
     if (options.length === 0) {
       // Nothing to press and nothing to type into: the app may still be loading.
       if (Date.now() >= loadUntil) return false;
@@ -97,7 +104,7 @@ export async function unblockApp(driver: DesktopDriver, win: DesktopWindow, opts
     const control = options[pick]!;
     pressed.add(norm(control.name));
     opts.onStep?.('pressed "' + norm(control.name) + '"');
-    await driver.invoke(win, snap.seq, control.id);
+    await driver.invoke(win, snap.seq, control.id, { background: true });
     step++;
     await pause();
   }

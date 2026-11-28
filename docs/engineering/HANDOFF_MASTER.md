@@ -5,7 +5,44 @@ Purpose of this file: let a new coding agent (the owner is moving from Claude Co
 Project root: `C:\REA-ClaudeCode\harness-studio` (git branch `recovery/stabilise`). Windows 11, PowerShell/Git Bash. The owner is `sb791` (do not copy personal data into any external service).
 
 ---------------------------------------------------------------------------
-## 0e. 2026-11-28 night: benchmarks, unknown apps, app modes, UI (newest)
+## 0f. 2026-11-28 morning: the open items of 0e (newest; supersedes 0e where they differ)
+
+All live runs went through the harness and the local OpenClaw brain; Claude models stayed blocked.
+
+LIVE PASS (build + independent `npm test`): opencode-desktop (website; the app was moved from `C:\` to the harness's folder
+first, and left that folder empty), gemini-app (application). Mode picking, live in Freebuff's own new chat (nothing sent):
+Build for a build request, Plan when a plan was asked for, then put back.
+
+SAFETY (found in live windows, fixed, covered by tests):
+* An app that shows a project path by its message box is moved to the harness's folder before anything is typed, else nothing
+  is sent (`router/desktop/own-project.ts`: list entry, else "Add project" and the folder box). A chat of an app that works on
+  files remembers its folder; one made elsewhere is not continued.
+* In an app that lists "New chat in <project>", only the harness's own project's control is used (also when it only shows on
+  hover); never a user's project, never the plain "New chat", no shortcut.
+* The app assistant no longer presses a window's own Close button (it had put Gemini away).
+* A tab that only opens a page ("Skills", "History") is never taken for a mode (the model had picked "Skills").
+
+ALSO:
+* A window Windows will not bring forward is talked to through its controls (value + send button, no key, no focus change);
+  where that is impossible the focus refusal is reported. New-chat, assistant and mode presses need no focus. Mock tests only:
+  no live run was refused focus afterwards.
+* Smaller judgments (unknown app, mode, button) go through OpenClaw (`llm-task` tool, brain agent, local model, cost 0; 4 to
+  10 s against 2 to 4 s direct) with the direct call as fallback. `openclaw.template.json5` enables it; a config generated
+  earlier is never overwritten, so add the `llm-task` entry and tool there by hand. Do not name a model in its config: the
+  Gateway refuses a plugin that overrides the model. This machine's config was edited (copy: `openclaw.json.before-llm-task`).
+* Ranking: for hard tasks benchmark points count (`levels.ts` qualityPoints) and the direct-model bonus is smaller.
+* Shipped score snapshot: only LMArena, Epoch AI (CC BY 4.0), Aider and BFCL (Apache-2.0), 921 scores. swe-bench.github.io is
+  CC BY-NC 4.0 and livebench.github.io states no licence: fetched by each installation, not shipped. THIRD_PARTY_NOTICES.md.
+* A full automatic benchmark refresh was watched inside the app: 13 sources refreshed, 2 empty at the source (OpenRouter).
+* Closing the built-in browser is bounded (15 s); the browser-context test fixture drops open connections.
+
+OPEN:
+1. Freebuff: answers "out of date". It started downloading 0.0.206 by itself during a harness run; the harness closed it. The
+   owner has to open Freebuff once, let the update finish, then rerun.
+2. Setup and fixed paths: deferred by the owner. Nothing tried on a new machine.
+3. The router chooses model, effort and mode where an app shows them; tools and attachments are not chosen per prompt.
+
+## 0e. 2026-11-28 night: benchmarks, unknown apps, app modes, UI
 
 * Benchmarks: the autopilot is now scheduled from `start.ts` (it never was): public scores on first start and every 24 h, a
   failed fetch retried after 1 h; `benchmarks/snapshot.json` (openly licensed sources only, `scripts/benchmarks-snapshot.mjs`;

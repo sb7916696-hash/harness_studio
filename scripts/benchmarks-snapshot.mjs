@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Writes packages/server/src/benchmarks/snapshot.json: the saved copy of public scores the app starts with before its first
-// refresh. Only sources published for reuse under an open licence are included; the others are fetched by each user's own app.
-// Run after `npm run build`:  node scripts/benchmarks-snapshot.mjs   (check each source's terms again before publishing)
+// refresh. Only sources whose terms allow reuse, commercial use included, are shipped; the others are fetched by each user's own
+// app. Checked 2026-11-28: LMArena dataset CC BY 4.0, Epoch AI data CC BY 4.0, Aider and Gorilla (BFCL) repositories
+// Apache-2.0. Left out: swe-bench.github.io (CC BY-NC 4.0, non-commercial) and livebench.github.io (no licence stated).
+// Attribution is in THIRD_PARTY_NOTICES.md. Check the terms again before publishing.
+// Run after `npm run build`:  node scripts/benchmarks-snapshot.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { BenchmarkStore } = await import(new URL("../packages/server/dist/benchmarks/store.js", import.meta.url));
 
-const OPEN = ["lmarena", "aider", "swe-bench", "epoch-eci", "livebench", "livebench-reasoning", "bfcl", "bfcl-websearch"];
+const OPEN = ["lmarena", "aider", "epoch-eci", "bfcl", "bfcl-websearch"];
 
 const store = new BenchmarkStore(null);
 const result = await store.refresh((url, init) => fetch(url, init), { force: true });

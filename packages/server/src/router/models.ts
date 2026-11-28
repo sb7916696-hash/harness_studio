@@ -21,7 +21,7 @@ import { classifyUnavailable, describeUnavailable, type Unavailable } from "./av
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { buildHandoff, hasWorkSoFar, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
 import { tierOf, type Tier } from "../model-pool.js";
-import { fitFor, levelIndex, levelResolver, type Level, type LevelResult } from "./levels.js";
+import { fitFor, levelIndex, levelResolver, type Level, type LevelResult, directPoints, qualityPoints } from "./levels.js";
 import { buildTaskPrompt, keepsRequestVerbatim, type BuiltPrompt } from "./prompt-builder.js";
 import { buildContinuity, deriveRemaining, planFallback, renderContinuity, type FailedParty, type FallbackCandidate, type FallbackPlan, type FallbackTask } from "./fallback.js";
 import { checkFit, estimateUsage, limitFromUserSettings, restKeyFor, scopeOfFailure, scopeSnapshots, USER_LIMITS_SUBJECT, type FitResult, type QuotaLedger, type QuotaScope, type QuotaSnapshot, type UsageEstimate } from "./quota-policy.js";
@@ -477,7 +477,7 @@ export class ModelRouter {
         const tier = tierOf(m.modelId, m.label);
         const lv = levelResolver.resolve({ key, modelId: m.modelId, legacyTier: tier, contextWindow: m.contextWindow, local: m.local, free: m.free });
         const fit = fitFor(level, lv.level);
-        let score = fit + 20; // direct models: fast, real tool calls
+        let score = fit + directPoints(level) + qualityPoints(level, lv.score);
         const parts = [tier, m.local ? "local" : m.free ? "free" : "paid"];
         // Very small models (under ~7B) rarely manage tool calls; keep them behind the rest.
         const size = paramsB(m.modelId + " " + m.label);
@@ -540,7 +540,7 @@ export class ModelRouter {
         // The model the proof answered with goes first.
         const lv = levelResolver.resolve({ key: m.key, modelId: m.modelId, legacyTier: m.tier, contextWindow: m.contextWindow, free: m.access === "free" });
         const fit = fitFor(level, lv.level);
-        let score = fit + (way.model === m.modelId ? 10 : 0);
+        let score = fit + (way.model === m.modelId ? 10 : 0) + qualityPoints(level, lv.score);
         const recent = this.router.recentUse(agent.agentId);
         score -= recent * 4;
         keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (THE-VEL runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));

@@ -122,6 +122,15 @@ export const LEVEL_FIT: Readonly<Record<Difficulty, Readonly<Record<Level, numbe
 };
 export const fitFor = (task: Difficulty, level: Level): number => LEVEL_FIT[task][level];
 
+/**
+ * For hard work the public benchmark score itself counts as well as the level: half a point for each point above the middle,
+ * so a clearly stronger measured model is not passed over for a quicker way in. Easy and medium work is ranked by level.
+ */
+export const qualityPoints = (task: Difficulty, score: number | null): number => (task === "hard" && score !== null ? Math.max(0, Math.round((score - 50) / 2)) : 0);
+
+/** A direct model answers fast and calls tools natively: worth much for quick work, less where quality decides. */
+export const directPoints = (task: Difficulty): number => (task === "hard" ? 10 : 20);
+
 /** A score 0..100 for a model id, or null when none is known. Benchmarks plug in here. */
 export type BenchmarkScorer = (modelId: string) => number | null;
 /** A manual level for a model, by its pool key or model id, or null for none. */

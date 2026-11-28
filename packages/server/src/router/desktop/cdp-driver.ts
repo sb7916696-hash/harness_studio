@@ -461,8 +461,8 @@ export class CdpDriver implements DesktopDriver {
     await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
 
-  private async clickPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean; outside: boolean }> {
-    return this.call(session, oid, `function(){ this.scrollIntoView({block:'center',inline:'center'}); const r=this.getBoundingClientRect(); const dis = !!this.disabled || this.getAttribute('aria-disabled')==='true'; const name = (this.getAttribute('aria-label')||this.innerText||this.value||this.getAttribute('title')||'').replace(/\\s+/g,' ').trim(); const x = Math.round(r.left+r.width/2), y = Math.round(r.top+r.height/2); return {x, y, name, type: this.tagName, enabled: !dis && r.width>0 && r.height>0, outside: x < 0 || y < 0 || x > innerWidth || y > innerHeight}; }`);
+  private async clickPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean; sized: boolean; outside: boolean }> {
+    return this.call(session, oid, `function(){ this.scrollIntoView({block:'center',inline:'center'}); const r=this.getBoundingClientRect(); const dis = !!this.disabled || this.getAttribute('aria-disabled')==='true'; const name = (this.getAttribute('aria-label')||this.innerText||this.value||this.getAttribute('title')||'').replace(/\\s+/g,' ').trim(); const x = Math.round(r.left+r.width/2), y = Math.round(r.top+r.height/2); return {x, y, name, type: this.tagName, enabled: !dis, sized: r.width>0 && r.height>0, outside: x < 0 || y < 0 || x > innerWidth || y > innerHeight}; }`);
   }
 
   private async click(session: CdpSession, x: number, y: number): Promise<void> {
@@ -477,8 +477,8 @@ export class CdpDriver implements DesktopDriver {
     const p = await this.clickPoint(session, oid);
     if (!p.enabled) throw new DesktopDriverError("REFUSED", "the control is disabled");
     if (NEVER_CLICK.test(p.name)) throw new DesktopDriverError("REFUSED", JSON.stringify(p.name) + " is never clicked");
-    // Slid out of the window (a collapsed side bar): the pointer cannot reach it, so the control itself is asked to act.
-    if (p.outside) await this.call(session, oid, `function(){ this.click(); }`);
+    // Slid out of the window (a collapsed side bar) or drawn only on hover: the pointer cannot reach it, so the control itself is asked to act.
+    if (p.outside || !p.sized) await this.call(session, oid, `function(){ this.click(); }`);
     else await this.click(session, p.x, p.y);
     return p.name;
   }
@@ -487,7 +487,7 @@ export class CdpDriver implements DesktopDriver {
     const { session } = this.live(window);
     const oid = await this.element(session, snapshot, id);
     const p = await this.clickPoint(session, oid);
-    if (!p.enabled) throw new DesktopDriverError("REFUSED", "the control cannot be opened");
+    if (!p.enabled || !p.sized) throw new DesktopDriverError("REFUSED", "the control cannot be opened");
     if (NEVER_OPEN.test(p.name)) throw new DesktopDriverError("REFUSED", JSON.stringify(p.name) + " is never opened");
     await this.click(session, p.x, p.y);
     return p.name;

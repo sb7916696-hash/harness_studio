@@ -139,6 +139,9 @@ interface BrowserLike {
   close(): Promise<void>;
 }
 
+/** How long a closing browser is waited for. */
+const CLOSE_WAIT_MS = 15_000;
+
 /** What `open` did. For a search: which engine answered, which were skipped and why, and whether only challenge pages were left. */
 export interface OpenResult extends OmniboxResult {
   fellBack: boolean;
@@ -596,7 +599,10 @@ export class BrowserController {
     this.page = null;
     this.context = null;
     this.tabs = [];
-    if (browser !== null) await browser.close();
+    if (browser === null) return;
+    // A browser that does not answer its close must not hold up shutting down: it is left to end with this process.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([browser.close(), new Promise<void>((resolve) => { timer = setTimeout(resolve, CLOSE_WAIT_MS); timer.unref?.(); })]).finally(() => clearTimeout(timer));
   }
 }
 

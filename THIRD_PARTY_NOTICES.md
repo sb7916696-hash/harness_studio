@@ -34,3 +34,14 @@ confers rights over proprietary software that was only *observed*, never copied.
   backend for spec 15 (MIT-like license per project README).
 - **@vscode/ripgrep**, **@ast-grep/cli**, **Playwright**, **better-sqlite3** — Phase 0
   verified tooling (licenses recorded in `docs/tooling.md`).
+
+## Benchmark scores shipped with the app
+
+`packages/server/src/benchmarks/snapshot.json` is a saved copy of public scores (reduced to names and numbers):
+
+- LMArena leaderboard dataset, https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset, CC BY 4.0.
+- Epoch AI benchmarking data (Epoch Capabilities Index), https://epoch.ai/benchmarks/eci, CC BY 4.0.
+- Aider polyglot leaderboard, https://github.com/Aider-AI/aider, Apache-2.0.
+- Berkeley Function-Calling Leaderboard (Gorilla), https://gorilla.cs.berkeley.edu/leaderboard.html, Apache-2.0.
+
+Other leaderboards are only fetched by each installation for its own use and are not redistributed.

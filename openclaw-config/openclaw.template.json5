@@ -57,6 +57,12 @@
           diagnosticsFile: "{{STATE_DIR}}/vci-router-failures.jsonl", // one JSONL record per failed decision (cause, never text)
         },
       },
+      // The model's smaller judgments (is this program an AI app, which mode, which button): one JSON answer from the local model.
+      "llm-task": {
+        enabled: true,
+        // No model is named: a plugin may not choose one, so the brain agent's own local model answers.
+        config: { maxTokens: 64, timeoutMs: 28000 },
+      },
     },
   },
   // Global (not per-agent): the isolated brain-only state has one agent. See the brain agent comment below.
@@ -65,7 +71,7 @@
     ownership: "explicit",
     defaults: { decisionModel: "vci-router/routing-facts" },
     entries: {
-      // Routing brain: only decision_evaluate, called through POST /tools/invoke with agentId "brain".
+      // Routing brain: only decision_evaluate and llm-task, called through POST /tools/invoke with agentId "brain". Neither touches files.
       brain: {
         workspace: "{{STATE_DIR}}/workspace-brain",
         decisionModel: "vci-router/routing-facts",
@@ -73,7 +79,7 @@
         // One direct tool schema for the 0.8B model: Tool Search (auto-on for local models) hides decision_evaluate behind search/describe/dispatch
         // controls, which a 0.8B model did not use (measured, see LIVE_OPENCLAW_TEST_REPORT.md). Lean mode drops the optional tool families.
         experimental: { localModelLean: true },
-        tools: { allow: ["decision_evaluate"] },
+        tools: { allow: ["decision_evaluate", "llm-task"] },
       },
     },
   },

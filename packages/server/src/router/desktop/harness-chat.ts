@@ -11,6 +11,8 @@ export interface ChatMemory {
   marker: string;
   /** Text that is only ever in this chat: any of it on screen means this chat is open. */
   anchors: string[];
+  /** The folder an app that works on files was in when the chat was made. */
+  folder?: string;
 }
 
 /**
@@ -20,6 +22,14 @@ export interface ChatMemory {
 export type ChatState = "kept" | "reopened" | "new" | "current";
 
 export const NEW_CHAT_CONTROL = /new (chat|conversation|session|thread)|^new$|start (a )?new (chat|conversation)/i;
+/** A new-chat control that belongs to one project ("New chat in shop"): the group is the project's name. */
+const NEW_CHAT_IN = /new (?:chat|conversation|session|thread) (?:in|for) (.+)$/i;
+
+/** Whether a new-chat control may be pressed: never one that opens a chat inside a project other than the harness's folder. */
+function staysHome(name: string, folder: string | undefined): boolean {
+  const project = NEW_CHAT_IN.exec(norm(name))?.[1];
+  return project === undefined || (folder !== undefined && project.trim().toLowerCase() === folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop()!.toLowerCase());
+}
 const CLICKABLE = new Set(["Button", "MenuItem", "Hyperlink", "ListItem", "TabItem", "TreeItem", "SplitButton"]);
 const visible = (n: UiaNode) => !n.offscreen && n.rect[2] > n.rect[0] && n.rect[3] > n.rect[1];
 /** Shorter pieces of text turn up in any chat. */
@@ -44,11 +54,27 @@ function isOpen(nodes: UiaNode[], memory: ChatMemory): boolean {
   return memory.marker.length >= MIN_ANCHOR && shown.some((l) => l.includes(memory.marker));
 }
 
+/** Whether the app lists a new chat per project: then a plain "New chat" would open in whichever project is selected. */
+export const perProject = (nodes: UiaNode[]): boolean => nodes.some((n) => CLICKABLE.has(n.type) && NEW_CHAT_IN.test(norm(n.name)));
+
+/**
+ * The control that starts a new chat. Where the app lists one per project, only the one for the harness's own folder (even when
+ * it only shows on hover); else the remembered one, else any new-chat control (in view first, else scrolled away).
+ */
+export function newChatControl(nodes: UiaNode[], opts: { hint?: ControlHint | undefined; folder?: string | undefined } = {}): UiaNode | undefined {
+  const { hint, folder } = opts;
+  const find = (pred: (n: UiaNode) => boolean) => nodes.find((n) => visible(n) && n.enabled && pred(n)) ?? nodes.find((n) => n.offscreen && n.rect[2] > n.rect[0] && n.rect[3] > n.rect[1] && n.enabled && pred(n));
+  const offers = (n: UiaNode) => CLICKABLE.has(n.type) && NEW_CHAT_CONTROL.test(n.name) && !/delete|remove|clear/i.test(n.name) && staysHome(n.name, folder);
+  const remembered = (n: UiaNode) => hint !== undefined && n.type === hint.type && (hint.automationId !== "" ? n.automationId === hint.automationId : n.name === hint.name) && staysHome(n.name, folder);
+  if (perProject(nodes)) return nodes.find((n) => n.enabled && offers(n) && NEW_CHAT_IN.test(norm(n.name)));
+  return find(hint !== undefined ? remembered : offers);
+}
+
 export async function ensureHarnessChat(
   driver: DesktopDriver,
   win: DesktopWindow,
   memory: ChatMemory | null,
-  opts: { newChatShortcut?: string | null; newChatHint?: ControlHint; settleMs?: number; fresh?: boolean } = {},
+  opts: { newChatShortcut?: string | null; newChatHint?: ControlHint; settleMs?: number; fresh?: boolean; folder?: string } = {},
 ): Promise<{ state: ChatState; control?: UiaNode; occupied?: boolean }> {
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, opts.settleMs ?? 1200));
   let snap = await driver.snapshot(win);
@@ -58,14 +84,16 @@ export async function ensureHarnessChat(
     if (isOpen(snap.nodes, memory)) return { state: "kept" };
     const entry = find((n) => CLICKABLE.has(n.type) && norm(n.name).includes(memory.marker) && !/delete|remove|rename|share|archive/i.test(n.name));
     if (entry !== undefined) {
-      await driver.invoke(win, snap.seq, entry.id);
+      await driver.invoke(win, snap.seq, entry.id, { background: true });
       await settle();
       return { state: "reopened" };
     }
   }
   const hint = opts.newChatHint;
-  const control = find((n) => (hint !== undefined ? n.type === hint.type && (hint.automationId !== "" ? n.automationId === hint.automationId : n.name === hint.name) : CLICKABLE.has(n.type) && NEW_CHAT_CONTROL.test(n.name) && !/delete|remove|clear/i.test(n.name)));
-  if (control !== undefined) await driver.invoke(win, snap.seq, control.id);
+  const control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+  if (control !== undefined) await driver.invoke(win, snap.seq, control.id, { background: true });
+  // Projects, but none of them the harness's: whatever is open is the user's, and no shortcut is tried.
+  else if (perProject(snap.nodes)) return { state: "current", occupied: true };
   else if (opts.newChatShortcut != null && opts.newChatShortcut !== "") await driver.press(win, opts.newChatShortcut);
   // "occupied": the open chat already holds a conversation, which can only be the user's.
   else return { state: "current", occupied: contentLines(snap.nodes).length > OCCUPIED_LINES };

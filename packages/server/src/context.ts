@@ -38,6 +38,7 @@ import { resolveLocalEndpoint, stackConfigText } from "./router/local-endpoint.j
 import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
 import { createDesktopManager, setDesktopManager, type DesktopManager } from "./router/desktop/index.js";
+import { setJudgeGateway } from "./router/desktop/brain-choice.js";
 import { configureControls, createControlHub } from "./router/controls.js";
 import { windowStatus } from "./router/window-scheduler.js";
 import { OpenClawService, syncProviderRegistration } from "./openclaw/index.js";
@@ -337,6 +338,8 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     log,
   });
   modelRouter.setBrain((input) => openclaw.advise(input));
+  // The model's smaller judgments (unknown apps, app modes, which button) go through OpenClaw too, when it is on.
+  if (process.env.VITEST === undefined) setJudgeGateway((system, question, options) => openclaw.judge(system, question, options));
   const quota = new QuotaLedger();
   modelRouter.setQuotaLedger(quota);
   // (c) The known time windows from the app registry (Freebuff's hour, ...) are ledger limits from the start; nothing else is assumed.

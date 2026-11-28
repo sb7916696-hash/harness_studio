@@ -6,13 +6,13 @@
   "connection": {
     "ok": false,
     "status": "failed",
-    "reason": "the probe did not round-trip: the app answered \"⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\\n), or r\". No profile was stored. (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:59064)",
+    "reason": "the probe did not round-trip: the app answered \"⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\\n), or r\". No profile was stored. (a debuggable instance was started: started Freebuff.exe with a DevTools port on 127.0.0.1:44987)",
     "stages": [
       {
         "stage": "find window",
         "ok": true,
-        "detail": "\"Freebuff Desktop\" (pid 17584)",
-        "ms": 1470
+        "detail": "\"Freebuff Desktop\" (pid 8716)",
+        "ms": 879
       },
       {
         "stage": "foreground",
@@ -23,8 +23,8 @@
       {
         "stage": "snapshot",
         "ok": true,
-        "detail": "51 controls, 7 text lines",
-        "ms": 8
+        "detail": "61 controls, 10 text lines",
+        "ms": 6
       },
       {
         "stage": "input",
@@ -36,19 +36,19 @@
         "stage": "insert (value)",
         "ok": true,
         "detail": "value, clipboard restored",
-        "ms": 82
+        "ms": 57
       },
       {
         "stage": "send (enter)",
         "ok": true,
         "detail": "left the message box",
-        "ms": 541
+        "ms": 449
       },
       {
         "stage": "reply",
         "ok": true,
         "detail": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep",
-        "ms": 9419
+        "ms": 10224
       },
       {
         "stage": "verify",
@@ -57,8 +57,8 @@
         "ms": 0
       }
     ],
-    "at": 1795801495673,
-    "reply": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or restart Freebuff Desktop to update it (or download it again from\n).\nnpm install -g freebuff@latest\nLatest refund confirmed: 10 Freebucks for MiMo 2.6 Flash's failed start. 10 credited back to the Nov 27 daily pool."
+    "at": 1795840174803,
+    "reply": "⚠️ This version of Freebuff is out of date. Update to the latest version to keep coding: restart the CLI (or run\n), or restart Freebuff Desktop to update it (or download it again from\n).\nnpm install -g freebuff@latest\nLatest refund confirmed: 5 Freebucks for DeepSeek V4.1 Flash Efficient's failed start. 5 credited back to the Nov 28 daily pool.\n1%"
   },
-  "ms": 83708
+  "ms": 105941
 }

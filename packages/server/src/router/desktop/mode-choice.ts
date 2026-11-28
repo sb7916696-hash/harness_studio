@@ -2,7 +2,7 @@
  * Some apps work in modes chosen next to the message box ("Build", "Plan", "Ask"). The local model picks the one that suits the
  * request. Generic: a group of two to five radio buttons by the box, one of them on, is a mode switch. Anything about accounts,
  * paying, agreeing or removing is never touched. A planning mode, or one that runs on by itself ("Mission", "Autopilot"), is only
- * offered when the request asks for it by name.
+ * offered when the request asks for it by name; a tab that only opens a place ("Skills", "History") is never offered.
  */
 import { FORBIDDEN_CONTROL } from "./app-assistant.js";
 import type { DesktopDriver, DesktopWindow, UiaNode } from "./driver.js";
@@ -27,7 +27,9 @@ const ASKED_FOR: Array<[mode: RegExp, request: RegExp]> = [
   [/mission/i, /\bmission\b/i],
   [/autopilot|autonomous|auto[- ]?run|yolo/i, /\b(autopilot|autonomous)\b/i],
 ];
-const wantedFor = (name: string, request: string): boolean => ASKED_FOR.every(([mode, asked]) => !mode.test(name) || asked.test(request));
+/** Entries that sit beside the modes but open a page of the app instead of changing how it answers. */
+const PLACES = /skill|setting|history|librar|connector|plugin|extension|template|market|file|tool|memor|account/i;
+const wantedFor = (name: string, request: string): boolean => !PLACES.test(name) && ASKED_FOR.every(([mode, asked]) => !mode.test(name) || asked.test(request));
 
 export type Pick = (system: string, question: string, options: string[]) => Promise<number | null>;
 
@@ -46,6 +48,6 @@ export async function chooseMode(driver: DesktopDriver, win: DesktopWindow, requ
   ).catch(() => null);
   const wanted = answer === null ? undefined : offered[answer];
   if (wanted === undefined || wanted === current) return norm(current.name);
-  await driver.invoke(win, snap.seq, wanted.id);
+  await driver.invoke(win, snap.seq, wanted.id, { background: true });
   return norm(wanted.name);
 }

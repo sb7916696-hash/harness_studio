@@ -4,6 +4,7 @@
  * select() clicks exactly one option whose accessible name equals the requested id, never a locked or disabled one, and
  * reads the app back to verify. Everything an app shows is data; nothing it says is ever acted on beyond that match.
  */
+import { newChatControl, perProject } from "./harness-chat.js";
 import crypto from "node:crypto";
 import { effortRank, type AppCapabilities, type AppControl, type AppModel, type AppSession, type SelectResult } from "../control.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNode, type WindowSnapshot } from "./driver.js";
@@ -33,7 +34,6 @@ const inside = (inner: UiaNode, outer: UiaNode, slack = 2) => inner.rect[0] >= o
 const CTA = /^(upgrade|subscribe|get (plus|pro|max)|sign|log ?in|log ?out|buy|purchase|delete)/i;
 
 const OPTION_TYPES = new Set(["MenuItem", "ListItem", "RadioButton", "Button", "CheckBox", "Hyperlink"]);
-const NEW_CHAT = /new (chat|conversation|session|thread)|^new$|start (a )?new (chat|conversation)/i;
 const NOT_PICKER = /search|sidebar|account|profile|setting|share|history|attach|upload|voice|send|stop|regenerat|copy|close|minimi|maximi|help|sign|log ?in|upgrade|new chat/i;
 const LOCK_BADGE = /^(pro|plus|max|team|enterprise|upgrade|locked|premium|paid)$/i;
 const LOCK_TEXT = /upgrade|locked|subscri|\b(pro|plus|max|team|enterprise|premium) (plan|subscription|only|users)\b|requires? (a )?(paid|pro|plus|max)|not available|unavailable|coming soon/i;
@@ -270,7 +270,8 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
         };
         const earlier = convo(snap);
         const hint = profile?.newChatButton;
-        const control = snap.nodes.find((n) => visible(n) && n.enabled && (hint !== undefined ? n.type === hint.type && (hint.automationId !== "" ? n.automationId === hint.automationId : n.name === hint.name) : ["Button", "MenuItem", "Hyperlink", "ListItem", "TabItem", "SplitButton"].includes(n.type) && NEW_CHAT.test(n.name) && !/delete|remove|clear/i.test(n.name)));
+        const control = newChatControl(snap.nodes, { hint, folder: manager.ownFolder(appId) ?? undefined });
+        if (control === undefined && perProject(snap.nodes)) throw new DesktopRunError("NO_NEW_CHAT", "the app starts chats inside projects and offers none for the harness's own folder: nothing was sent");
         if (control !== undefined) {
           await driven(driver.invoke(win, snap.seq, control.id));
           manager.updateProfile(appId, { newChatButton: hintOf(control) });

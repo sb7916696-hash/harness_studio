@@ -28,7 +28,7 @@ export interface DesktopProfile {
   newChatShortcut: string | null;
   newChatButton?: ControlHint;
   /** THE-VEL's own chat in this app (harness-chat.ts). */
-  chat?: { marker: string; anchors: string[] };
+  chat?: { marker: string; anchors: string[]; folder?: string };
   modelPicker?: ControlHint;
   effortControl?: ControlHint;
   /** The models the app's picker listed when it was last read. */

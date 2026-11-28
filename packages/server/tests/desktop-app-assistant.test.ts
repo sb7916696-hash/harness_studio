@@ -59,6 +59,13 @@ describe("getting past an app's own screens", () => {
     expect(names).toEqual(["New chat", "Not now"]);
   });
 
+  it("never presses the window's own close button, but does close a box over the chat", () => {
+    const frame = [0, 0, 1000, 800] as const;
+    const corner: UiaNode = { ...button("Close", 1), rect: [955, 0, 1000, 32] };
+    const overlay: UiaNode = { ...button("Close", 2), rect: [600, 200, 640, 232] };
+    expect(forwardControls([corner, overlay], [...frame]).map((n) => n.id)).toEqual(["b2"]);
+  });
+
   it("gives up when there is no safe way forward", async () => {
     const app = new Stuck();
     app.snapshot = async (w: DesktopWindow) => ({ seq: 1, hwnd: w.hwnd, title: "App", rect: w.rect, nodes: [button("Sign in", 1)], truncated: false, walked: 1 });
@@ -142,6 +149,12 @@ describe("an app's mode switch", () => {
     expect(await chooseMode(app(pressed), window(1), "write a plan for the website", second)).toBe("Plan");
     expect(asked).toEqual([["Build", "Ask"], ["Build", "Plan", "Ask"]]);
     expect(pressed).toEqual(["m3", "m2"]);
+  });
+
+  it("never takes a tab that only opens a page for a mode", async () => {
+    const tabs = [box, mode("Build", 1, true), mode("Skills", 2)];
+    const driver = { snapshot: async () => ({ seq: 1, hwnd: 1, title: "App", rect: [0, 0, 1, 1], nodes: tabs, truncated: false, walked: 3 }), invoke: async () => { throw new Error("pressed"); } } as unknown as DesktopDriver;
+    expect(await chooseMode(driver, window(1), "explain a closure", async () => 1)).toBe("Build");
   });
 
   it("stays as it is when the model gives no answer", async () => {

@@ -170,7 +170,19 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     }
   };
 
-  if (opts.background !== true) await stage("foreground", () => foregroundWindow(driver, win, timing.pollMs * 6, signal), () => "the app's window is in front");
+  // Windows keeps another window in front while the user works in it: the message then goes in and out through the controls
+  // themselves (no key, no focus change), where the app allows that. Where it does not, the refusal is what is reported.
+  let background = opts.background === true;
+  let refusedFront: DesktopRunError | null = null;
+  if (!background) {
+    await stage("foreground", () => foregroundWindow(driver, win, timing.pollMs * 6, signal), () => "the app's window is in front").catch((e: unknown) => {
+      if (!(e instanceof DesktopRunError) || e.code !== "FOREGROUND") throw e;
+      refusedFront = e;
+      background = true;
+    });
+  }
+  /** Behind another window, a step that cannot be done through the controls is reported as the focus refusal it comes from. */
+  const stillBehind = (why: string): DesktopRunError | null => (refusedFront === null ? null : new DesktopRunError("FOREGROUND", (refusedFront as DesktopRunError).message + " (sending through its controls did not work either: " + why + ")"));
   let snap = await stage("snapshot", () => readyWindow(driver, win, signal, opts.wake), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
@@ -202,7 +214,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   await opts.altReader?.baseline(snap).catch(() => undefined);
   const before = contentLines(snap.nodes);
   const promptKey = norm(prompt).slice(0, 30);
-  const modes: Array<"value" | "paste"> = opts.background === true ? ["value"] : profile?.insert === "paste" ? ["paste"] : profile?.insert === "value" ? ["value", "paste"] : ["value", "paste"];
+  const modes: Array<"value" | "paste"> = background ? ["value"] : profile?.insert === "paste" ? ["paste"] : profile?.insert === "value" ? ["value", "paste"] : ["value", "paste"];
   let usedInsert: "value" | "paste" = "value";
   let usedSend: SendWay | null = null;
   let clipboardRestored = true;
@@ -259,7 +271,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
 
     const ways: SendWay[] = [];
     const add = (w: SendWay) => { if (!ways.some((x) => sameWay(x, w))) ways.push(w); };
-    if (opts.background !== true) {
+    if (!background) {
       if (profile !== null) add(profile.send);
       add({ method: "enter" });
       add({ method: "ctrl-enter" });
@@ -288,7 +300,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
           target = inputIn(snap.nodes, profile) ?? matchInput(signature, snap.nodes) ?? target;
           const b = sendButtons(snap.nodes, target).find((x) => (way.button?.automationId !== "" && x.node.automationId === way.button?.automationId) || norm(x.node.name) === norm(way.button?.name ?? ""));
           if (b === undefined) throw new DesktopRunError("NO_SEND", "the send button is not there");
-          await guarded(driver.invoke(win, snap.seq, b.node.id, opts.background === true ? { background: true } : undefined));
+          await guarded(driver.invoke(win, snap.seq, b.node.id, background ? { background: true } : undefined));
         } else {
           await guarded(driver.press(win, way.method === "enter" ? "ENTER" : "CTRL+ENTER", { snapshot: snap.seq, id: input!.id }));
         }
@@ -346,7 +358,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     }
     usedInsert = mode;
   }
-  if (usedSend === null) throw new DesktopRunError("NO_SEND", "the message could not be sent (Enter, Ctrl+Enter and the send button were tried); it was removed from the message box");
+  if (usedSend === null) throw stillBehind("no send control took the message") ?? new DesktopRunError("NO_SEND", "the message could not be sent (Enter, Ctrl+Enter and the send button were tried); it was removed from the message box");
 
   // Read until the new text has stopped changing.
   const started = Date.now();

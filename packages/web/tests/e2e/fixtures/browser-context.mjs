@@ -133,6 +133,7 @@ export async function startContextFixture() {
     url,
     crossUrl,
     close: () =>
-      Promise.all([new Promise((resolve) => main.close(resolve)), new Promise((resolve) => cross.close(resolve))]).then(() => undefined),
+      // A browser keeps its connections open: they are dropped, or closing would wait for them.
+      Promise.all([main, cross].map((server) => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }))).then(() => undefined),
   };
 }

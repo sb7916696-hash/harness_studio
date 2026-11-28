@@ -1,6 +1,6 @@
 /**
- * Asks the local brain model (the llama-server OpenClaw uses) to pick one of a few options. It only picks a number from the list
- * it is given; anything else means "no choice".
+ * Asks the local brain model to pick one of a few options: through the OpenClaw Gateway when it can be asked, else from the
+ * llama-server OpenClaw uses. It only picks a number from the list it is given; anything else means "no choice".
  */
 import { resolveLocalEndpoint, type EndpointSources } from "../local-endpoint.js";
 
@@ -8,10 +8,23 @@ export interface BrainDeps {
   sources?: EndpointSources;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  /** The Gateway's answer, or undefined when it cannot be asked (then the model server is asked itself). */
+  gateway?: Judge | undefined;
+}
+
+export type Judge = (system: string, question: string, options: string[]) => Promise<number | undefined>;
+
+let gateway: Judge | undefined;
+/** The server wires OpenClaw in here (context.ts). */
+export function setJudgeGateway(judge: Judge | undefined): void {
+  gateway = judge;
 }
 
 /** The index of the option the model names, or null (no model, no answer, or a number outside the list). */
 export async function brainPick(system: string, question: string, options: string[], deps: BrainDeps = {}): Promise<number | null> {
+  const through = deps.gateway ?? gateway;
+  const answered = await through?.(system, question, options).catch(() => undefined);
+  if (answered !== undefined) return Number.isInteger(answered) && answered >= 0 && answered < options.length ? answered : null;
   const found = await resolveLocalEndpoint(deps.sources ?? {});
   if (found.endpoint === null) return null;
   const list = options.map((o, i) => i + 1 + ". " + o.slice(0, 200)).join("\n");

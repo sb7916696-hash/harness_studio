@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildCandidates, toWireCandidates } from "../src/inventory/candidates.js";
-import { LEVEL_BAND_CUTS, LEVEL_FIT, LEVEL_TABLE, LEVELS, LevelResolver, MIN_CALIBRATION_SAMPLE, compareLevels, deriveLevel, fitFor, levelFromScore, levelToWire, proposeThresholds, quantile, strongestLevel } from "../src/router/levels.js";
+import { LEVEL_BAND_CUTS, LEVEL_FIT, LEVEL_TABLE, LEVELS, LevelResolver, MIN_CALIBRATION_SAMPLE, compareLevels, deriveLevel, fitFor, levelFromScore, levelToWire, proposeThresholds, quantile, strongestLevel, qualityPoints, directPoints, type Level } from "../src/router/levels.js";
+import type { Difficulty } from "../src/router/rate.js";
 
 describe("five-level classification", () => {
   it("orders LOW < MEDIUM < HIGH < MAX < EXTRA and maps every level to a wire tier the brain knows", () => {
@@ -125,5 +126,20 @@ describe("candidates carry the level, the wire stays three tiers", () => {
     expect((await mk([{ modelId: "a", tier: "balanced" }]))[0]).toMatchObject({ level: "medium", tier: "balanced" });
     expect((await mk([{ modelId: "a", tier: "strong", contextWindow: 4096 }]))[0]).toMatchObject({ level: "low", tier: "fast" });
     expect((await mk([]))[0]).toMatchObject({ level: null, tier: null, routable: false });
+  });
+});
+
+describe("quality on hard work", () => {
+  const total = (task: Difficulty, level: Level, score: number | null, direct: boolean) => fitFor(task, level) + qualityPoints(task, score) + (direct ? directPoints(task) : 0);
+
+  it("puts a clearly stronger measured model before a weaker one that is only quicker to reach", () => {
+    expect(total("hard", "extra", 86, false)).toBeGreaterThan(total("hard", "max", 71, true));
+  });
+
+  it("leaves easy and medium work ranked by level, with the quick way preferred", () => {
+    expect(qualityPoints("easy", 95)).toBe(0);
+    expect(qualityPoints("medium", 95)).toBe(0);
+    expect(directPoints("medium")).toBe(20);
+    expect(qualityPoints("hard", null)).toBe(0);
   });
 });

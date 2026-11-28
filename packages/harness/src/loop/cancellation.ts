@@ -83,7 +83,7 @@ async function gitBashStrays(pid: number): Promise<number[]> {
   try {
     const options = { encoding: "utf-8", windowsHide: true, timeout: 8_000 } as const;
     const [windows, msys] = await Promise.all([
-      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], options),
+      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"], options),
       run(gitBashPs(shell.file), ["-el"], options),
     ]);
     const edges = windows.stdout.split(/\r?\n/).map((line) => line.trim().split(" ").map(Number));

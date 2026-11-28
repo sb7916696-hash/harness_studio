@@ -58,6 +58,22 @@ export const STARTING_MAX_MS = 180_000;
 export const STARTING_BACKOFF_MS = 1_000;
 const STARTING_BACKOFF_CAP_MS = 10_000;
 
+/** OpenClaw's one-off model task tool, and how long one judgment may take on a CPU. */
+export const JUDGE_TOOL = "llm-task";
+export const JUDGE_TIMEOUT_MS = 30_000;
+const JUDGE_RETRY_MS = 5 * 60_000;
+
+/** The number in an `llm-task` answer: `details.json.choice`, or the JSON text in its content. */
+export function judgedNumber(result: unknown): number | null {
+  const r = result as { details?: { json?: { choice?: unknown } }; content?: Array<{ text?: unknown }> } | null;
+  let choice: unknown = r?.details?.json?.choice;
+  if (choice === undefined) {
+    const text = r?.content?.map((c) => (typeof c.text === "string" ? c.text : "")).join("") ?? "";
+    try { choice = (JSON.parse(text) as { choice?: unknown }).choice; } catch { return null; }
+  }
+  return typeof choice === "number" && Number.isInteger(choice) ? choice : null;
+}
+
 export interface OpenClawStatus {
   enabled: boolean;
   useBrain: boolean;
@@ -121,6 +137,10 @@ export class OpenClawService {
   private coldReported = false;
   /** Why the warm-up is polling: the Gateway's agent is starting, or the model is cold. */
   private warmingWhy: "starting" | "warming_up" = "starting";
+
+  private judgeOffUntil = 0;
+  /** Judgments the Gateway answered since the server started. */
+  judged = 0;
 
   constructor(private readonly deps: OpenClawServiceDeps) {
     if (deps.warmUpOnStart !== false) {
@@ -233,6 +253,33 @@ export class OpenClawService {
 
   async clearToken(): Promise<boolean> {
     return this.deps.vault.delete(OPENCLAW_KEY_ID);
+  }
+
+  /**
+   * One short judgment by the local model, run by the Gateway (OpenClaw's `llm-task` tool): which of the options fits.
+   * undefined: OpenClaw cannot be asked (off, no token, the tool not allowed or no usable answer), so the caller asks the
+   * model itself. A tool the Gateway does not allow is not asked again for a while.
+   */
+  async judge(system: string, question: string, options: string[]): Promise<number | undefined> {
+    const s = this.settings();
+    if (!s.enabled || !s.useBrain || this.now() < this.judgeOffUntil) return undefined;
+    try {
+      const reply = await this.client(JUDGE_TIMEOUT_MS).invokeTool(JUDGE_TOOL, {
+        prompt: system + "\n" + question + "\n" + options.map((o, i) => i + 1 + ". " + o.slice(0, 200)).join("\n") + '\nAnswer as {"choice": <number>}.',
+        schema: { type: "object", properties: { choice: { type: "integer", minimum: 1, maximum: options.length } }, required: ["choice"], additionalProperties: false },
+        temperature: 0,
+        maxTokens: 24,
+        timeoutMs: JUDGE_TIMEOUT_MS - 2000,
+      }, { timeoutMs: JUDGE_TIMEOUT_MS });
+      const n = judgedNumber(reply);
+      if (n === null || n < 1 || n > options.length) throw new Error("no number in the answer");
+      this.judged++;
+      return n - 1;
+    } catch (err) {
+      this.judgeOffUntil = this.now() + JUDGE_RETRY_MS;
+      this.deps.log?.("warn", "OpenClaw could not judge (the local model is asked directly): " + String((err as Error)?.message ?? err).slice(0, 200));
+      return undefined;
+    }
   }
 
   /** A client for the current settings. Throws OpenClawError("config") for an address that is not allowed. */
