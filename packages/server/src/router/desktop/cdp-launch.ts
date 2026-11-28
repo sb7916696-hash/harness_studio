@@ -252,6 +252,40 @@ export async function endOwnPlainStarts(exePath: string, deps: ReapDeps = {}): P
   return ended;
 }
 
+/** How long a program that was asked to close gets before it is ended. */
+const CLOSE_MS = 10_000;
+
+/** Asks a program to close, as its window's own close button would. */
+function askToClose(pid: number): void {
+  if (process.platform === "win32") execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/PID", String(pid)], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+  else process.kill(pid, "SIGTERM");
+}
+
+/**
+ * Closes every running copy of a program, for a user who lets the harness restart apps to connect them: asked first (so it can save),
+ * ended if it stays. True when none is left.
+ */
+export async function closeRunningCopies(exePath: string, deps: ReapDeps & { ask?: (pid: number) => void; waitMs?: number } = {}): Promise<boolean> {
+  const copies = async () => {
+    procCache = null;
+    return (await (deps.processes ?? listProcesses)()).filter((p) => p.path !== undefined && samePath(p.path, exePath) && !/--type=/.test(p.cmd));
+  };
+  let left = await copies();
+  for (const p of left) {
+    try { (deps.ask ?? askToClose)(p.pid); } catch { /* no window to ask: ended below */ }
+  }
+  const until = Date.now() + (deps.waitMs ?? CLOSE_MS);
+  while (left.length > 0 && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 500));
+    left = await copies();
+  }
+  for (const p of left) {
+    try { (deps.kill ?? killTree)(p.pid); } catch { /* already gone */ }
+  }
+  if (left.length > 0) await new Promise((r) => setTimeout(r, 800));
+  return (await copies()).length === 0;
+}
+
 /** Why arguments or environment values must not be used: they would open the DevTools port to other machines or to any web page. */
 export function unsafeDebugArgument(values: string[]): string | null {
   for (const v of values) {

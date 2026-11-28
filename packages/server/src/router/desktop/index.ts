@@ -15,7 +15,7 @@ import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 import { CdpDriver } from "./cdp-driver.js";
-import { endOwnPlainStarts, freePort, launchDebuggable, listProcesses, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
+import { closeRunningCopies, endOwnPlainStarts, freePort, launchDebuggable, listProcesses, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
 import { planForApp } from "./connector-bridge.js";
 import { HybridDesktopDriver } from "./hybrid-driver.js";
 
@@ -116,6 +116,9 @@ export function desktopManager(): DesktopManager | null {
   return current;
 }
 
+/** Programs seen to end when started with a developer port: restarting them again would only close the user's work. */
+const refusesPort = new Set<string>();
+
 /** How long a started app gets to open its developer port: some need two minutes on a busy computer. */
 const START_WAIT_MS = 150_000;
 
@@ -182,6 +185,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         running = (await listProcesses()).some((p) => p.path?.toLowerCase() === app.path!.toLowerCase());
       }
+      // The user lets the harness restart apps: the running copy is closed, so that this start gets the port.
+      if (running && w.grants.restart?.() === true && !refusesPort.has(app.path)) running = !(await closeRunningCopies(app.path));
       // Hiding starts with the process, so its window barely shows while it loads.
       let early: Promise<unknown> = Promise.resolve();
       const r = await launchDebuggable({ ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: running, waitMs: START_WAIT_MS, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
@@ -191,6 +196,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // It ignores the DevTools flag: started the ordinary way, shown, and driven through Windows UI Automation.
       // "Running" can also mean only a background helper, or a copy in the tray: with no window to drive, starting it again does what
       // clicking its icon does (nothing the user has open is closed or restarted).
+      // It ended although no other copy was running: it does not take the port, so it is not closed for that again.
+      if (!r.ok && r.status === "NOT_DEBUGGABLE" && !running) refusesPort.add(app.path);
       // A start that is only slow stays as it is: a second copy beside it would take its place without the port.
       if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startForUia(app.path, r.reason);
       return r;

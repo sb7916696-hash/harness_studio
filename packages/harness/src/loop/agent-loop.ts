@@ -161,7 +161,7 @@ export class AgentLoop {
   /** number of compactions performed (spec 9 logical-view pointer for the UI) */
   compactedUpTo = 0;
 
-  private readonly guard: LoopGuard;
+  private guard: LoopGuard;
   private readonly histSeq = new Map<string, number>();
   private _turnCount = 0;
   /** The provider's own token count over this estimate, from the last request that reported one. */
@@ -645,9 +645,20 @@ export class AgentLoop {
    * A reply with no tool call ends the turn only when the work is over. A command that could not be read, a next step that was only
    * announced, or items left on the task list send the model back to work, a few times at most.
    */
+  /**
+   * A model that stops making progress is replaced where the provider can do that itself (the router picks the next model for the
+   * same task). False: this provider has only the one model, or enough have been tried.
+   */
+  private moveOn(reason: string): boolean {
+    const provider = this.opts.provider as { moveOn?: (reason: string) => boolean };
+    if (this.modelSwitches >= MAX_MODEL_SWITCHES || provider.moveOn?.(reason) !== true) return false;
+    this.modelSwitches++;
+    return true;
+  }
+
   private carryOn(reply: string): boolean {
     const mode = String(this.opts.mode ?? "");
-    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || mode === "plan" || mode === "explore" || this.carriedOn >= MAX_CARRY_ON) return false;
+    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || mode === "plan" || mode === "explore") return false;
     const open = this.opts.store !== undefined && this.opts.sessionId !== undefined ? this.opts.store.listTodos(this.opts.sessionId).filter((t) => t.status !== "completed") : [];
     const working = this.toolCallsThisRun > 0;
     let say: string | null = null;
@@ -656,6 +667,11 @@ export class AgentLoop {
     else if (announcesAction(reply)) say = "You said what you would do next but called no tool. Do it now with a tool call.";
     else if (open.length > 0) say = "Your task list still has " + open.length + " unfinished item" + (open.length === 1 ? "" : "s") + " (next: " + open[0]!.content.slice(0, 160) + "). Carry on with it now. Stop only when everything is done, or say plainly what you need from the user.";
     if (say === null) return false;
+    // Asked often enough: another model takes the work, if there is one.
+    if (this.carriedOn >= MAX_CARRY_ON) {
+      if (!this.moveOn("it stopped with the work unfinished")) return false;
+      this.carriedOn = 0;
+    }
     this.carriedOn++;
     this.pushHistory({
       id: "user-" + HARNESS_REMINDER_ID + "-" + Date.now(),
@@ -992,6 +1008,8 @@ export class AgentLoop {
         continue;
       }
 
+      if (streamError && !this.signal.aborted && this.moveOn(streamError)) continue;
+
       if (streamError && !this.signal.aborted) {
         // Kept for the transcript; `isProviderFailureMessage` hides it from model requests.
         this.pushHistory({
@@ -1125,6 +1143,15 @@ export class AgentLoop {
       for (const entry of executedKept) {
         const rec = this.guard.record(entry.call.toolName, entry.call.input, entry.result.isError === true);
         if (rec.tripped) guardTripped = { streak: rec.streak, name: entry.call.toolName };
+      }
+      if (guardTripped && this.moveOn("it repeated a failing " + guardTripped.name + " call")) {
+        this.guard = new LoopGuard(this.config.loopGuardLimit);
+        this.pushHistory({
+          id: "user-" + HARNESS_REMINDER_ID + "-" + Date.now(),
+          role: "user",
+          blocks: [{ kind: "text", text: HARNESS_REMINDER_OPEN + "The same " + guardTripped.name + " call failed " + guardTripped.streak + " times. Do not repeat it: read the error and go about it another way." + HARNESS_REMINDER_CLOSE }],
+        });
+        continue;
       }
       if (guardTripped) {
         this.pushHistory({

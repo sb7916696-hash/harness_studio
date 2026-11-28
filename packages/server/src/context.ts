@@ -309,7 +309,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // CLIs the user added by command are re-added (re-probed in the background) so they survive a restart.
   if (process.env.VITEST === undefined) for (const cmd of loadUserCommands(dataDir)) void connections.addCommand(cmd).catch(() => undefined);
   // Desktop apps: built here, started by nothing. The driver process starts on a Connect or a routed prompt, never at start-up.
-  const desktop = createDesktopManager({ onDemand: autoConnect, dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
+  const desktop = createDesktopManager({ onDemand: autoConnect, dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, restart: () => routerSettings.desktopRestart, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
   modelRouter.setDesktop(desktop);
   setDesktopManager(desktop);
   // "Require harness-owned writes": a CLI edits files itself only with the user's per-agent say-so.

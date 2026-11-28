@@ -96,6 +96,28 @@ describe("a session on the router: the model commands, THE-VEL acts", () => {
     expect(JSON.stringify(model.requests[0]!.messages)).toMatch(/# This task[^"]*Kind: new feature/);
   }, 60_000);
 
+  it("a model that keeps stopping without doing anything is replaced, and the task goes on", async () => {
+    const app = makeTestApp();
+    apps.push(app);
+    const broken = [{ type: "text" as const, chunks: ['<tool_call>{"name": "Bash", "arguments": {...}}</tool_call>'] }, { type: "finish" as const, reason: "stop" as const }];
+    const model = app.registerProvider([
+      broken, broken, broken, broken,
+      [{ type: "tool", name: "Write", input: { file_path: "made.js", content: "export default 1\n" } }, { type: "finish", reason: "tool_use" }],
+      [{ type: "text", chunks: ["Created made.js."] }, { type: "finish", reason: "stop" }],
+    ]);
+    app.ctx.modelRouter.setSource({ direct: async () => [direct("mock-scripted", "First pro"), { ...direct("mock-second", "Second"), providerId: "mock" }], allowPaid: () => false });
+    noAgents(app);
+    const id = await session(app);
+    await turn(app, id, "create a file made.js that exports one");
+    expect(fs.readFileSync(path.join(app.workspace, "made.js"), "utf8")).toBe("export default 1\n");
+    // The first model gets four tries (the reply and three reminders); the other one then finishes the task.
+    const asked = model.requests.map((r) => r.model);
+    expect(asked).toHaveLength(6);
+    expect(new Set(asked.slice(0, 4)).size).toBe(1);
+    expect(asked[4]).not.toBe(asked[0]);
+    expect(asked[5]).toBe(asked[4]);
+  }, 60_000);
+
   it("a model that hits a limit hands the same step to the next model", async () => {
     const app = makeTestApp();
     apps.push(app);

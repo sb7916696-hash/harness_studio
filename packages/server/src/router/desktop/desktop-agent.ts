@@ -149,7 +149,7 @@ export interface DesktopManagerOptions {
   /** Getting past an app's own screens (app-assistant.ts): the project folder to give it, and the brain's choice between buttons. */
   assist?: { folder: (appId: string) => string; choose?: (goal: string, options: string[]) => Promise<number | null>; pick?: Pick; loadMs?: number; settleMs?: number };
   profiles: ProfileStore;
-  grants: { allowed(appId: string): boolean; set(appId: string, on: boolean): void; consent?(): boolean; setConsent?(on: boolean): void };
+  grants: { allowed(appId: string): boolean; set(appId: string, on: boolean): void; consent?(): boolean; setConsent?(on: boolean): void; restart?(): boolean };
   apps: () => DesktopAppInfo[];
   /** The processes above THE-VEL's server, itself first. Default: asked from the driver, once. */
   hostChain?: () => Promise<Array<{ pid: number; exe: string }>>;

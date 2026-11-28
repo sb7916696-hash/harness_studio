@@ -43,6 +43,11 @@ export class RouterAdapter implements ProviderAdapter {
     return { ok: true, latencyMs: 0 };
   }
 
+  /** The loop's way to say the current model is stuck: the next one takes over the same task. */
+  moveOn(reason: string): boolean {
+    return this.router.moveOn(this.state, reason);
+  }
+
   stream(req: HarnessModelRequest, _ctx: ProviderAuthContext, signal: AbortSignal): AsyncIterable<ProviderEvent> {
     return this.router.stream(this.state, req, this.cwd, signal);
   }

@@ -380,6 +380,7 @@ export const api = {
   autopilot: () => call<AutopilotView>("GET", "/api/autopilot"),
   runAutopilot: () => call<AutopilotView>("POST", "/api/autopilot/run"),
   setAutopilotConsent: (desktop: boolean) => call<AutopilotView>("PUT", "/api/autopilot/consent", { desktop }),
+  setAutopilotRestart: (restart: boolean) => call<AutopilotView>("PUT", "/api/autopilot/consent", { restart }),
   /** The switch for automatic connections; `effective` is false when HARNESS_AUTO_CONNECT=0 forces it off. */
   autoConnect: () => call<AutoConnectView>("GET", "/api/router/auto-connect"),
   setAutoConnect: (autoConnect: boolean) => call<AutoConnectView>("PUT", "/api/router/auto-connect", { autoConnect }),

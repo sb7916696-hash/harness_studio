@@ -222,6 +222,8 @@ export interface AutopilotView {
   scheduled: boolean;
   running: boolean;
   desktopConsent: boolean;
+  /** Whether a running app that cannot be driven is closed and started again with its developer port. */
+  desktopRestart?: boolean;
   intervalMs: number;
   lastRunAt: number | null;
   nextRunAt: number | null;

@@ -153,6 +153,15 @@ export function AutopilotTab() {
       toastNow(errorText(e), "error");
     }).finally(() => setBusy(null));
   };
+  const setRestart = (on: boolean) => {
+    setBusy("consent");
+    const before = view;
+    setView({ ...view, desktopRestart: on });
+    void api.setAutopilotRestart(on).then(setView).catch((e: unknown) => {
+      setView(before);
+      toastNow(errorText(e), "error");
+    }).finally(() => setBusy(null));
+  };
   const lv = report?.levels;
 
   return (
@@ -177,6 +186,20 @@ export function AutopilotTab() {
           <span>
             Allow desktop control
             <span className="block text-[10px] leading-4 text-muted">On by default, nothing asks you. UNIVERSAL-HARNESS may drive my desktop apps (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs UNIVERSAL-HARNESS. Turn it off and it stays off.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-1.5 text-[11px] text-fg">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={view.desktopRestart === true}
+            disabled={busy === "consent" || !view.desktopConsent}
+            onChange={(e) => setRestart(e.target.checked)}
+            data-testid="autopilot-restart-toggle"
+          />
+          <span>
+            Restart apps to connect them
+            <span className="block text-[10px] leading-4 text-muted">Off by default. A running app that cannot be driven is asked to close (ended if it stays) and started again with a developer port open on this computer only. Unsaved work in that app may be lost.</span>
           </span>
         </label>
       </section>

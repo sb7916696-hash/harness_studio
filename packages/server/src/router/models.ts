@@ -198,6 +198,8 @@ export interface RouteState {
   triedKeys?: Set<string>;
   /** The live task of the turn (session/live-task.ts), when the session records one. */
   live?: () => RouteLive | undefined;
+  /** Times this prompt's step has waited for a resting model to come back. */
+  waits?: number;
   resolve: Resolve;
 }
 
@@ -290,6 +292,11 @@ export function carriedRating(messages: CanonicalMessage[], latest: Rating): Rat
   return level === latest.level ? latest : { level, confidence: latest.confidence, why: [...latest.why, "continues a " + level + " task"] };
 }
 
+/** How long a model that got stuck is left alone, and how long and how often a step waits for one to come back. */
+const STUCK_REST_MS = 5 * 60_000;
+const WAIT_FOR_MODELS_MS = 3 * 60_000;
+const MAX_WAITS = 3;
+
 /** An app whose steps take longer than this loses points, one for each further ten seconds, up to the most. */
 const SLOW_STEP_MS = 60_000;
 const SLOW_MOST_POINTS = 30;
@@ -319,6 +326,24 @@ export class ModelRouter {
 
   /** How long each app's steps have been taking (a running average since the server started). */
   private readonly pace = new Map<string, number>();
+
+  /** The longest a step waits for a resting model to come back (tests do not wait unless they set it). */
+  waitForModelsMs = process.env.VITEST === undefined ? WAIT_FOR_MODELS_MS : 0;
+
+  /**
+   * The model in charge of this task is not getting anywhere: it rests for a while and the next one continues the same task.
+   * False when no model has the task.
+   */
+  moveOn(state: RouteState, reason: string): boolean {
+    const c = state.current;
+    if (c === null) return false;
+    this.router.rest(c.key, STUCK_REST_MS, "stuck: " + reason.slice(0, 200), undefined, { backoff: true });
+    (state.triedKeys ??= new Set()).add(c.key);
+    state.handoffNote = "The model working on this before you (" + c.label + ") stopped making progress: " + reason.slice(0, 200) + ". Check what is already done, then carry on with what is left.";
+    state.current = null;
+    delete state.built;
+    return true;
+  }
 
   noteStepTime(appId: string, ms: number): void {
     const before = this.pace.get(appId);
@@ -704,6 +729,7 @@ export class ModelRouter {
       if (resumed !== null) state.continuity = resumed;
       state.triedKeys = new Set();
       state.taskTokens = 0;
+      delete state.waits;
       const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
       state.queue = await rankFor(rating.level);
       // The user's own token limit (Routing settings) is a ledger limit too, read afresh each prompt (evidence "assumed": it is the user's ceiling, not a provider figure).
@@ -824,6 +850,26 @@ export class ModelRouter {
         if (state.contextFailure !== undefined) {
           yield { type: "error", error: { kind: "context_overflow", detail: "Every model that could take this refused it as too large (" + state.contextFailure + ")" } };
           return;
+        }
+        // Every model is resting or was tried: one that is free again is used, or the next to come back is waited for.
+        if (state.conversation !== true && (state.waits ?? 0) < MAX_WAITS && this.waitForModelsMs > 0) {
+          state.waits = (state.waits ?? 0) + 1;
+          const level = state.rating?.level ?? "medium";
+          let again = await this.rank(level);
+          if (again.every((q) => q.kind === "agent")) {
+            const soonest = this.router.resting().sort((a, b) => a.until - b.until)[0];
+            const pause = soonest === undefined ? Number.POSITIVE_INFINITY : soonest.until - Date.now() + 500;
+            if (pause <= this.waitForModelsMs) {
+              yield { type: "thinking-delta", text: "Every model is resting; waiting " + Math.max(1, Math.round(pause / 1000)) + " s for " + soonest!.key + "\u2026\n" };
+              await new Promise<void>((resolve) => { const timer = setTimeout(resolve, Math.max(0, pause)); signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true }); });
+              if (signal.aborted) return;
+              again = await this.rank(level);
+            }
+          }
+          if (again.some((q) => q.kind !== "agent")) {
+            state.queue = again;
+            continue;
+          }
         }
         const resting = this.router.resting().slice(0, 3).map((r) => r.key + " (" + r.reason + ")").join(", ");
         const because = this.describeRejections();
