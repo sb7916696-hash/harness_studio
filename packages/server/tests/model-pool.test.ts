@@ -117,6 +117,16 @@ describe("model pool", () => {
     expect(pool.view().models.find((x) => x.modelId === "c/z-free")?.reason).toMatch(/budget/);
   });
 
+  it("a window saved without an answer behind it (an app only tried) is given back on load; a real one stays", () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pool-window-")), "model-pool.json");
+    const now = new Date(2026, 10, 6, 15, 0, 0).getTime();
+    const agent = (id: string, answered: boolean) => ({ agentId: id, name: id, version: "1", listedAt: now, listError: null, listing: "listed", paid: "none listed", allowPaid: false, spent: { day: "2026-11-06", probes: 0, tokens: 0 }, window: { minutes: 300, startedAt: now - 294 * 60_000, day: "2026-11-06", usedUp: false, ...(answered ? { answered: true } : {}) } });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, budget: {}, agents: { tried: agent("tried", false), used: agent("used", true) }, models: {}, changes: [] }));
+    const pool = new ModelPool(file, { now: () => now });
+    expect(pool.minutesLeft("tried")).toBe(300);
+    expect(pool.minutesLeft("used")).toBe(6);
+  });
+
   it("a daily time window is spent first, then set aside until midnight, and comes back the next day", async () => {
     let now = new Date(2026, 10, 6, 9, 0, 0).getTime();
     const { pool, setAside } = makePool({ freebuff: [m("freebuff", "default", "free")] }, { now: () => now });

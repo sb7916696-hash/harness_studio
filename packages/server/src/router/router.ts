@@ -590,7 +590,6 @@ export class Router {
         continue;
       }
       this.notePick(m.agentId);
-      this.noteWindowUse(m.agentId);
       let outcome: { kind: "answered" } | { kind: "limit" | "busy" | "failed"; detail: string } = { kind: "failed", detail: "no way in worked" };
       const queue: Transport[] = [...ways];
       let retried = false;
@@ -690,6 +689,7 @@ export class Router {
       }
       this.outcomeSink?.({ app: m.agentId, model: m.modelId, via: decision.tried.at(-1)?.transport ?? "none", level: rating.level, prompt, kind: outcome.kind, detail: outcome.kind === "answered" ? "" : outcome.detail, durationMs: this.now() - modelStarted });
       if (outcome.kind === "answered") {
+        this.noteWindowUse(m.agentId);
         decision.picked = m.key;
         this.lastKey = m.key;
         this.lastTransport = decision.tried.at(-1)?.transport ?? null;

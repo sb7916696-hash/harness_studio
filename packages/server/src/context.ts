@@ -263,6 +263,11 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   routerRef = router;
   // Rests survive a restart (a limited model is not asked again to find out); tests without their own home keep them in memory.
   if (opts.userHome !== undefined || process.env.VITEST === undefined) router.useRestFile(path.join(userHome, ".harness", "router-rests.json"));
+  // A saved "window used up" rest of an app whose window has time left (one cleared on load) is lifted.
+  for (const r of router.resting()) {
+    const agentId = r.key.split("/")[0]!;
+    if (/window is used up/.test(r.reason) && (modelPool.minutesLeft(agentId) ?? 0) > 0) router.wake(r.key);
+  }
   // query → router → a model; THE-VEL runs every tool. Its direct models come from the
   // provider list, set when the provider routes are registered.
   const modelRouter = new ModelRouter(router);

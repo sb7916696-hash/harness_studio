@@ -89,7 +89,7 @@ export interface PoolAgent {
   allowPaid: boolean;
   /** Probes used today, for the budget. */
   spent: { day: string; probes: number; tokens: number };
-  window?: { minutes: number; startedAt: number | null; day: string; usedUp: boolean; kind?: WindowKind; confidence?: WindowConfidence; resetsAtMinuteOfDay?: number; starts?: number };
+  window?: { minutes: number; startedAt: number | null; day: string; usedUp: boolean; answered?: boolean; kind?: WindowKind; confidence?: WindowConfidence; resetsAtMinuteOfDay?: number; starts?: number };
 }
 
 export interface PoolChange {
@@ -325,6 +325,14 @@ export class ModelPool {
       const budget = { ...empty.budget, ...parsed.budget };
       // The old default (on) was saved into every pool file; only a choice the user made stands.
       if (budget.autoVerifyChosen !== true) budget.autoVerify = false;
+      // Earlier versions started a window when the app was only tried: one with no answer behind it has used none of its time.
+      for (const agent of Object.values(parsed.agents ?? {})) {
+        const w = agent.window;
+        if (w !== undefined && w.startedAt !== null && w.answered !== true) {
+          w.startedAt = null;
+          w.usedUp = false;
+        }
+      }
       return { ...empty, ...parsed, budget };
     } catch {
       return empty;
@@ -631,6 +639,7 @@ export class ModelPool {
     const w = this.windowOf(agentId);
     if (w === undefined || w.startedAt !== null || w.usedUp) return;
     w.startedAt = this.now();
+    w.answered = true;
     w.starts = (w.starts ?? 0) + 1;
     this.note(agentId, (this.data.agents[agentId]?.name ?? agentId) + "'s daily " + w.minutes + "-minute window started; it is used first until the time runs out");
     const left = w.minutes * 60_000;

@@ -897,8 +897,6 @@ export class ModelRouter {
       const who = identityOf(c);
       // Who is answering, so the reply and its tokens are recorded under the real app and model.
       yield { type: "answered-by", ...who };
-      // The first real prompt starts the app's time window, if it has one; it is also the app to stay on.
-      if (c.kind !== "direct") this.router.noteWindowUse(who.appId);
       const guard: GuardRef = {};
       try {
         // THE-VEL's own system prompt, plus the part written for this prompt, for whichever model.
@@ -987,6 +985,8 @@ export class ModelRouter {
           this.quota.record("account", USER_LIMITS_SUBJECT, Date.now(), { requests: 1, tokens: stepTokens });
         }
         this.router.clearStrikes(c.key);
+        // The first answer starts the app's time window, if it has one (an app that failed used none of it); it is also the app to stay on.
+        if (c.kind !== "direct") this.router.noteWindowUse(who.appId);
         this.router.noteAnswer(c.key, c.kind, Date.now() - started, state.current === null);
         state.current = c;
         return;
