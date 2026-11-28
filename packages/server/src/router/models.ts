@@ -931,9 +931,12 @@ export class ModelRouter {
         // The structured, versioned task prompt for this attempt (prompt-builder.ts): the user's request verbatim in its own section, THE-VEL's
         // rules and any continuation labelled as generated. One prompt per attempt; the next step of the same attempt sends the same text.
         let built: BuiltPrompt | undefined;
+        // Each model that takes the work is shown the folders as they are now, so it adds to that layout instead of making its own.
+        if (state.current === null || state.layout === undefined) state.layout = state.conversation === true ? "" : (layoutSection(cwd) ?? "");
         if (state.conversation !== true && state.analysis !== undefined) {
           if (state.current === null || state.built === undefined) {
-            built = buildTaskPrompt(state.analysis, { target: { appId: who.appId, modelId: who.modelId }, ...(state.brief !== undefined ? { harnessRules: state.brief } : {}), ...(state.continuity !== undefined ? { continuation: state.continuity.text } : {}) });
+            // The layout goes inside the prompt, so the recorded hash covers everything the app was sent.
+            built = buildTaskPrompt(state.analysis, { target: { appId: who.appId, modelId: who.modelId }, ...(state.layout !== "" ? { projectContext: state.layout } : {}), ...(state.brief !== undefined ? { harnessRules: state.brief } : {}), ...(state.continuity !== undefined ? { continuation: state.continuity.text } : {}) });
             state.built = built;
             this.router.notePrompt({ key: c.key, version: built.version, hash: built.hash, verbatim: keepsRequestVerbatim(built, state.analysis.request), continuityHash: state.continuity?.hash ?? null });
             const est = estimateUsage(state.analysis.complexity);
@@ -941,9 +944,7 @@ export class ModelRouter {
           } else built = state.built;
         }
         const earlier = state.clarified !== undefined ? "The user's earlier request was:\n" + state.clarified + "\nYou asked them to clarify it; their newest message is the answer. Do the earlier request as clarified." : undefined;
-        // Each model that takes the work is shown the folders as they are now, so it adds to that layout instead of making its own.
-        if (state.current === null || state.layout === undefined) state.layout = state.conversation === true ? "" : (layoutSection(cwd) ?? "");
-        const brief = [built?.text ?? state.brief, state.layout, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
+        const brief = [built?.text ?? state.brief, built === undefined ? state.layout : undefined, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
