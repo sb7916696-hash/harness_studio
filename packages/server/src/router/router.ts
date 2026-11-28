@@ -473,6 +473,11 @@ export class Router {
 
   private readonly everPicked = new Set<string>();
 
+  /** Whether an application has not answered anything since the server started. */
+  unused(agentId: string): boolean {
+    return !this.everPicked.has(agentId);
+  }
+
   private notePick(agentId: string): void {
     this.everPicked.add(agentId);
     this.picks.set(agentId, [...(this.picks.get(agentId) ?? []), this.now()]);

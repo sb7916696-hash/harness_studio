@@ -1,7 +1,7 @@
 /** A short follow-up stays part of its task: it keeps its tools and difficulty, and slow apps lose points. */
 import { describe, expect, it } from "vitest";
 import type { CanonicalMessage } from "@harness-studio/shared";
-import { carriedRating, isNewPrompt, ongoingWork, slowPoints } from "../src/router/models.js";
+import { ALLOWANCE_POINTS, carriedRating, isNewPrompt, ongoingWork, slowPoints } from "../src/router/models.js";
 import { isConversation, ratePrompt } from "../src/router/rate.js";
 import { isExample, parseReply } from "../src/router/cli-text.js";
 import { closingCommands } from "../src/acp.js";
@@ -76,6 +76,15 @@ describe("a reminder from the harness", () => {
   it("does not set the task's difficulty", () => {
     const messages = [user("build the whole project from scratch with authentication"), acted, note, user("do the rest")];
     expect(carriedRating(messages, ratePrompt("do the rest")).level).toBe("hard");
+  });
+});
+
+describe("which allowance is spent first", () => {
+  it("is the small free ones, with paid use and this computer's model last", () => {
+    expect(ALLOWANCE_POINTS.free).toBeGreaterThan(ALLOWANCE_POINTS.unknown);
+    expect(ALLOWANCE_POINTS.unknown).toBeGreaterThan(ALLOWANCE_POINTS.login);
+    expect(ALLOWANCE_POINTS.login).toBeGreaterThan(ALLOWANCE_POINTS.paid);
+    expect(ALLOWANCE_POINTS.paid).toBeGreaterThan(ALLOWANCE_POINTS.local);
   });
 });
 

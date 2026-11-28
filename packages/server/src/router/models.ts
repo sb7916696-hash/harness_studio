@@ -92,6 +92,15 @@ export type ModelCandidate =
 
 const costOfAccess = (a: string | undefined): CostClass => (a === "free" || a === "login" || a === "paid" ? a : "unknown");
 
+/**
+ * Which allowance to spend first, among models that suit the task alike: small free allowances before the larger ones, so the
+ * large ones are still there later. Free tiers are capped the tightest, a signed-in plan holds more, paid use and the model on
+ * this computer come last.
+ */
+export const ALLOWANCE_POINTS: Readonly<Record<CostClass, number>> = { free: 6, unknown: 0, login: -3, paid: -6, local: -8 };
+/** An app that has not worked yet gets a turn, so that all connected apps are used rather than the same two. */
+const UNUSED_POINTS = 4;
+
 /** A failure that isn't about availability (an empty or broken answer): this long before the next try. */
 const FAILED_REST_MS = 10 * 60_000;
 
@@ -650,6 +659,9 @@ export class ModelRouter {
         const fit = fitFor(level, lv.level);
         keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
       }
+    }
+    for (const c of out) {
+      c.score += ALLOWANCE_POINTS[c.meta?.cost ?? "unknown"] + (this.router.unused(c.kind === "direct" ? c.model.providerId : identityOf(c).appId) ? UNUSED_POINTS : 0);
     }
     // Between equal policy scores the higher public benchmark score goes first (a model without one counts as lowest).
     const measured = (c: ModelCandidate): number => c.meta?.levelResult.score ?? -1;
