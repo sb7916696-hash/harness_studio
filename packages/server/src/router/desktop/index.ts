@@ -65,15 +65,26 @@ export function resolveStarter(file: string, fsx: Pick<typeof fs, "readdirSync" 
 }
 
 /** Starts a program normally, with its accessibility tree on, for apps that cannot be driven over DevTools. */
-export function startForUia(file: string, why: string, start: typeof spawn = spawn): { ok: boolean; status: "launched" | "FAILED"; reason: string } {
+export function startForUia(file: string, why: string, start: typeof spawn = spawn, opts: { args?: string[]; onChild?: (pid: number) => void } = {}): { ok: boolean; status: "launched" | "FAILED"; reason: string } {
   try {
-    const child = start(file, ["--force-renderer-accessibility"], { detached: true, stdio: "ignore", windowsHide: false });
+    const child = start(file, ["--force-renderer-accessibility", ...(opts.args ?? [])], { detached: true, stdio: "ignore", windowsHide: false });
     child.on("error", () => undefined);
     child.unref();
+    if (child.pid !== undefined) opts.onChild?.(child.pid);
     return { ok: true, status: "launched", reason: why + "; started normally for Windows UI Automation" };
   } catch (e) {
     return { ok: false, status: "FAILED", reason: why + "; it could not be started: " + (e as Error).message };
   }
+}
+
+/** An app started the ordinary way (for UI Automation) stays below the user's windows and does not take the focus. */
+async function startBehind(driver: DesktopDriver, file: string, why: string): Promise<ReturnType<typeof startForUia>> {
+  if (!appsHidden()) return startForUia(file, why);
+  const before = await driver.foregroundInfo().catch(() => null);
+  let kept: Promise<unknown> = Promise.resolve();
+  const started = startForUia(file, why, spawn, { args: BACKGROUND_ARGS, onChild: (pid) => void (kept = hideStarted(driver, pid, before?.hwnd, { behind: true, pollMs: 150, waitMs: 20_000 })) });
+  await kept;
+  return started;
 }
 
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
@@ -167,7 +178,10 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       if (planned !== null && driver instanceof HybridDesktopDriver) driver.useOrderFromPlan(app.exe ?? app.path, planned.plan);
       if (planned !== null) {
         const fws = planned.evidence.frameworks.map((f) => f.framework);
-        if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) return app.running ? { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" } : startForUia(app.path, "its install folder shows " + fws.join(", ") + ", not a Chromium app");
+        if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) {
+          if (app.running) return { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" };
+          return startBehind(driver, app.path, "its install folder shows " + fws.join(", ") + ", not a Chromium app");
+        }
       }
       const wv = planned?.plan.ways.find((w) => w.mechanism === "webview2-cdp" && w.ready === "needs-relaunch");
       const hasFlagWay = planned?.plan.ways.some((w) => w.mechanism === "electron-cdp") === true;
@@ -199,7 +213,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // It ended although no other copy was running: it does not take the port, so it is not closed for that again.
       if (!r.ok && r.status === "NOT_DEBUGGABLE" && !running) refusesPort.add(app.path);
       // A start that is only slow stays as it is: a second copy beside it would take its place without the port.
-      if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startForUia(app.path, r.reason);
+      if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startBehind(driver, app.path, r.reason);
       return r;
     } } : {}),
     // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.

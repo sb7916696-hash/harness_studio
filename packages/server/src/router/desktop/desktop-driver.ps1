@@ -18,6 +18,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
@@ -431,7 +432,7 @@ function Choose-Folder($req) {
         if ($c.Current.ClassName -eq 'Button' -and $c.Current.AutomationId -eq '1') { $ok = $c }
       }
       if ($null -eq $box -or $null -eq $ok) { continue }
-      [void](Set-Foreground $owner.Current.NativeWindowHandle $true)
+      # The box is filled and answered by messages to its controls: no window has to come forward.
       [void][Win]::SendText([IntPtr][int64]$box.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, [string]$req.folder)
       Start-Sleep -Milliseconds 400
       [void][Win]::PostMessage([IntPtr][int64]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
@@ -491,7 +492,8 @@ function Handle($req) {
         if (-not $ids.Contains([int]$cur.ProcessId)) { continue }
         $h = [IntPtr][int64]$cur.NativeWindowHandle
         if ($h -eq [IntPtr]::Zero) { continue }
-        [void][Win]::ShowWindow($h, 0)
+        # behind: below every other window, without taking the focus; otherwise hidden.
+        if ($req.behind) { [void][Win]::SetWindowPos($h, [IntPtr]1, 0, 0, 0, 0, 0x0013) } else { [void][Win]::ShowWindow($h, 0) }
         $hidden++
       }
       # The program took the focus when it started: give it back to the window the user was in.
@@ -521,15 +523,20 @@ function Handle($req) {
       # A placeholder ("Message ChatGPT") that an editor reports as its value is not the user's text.
       $curNorm = (([string]$cur -replace '\s+', ' ')).Trim()
       $nameNorm = (([string]$e.Current.Name -replace '\s+', ' ')).Trim()
-      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm -and -not (Test-OnlyHint $e $curNorm $req.guard)) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
+      # Editors mark an empty box in their own class names ("ql-blank"): what they report then is the grey hint, and no key is needed to know it.
+      $saysEmpty = [string]$e.Current.ClassName -match '(?i)(^|\s)(ql-blank|is-empty|is-editor-empty)(\s|$)'
+      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm -and -not $saysEmpty -and -not (Test-OnlyHint $e $curNorm $req.guard)) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
       $norm = { param($s) (([string]$s -replace "`r`n", "`n") -replace "`r", "`n").Trim() }
       if ($req.mode -ne 'paste') {
         $vp = $null
         if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) {
           $vp.SetValue($text)
-          Start-Sleep -Milliseconds 250
-          $back = Read-Value $e
-          if ($null -ne $back -and (& $norm $back) -eq (& $norm $text)) { return @{ method = 'value'; clipboardRestored = $true } }
+          # An app behind other windows can take a moment to report what it now holds.
+          foreach ($look in 1..6) {
+            Start-Sleep -Milliseconds 250
+            $back = Read-Value $e
+            if ($null -ne $back -and (& $norm $back) -eq (& $norm $text)) { return @{ method = 'value'; clipboardRestored = $true } }
+          }
           try { $vp.SetValue('') } catch { }
           Start-Sleep -Milliseconds 150
           $left = (([string](Read-Value $e) -replace '\s+', ' ')).Trim()

@@ -32,6 +32,8 @@ function staysHome(name: string, folder: string | undefined): boolean {
 }
 const CLICKABLE = new Set(["Button", "MenuItem", "Hyperlink", "ListItem", "TabItem", "TreeItem", "SplitButton"]);
 const visible = (n: UiaNode) => !n.offscreen && n.rect[2] > n.rect[0] && n.rect[3] > n.rect[1];
+/** How often a missing new-chat control is looked for again. */
+const MORE_LOOKS = 4;
 /** Shorter pieces of text turn up in any chat. */
 const MIN_ANCHOR = 12;
 /** More text than a greeting or a start screen shows. */
@@ -67,7 +69,9 @@ export function newChatControl(nodes: UiaNode[], opts: { hint?: ControlHint | un
   const offers = (n: UiaNode) => CLICKABLE.has(n.type) && NEW_CHAT_CONTROL.test(n.name) && !/delete|remove|clear/i.test(n.name) && staysHome(n.name, folder);
   const remembered = (n: UiaNode) => hint !== undefined && n.type === hint.type && (hint.automationId !== "" ? n.automationId === hint.automationId : n.name === hint.name) && staysHome(n.name, folder);
   if (perProject(nodes)) return nodes.find((n) => n.enabled && offers(n) && NEW_CHAT_IN.test(norm(n.name)));
-  return find(hint !== undefined ? remembered : offers);
+  const wanted = hint !== undefined ? remembered : offers;
+  // A folded side bar keeps its controls without any size: they can still be asked to act.
+  return find(wanted) ?? nodes.find((n) => n.enabled && wanted(n));
 }
 
 export async function ensureHarnessChat(
@@ -90,7 +94,14 @@ export async function ensureHarnessChat(
     }
   }
   const hint = opts.newChatHint;
-  const control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+  let control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+  // An app that has just started shows its message box before its side bar: the control is looked for a few more times.
+  for (let look = 0; control === undefined && look < MORE_LOOKS && (opts.newChatShortcut ?? "") === "" && !perProject(snap.nodes); look++) {
+    await settle();
+    snap = await driver.snapshot(win);
+    if (memory !== null && opts.fresh !== true && isOpen(snap.nodes, memory)) return { state: "kept" };
+    control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+  }
   if (control !== undefined) await driver.invoke(win, snap.seq, control.id, { background: true });
   // Projects, but none of them the harness's: whatever is open is the user's, and no shortcut is tried.
   else if (perProject(snap.nodes)) return { state: "current", occupied: true };

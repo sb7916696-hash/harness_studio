@@ -4,6 +4,7 @@
  */
 import { copiedReply, fragmented } from "./reply-readers.js";
 import { describeActivity, readActivity } from "./activity.js";
+import { isCdpWindow } from "./cdp-driver.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
 import { fenced } from "./file-reply.js";
 import { chatMemory } from "./harness-chat.js";
@@ -59,6 +60,8 @@ export interface ConverseOptions {
   onProgress?: (line: string) => void;
   /** No focus change and no key: the prompt goes in through the value pattern and is sent by invoking a send control. Fails (NO_SEND) when that is not possible. */
   background?: boolean;
+  /** The user wants apps kept in the background: a window that would have to come forward is not used (a DevTools page never has to). */
+  keepBehind?: boolean;
   /** Called while the window shows no text (an app with accessibility off): asks it for its accessibility tree. */
   wake?: () => Promise<unknown>;
   /** Read the reply by clipboard copy or OCR when UI Automation shows no new text for `altAfterMs`. */
@@ -172,8 +175,9 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
 
   // Windows keeps another window in front while the user works in it: the message then goes in and out through the controls
   // themselves (no key, no focus change), where the app allows that. Where it does not, the refusal is what is reported.
-  let background = opts.background === true;
-  let refusedFront: DesktopRunError | null = null;
+  const kept = opts.keepBehind === true && !isCdpWindow(win);
+  let background = opts.background === true || kept;
+  let refusedFront: DesktopRunError | null = kept ? new DesktopRunError("NEEDS_FRONT", "this app takes a message only with its window in front, and apps are kept in the background (set HARNESS_SHOW_APPS=1 to let it come forward)") : null;
   if (!background) {
     await stage("foreground", () => foregroundWindow(driver, win, timing.pollMs * 6, signal), () => "the app's window is in front").catch((e: unknown) => {
       if (!(e instanceof DesktopRunError) || e.code !== "FOREGROUND") throw e;
@@ -182,7 +186,7 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
     });
   }
   /** Behind another window, a step that cannot be done through the controls is reported as the focus refusal it comes from. */
-  const stillBehind = (why: string): DesktopRunError | null => (refusedFront === null ? null : new DesktopRunError("FOREGROUND", (refusedFront as DesktopRunError).message + " (sending through its controls did not work either: " + why + ")"));
+  const stillBehind = (why: string): DesktopRunError | null => (refusedFront === null ? null : new DesktopRunError((refusedFront as DesktopRunError).code, (refusedFront as DesktopRunError).message + " (sending through its controls did not work: " + why + ")"));
   let snap = await stage("snapshot", () => readyWindow(driver, win, signal, opts.wake), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
@@ -465,7 +469,7 @@ export interface CalibrationResult {
 /**
  * Connect: one harmless probe. Only a probe that comes back with PONG stores a profile.
  */
-export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts: { signal?: AbortSignal; timing?: Partial<Timing>; pickWindow?: (ws: DesktopWindow[]) => DesktopWindow | null; onStage?: (s: Stage) => void; onProgress?: (line: string) => void; marker?: string } = {}): Promise<CalibrationResult> {
+export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts: { signal?: AbortSignal; timing?: Partial<Timing>; pickWindow?: (ws: DesktopWindow[]) => DesktopWindow | null; onStage?: (s: Stage) => void; onProgress?: (line: string) => void; marker?: string; keepBehind?: boolean } = {}): Promise<CalibrationResult> {
   const stages: Stage[] = [];
   const record = (s: Stage) => { stages.push(s); opts.onStage?.(s); };
   const done = (status: CalibrationResult["status"], reason: string, extra: Partial<CalibrationResult> = {}): CalibrationResult => ({ ok: status === "ready", status, reason, stages, at: Date.now(), ...extra });
@@ -479,7 +483,7 @@ export async function calibrate(driver: DesktopDriver, app: CalibrationApp, opts
     if (win === null) return done("not-running", "not running: no window of " + app.exe + " is open. Start the app and sign in, then press Connect again.");
     const probeStart = Date.now();
     // In a new chat of THE-VEL's the test message carries its marker, so the first prompt can go into the same chat.
-    const learned = await converse(driver, win, opts.marker !== undefined ? opts.marker + "\n" + PROBE_PROMPT : PROBE_PROMPT, { ...(opts.signal !== undefined ? { signal: opts.signal } : {}), ...(opts.timing !== undefined ? { timing: opts.timing } : {}), newChatShortcut: null, onStage: record, ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
+    const learned = await converse(driver, win, opts.marker !== undefined ? opts.marker + "\n" + PROBE_PROMPT : PROBE_PROMPT, { ...(opts.signal !== undefined ? { signal: opts.signal } : {}), ...(opts.timing !== undefined ? { timing: opts.timing } : {}), newChatShortcut: null, onStage: record, ...(opts.keepBehind === true ? { keepBehind: true } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
     const ok = /\bPONG\b/i.test(learned.reply) && learned.reply.length <= 200;
     record({ stage: "verify", ok, detail: ok ? "the reply holds PONG" : "the app replied, but not with PONG: " + learned.reply.slice(0, 120), ms: 0 });
     if (!ok) return done("failed", "the probe did not round-trip: the app answered " + JSON.stringify(learned.reply.slice(0, 120)) + ". No profile was stored.", { reply: learned.reply });

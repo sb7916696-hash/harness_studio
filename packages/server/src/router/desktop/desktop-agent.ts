@@ -11,6 +11,9 @@
  *  - what the app writes is untrusted data.
  */
 import { chooseMode, type Pick } from "./mode-choice.js";
+import { isCdpWindow } from "./cdp-driver.js";
+import { appsHidden } from "./hidden-launch.js";
+import { keepingBehind } from "./stay-behind.js";
 import { ensureOwnProject } from "./own-project.js";
 import { unblockApp } from "./app-assistant.js";
 import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
@@ -252,7 +255,9 @@ export class DesktopManager {
   private readonly o: DesktopManagerOptions;
 
   constructor(options: DesktopManagerOptions) {
-    this.o = { ...options, driver: refusePasswordWindows(options.driver, new Set((options.unsafeAllowExes ?? []).map(baseName))) };
+    // The real driver (it comes with the app assistant), with apps kept in the background: one that raises itself is put back.
+    const driver = options.assist !== undefined && appsHidden() ? keepingBehind(options.driver) : options.driver;
+    this.o = { ...options, driver: refusePasswordWindows(driver, new Set((options.unsafeAllowExes ?? []).map(baseName))) };
   }
 
   get driver(): DesktopDriver {
@@ -279,6 +284,11 @@ export class DesktopManager {
 
   allowed(id: string): boolean {
     return this.o.grants.allowed(id);
+  }
+
+  /** Whether this window is to be used without ever bringing it forward (the user's wish; a DevTools page never has to). */
+  private keptBehind(win: DesktopWindow): boolean {
+    return this.o.assist !== undefined && appsHidden() && !isCdpWindow(win);
   }
 
   /** The harness's own folder for this app, where it is given one (null: a test's driver). */
@@ -590,8 +600,10 @@ export class DesktopManager {
     if (!support.ok) throw new DesktopRunError("UNSUPPORTED", support.reason);
     return this.exclusive(id, signal, async (s) => {
       const { win } = await this.windowFor(id);
-      const r = await this.guard(this.o.driver.foreground(win));
-      if (!r.ok) throw new DesktopRunError("FOREGROUND", "could not bring the window to the front; nothing was done");
+      if (!this.keptBehind(win)) {
+        const r = await this.guard(this.o.driver.foreground(win));
+        if (!r.ok) throw new DesktopRunError("FOREGROUND", "could not bring the window to the front; nothing was done");
+      }
       return work(win, s);
     });
   }
@@ -706,7 +718,7 @@ export class DesktopManager {
               else if (chat !== null) marker = newMarker();
             }
             await this.keepOwnProject(id, win, folder, signal, (detail) => opts.onStage?.({ stage: "own project", ok: true, detail, ms: 0 }));
-            const done = await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, ...(marker !== null ? { marker } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
+            const done = await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, keepBehind: this.keptBehind(win), ...(marker !== null ? { marker } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
             // Which folder the chat was made in, so a chat of another folder is not continued later.
             if (this.worksOnFiles(id) && folder !== null && done.profile?.chat !== undefined) done.profile.chat = { ...done.profile.chat, folder };
             return done;
@@ -750,6 +762,8 @@ export class DesktopManager {
     try {
       result = await this.exclusive(id, signal, async (s) => {
         const found = await this.openWindow(id, s);
+        // Operating it like a person needs the window in front.
+        if (this.keptBehind(found.win)) throw new DesktopRunError("REFUSED", "this app can only be operated with its window in front, and apps are kept in the background; nothing was sent");
         await this.keepOwnProject(id, found.win, this.o.assist?.folder(id) ?? null, s, () => undefined);
         return humanLikeAsk(this.o.driver, found.win, prompt, { signal: s, assertDrivable: (w) => this.assertDrivable(id, found.exe, [w]), ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
       });
@@ -870,7 +884,7 @@ export class DesktopManager {
           const mode = await chooseMode(this.o.driver, win, asked, pick).catch(() => null);
           if (mode !== null) progress.push("mode " + mode);
         }
-        const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, onProgress: (line) => progress.push(line), newChatShortcut: !ownChat && opts.newChat === true ? shortcut : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
+        const learned = await converse(this.o.driver, win, prompt, { signal: s, profile, keepBehind: this.keptBehind(win), onProgress: (line) => progress.push(line), newChatShortcut: !ownChat && opts.newChat === true ? shortcut : null, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
         // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).
         this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: { ...chatMemory(marker), ...(this.worksOnFiles(id) && folder !== null ? { folder } : {}) } } : {}) });
         return learned.reply;

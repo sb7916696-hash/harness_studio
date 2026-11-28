@@ -112,6 +112,20 @@ describe("a new chat in an app that lists one per project", () => {
   });
 });
 
+describe("an app that shows its side bar a moment late", () => {
+  it("is given a few more looks before the open chat is used", async () => {
+    let looks = 0;
+    const pressed: string[] = [];
+    const driver = {
+      snapshot: async () => ({ seq: 1, hwnd: 1, title: "App", rect: window.rect, nodes: ++looks < 3 ? [box] : [box, at("n", "New chat", 40, "Hyperlink")], truncated: false, walked: 2 }),
+      invoke: async (_w: unknown, _s: number, id: string) => (pressed.push(id), id),
+      press: async () => undefined,
+    } as unknown as DesktopDriver;
+    expect((await ensureHarnessChat(driver, window, null, { settleMs: 0 })).state).toBe("new");
+    expect(pressed).toEqual(["n"]);
+  });
+});
+
 /** A chat window Windows will not bring forward: only its controls can be used. */
 function behind(takesButton: boolean) {
   const calls: string[] = [];
@@ -145,6 +159,16 @@ describe("a window Windows keeps behind another", () => {
     const got = await converse(app.driver, window, "Reply with exactly one word: PONG", { timing: quick });
     expect(got.reply).toContain("PONG");
     expect(app.calls).toEqual(["invoke behind"]);
+  });
+
+  it("is never brought forward when apps are kept in the background, even if Windows would allow it", async () => {
+    const app = behind(true);
+    let asked = 0;
+    app.driver.foreground = async () => (asked++, { ok: true, foreground: { hwnd: 1, pid: 1, exe: "x" } });
+    expect((await converse(app.driver, window, "Reply with exactly one word: PONG", { timing: quick, keepBehind: true })).reply).toContain("PONG");
+    expect(asked).toBe(0);
+    expect(app.calls).toEqual(["invoke behind"]);
+    await expect(converse(behind(false).driver, window, "Reply with exactly one word: PONG", { timing: quick, keepBehind: true })).rejects.toMatchObject({ code: "NEEDS_FRONT" });
   });
 
   it("is reported as refused when its controls cannot send, and the box is left empty", async () => {

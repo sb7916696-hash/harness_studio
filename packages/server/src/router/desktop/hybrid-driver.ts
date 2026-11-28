@@ -179,8 +179,8 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.uia.chooseFolder?.(window, folder) ?? Promise.resolve({ chosen: false });
   }
 
-  hideWindows(pids: number[], restore?: number): Promise<{ hidden: number }> {
-    return this.uia.hideWindows?.(pids, restore) ?? Promise.resolve({ hidden: 0 });
+  hideWindows(pids: number[], restore?: number, opts?: { behind?: boolean }): Promise<{ hidden: number }> {
+    return this.uia.hideWindows?.(pids, restore, opts) ?? Promise.resolve({ hidden: 0 });
   }
 
   wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {
