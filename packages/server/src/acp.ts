@@ -147,6 +147,14 @@ function logLine(prefix: string, text: string, max: number): void {
  */
 const INITIALIZE_MS = 150_000;
 
+
+/** The commands a text ends with, with nothing but space after them; none when the first is an echo of an earlier one. */
+export function closingCommands(text: string): string {
+  const tail = /(?:<tool_call>(?:(?!<tool_call>)[\s\S])*?<\/tool_call>\s*)+$/.exec(text.trimEnd());
+  if (tail === null || /(?:YOU:|`)\s*$/.test(text.slice(0, tail.index))) return "";
+  return tail[0];
+}
+
 export class AcpClient {
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -277,9 +285,9 @@ export class AcpClient {
   /** What the agent said since the last call, then forgotten: one prompt's answer in a long session. */
   takeOutput(): string {
     let out = this.output;
-    // Thoughts are not an answer: taken as one, a turn that did nothing read as a finished reply. Only commands an agent put in
-    // its reasoning count; the rest leaves the answer empty, which the router repairs or hands over.
-    if (out.trim() === "") out = (this.thoughts.match(/<tool_call>[\s\S]*?<\/tool_call>/g) ?? []).join("\n");
+    // Thoughts are not an answer: taken as one, a turn that did nothing read as a finished reply. Only commands the reasoning
+    // ENDS with count; one quoted along the way (an earlier step being thought over) must never run again.
+    if (out.trim() === "") out = closingCommands(this.thoughts);
     this.output = "";
     this.thoughts = "";
     return out;

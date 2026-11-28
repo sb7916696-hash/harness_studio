@@ -143,11 +143,16 @@ export function textModeReport(req: HarnessModelRequest, structured = false, may
 }
 
 const CALL = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
+/** What stands before a command on its line when it is only being quoted. */
+const QUOTED = /(?:YOU:|`)[ \t]*$|^[ \t]*(?:\d+\.|[-*])[ \t]+(?:[^<]*)$/;
 
 /** Splits a reply into the text and the commands in it. */
 export function parseReply(reply: string): { text: string; calls: Array<{ name: string; args: unknown }> } {
   const calls: Array<{ name: string; args: unknown }> = [];
-  const text = reply.replace(CALL, (_all, body: string) => {
+  const text = reply.replace(CALL, (_all, body: string, offset: number) => {
+    // A command quoted while talking about it ("YOU: …", inline code, a list entry) is an earlier step, not a new one.
+    const before = reply.slice(reply.lastIndexOf("\n", offset - 1) + 1, offset);
+    if (QUOTED.test(before)) return _all;
     try {
       const parsed = JSON.parse(body) as { name?: unknown; arguments?: unknown; input?: unknown };
       if (typeof parsed.name === "string") calls.push({ name: parsed.name, args: parsed.arguments ?? parsed.input ?? {} });

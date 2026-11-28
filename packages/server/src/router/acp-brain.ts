@@ -20,7 +20,7 @@ import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/provide
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { AcpClient, inside } from "../acp.js";
 import { acpCommand, agentEnv, OPENCODE_BRAIN_AGENT } from "../agents.js";
-import { parseReply, parseStructured, textModePrompt } from "./cli-text.js";
+import { parseReply, parseStructured, textModePrompt, isExample } from "./cli-text.js";
 import { createRunSandbox } from "./run-sandbox.js";
 
 /** Kinds of the agent's own tool requests that change nothing, so they are allowed. */
@@ -364,7 +364,9 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   const named = new Set(parsed.calls.map((c) => path.resolve(cwd, String((c.args as { file_path?: unknown } | null)?.file_path ?? ""))));
   // An agent that retries a refused change asks twice: the last whole write of a file counts, an identical edit once.
   const wanted = new Map(brain.proposed.splice(0).map((p) => [p.name === "Write" ? p.file : JSON.stringify(p.args), p]));
-  const calls = [...parsed.calls, ...[...wanted.values()].filter((p) => !named.has(path.resolve(cwd, p.file))).map((p) => ({ name: p.name, args: p.args }))];
+  const asked = [...parsed.calls, ...[...wanted.values()].filter((p) => !named.has(path.resolve(cwd, p.file))).map((p) => ({ name: p.name, args: p.args }))];
+  // The instructions' own example, "..." in place of a value, and the same command twice never run.
+  const calls = asked.filter((c, i) => !isExample(c) && asked.findIndex((o) => o.name === c.name && JSON.stringify(o.args) === JSON.stringify(c.args)) === i);
   if (said === "" && calls.length === 0) {
     yield { type: "error", error: { kind: "network", detail: "empty answer over ACP" } };
     return;

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { carriedRating, isNewPrompt, ongoingWork, slowPoints } from "../src/router/models.js";
 import { isConversation, ratePrompt } from "../src/router/rate.js";
-import { isExample } from "../src/router/cli-text.js";
+import { isExample, parseReply } from "../src/router/cli-text.js";
+import { closingCommands } from "../src/acp.js";
 
 const user = (text: string): CanonicalMessage => ({ id: "u" + text.length, role: "user", blocks: [{ kind: "text", text }] }) as CanonicalMessage;
 const acted: CanonicalMessage = { id: "a", role: "assistant", blocks: [{ kind: "tool_use", toolUseId: "t1", toolName: "Read", input: {} }] } as CanonicalMessage;
@@ -26,6 +27,22 @@ describe("a follow-up in work under way", () => {
   it("is not carried into a first message", () => {
     expect(ongoingWork([user("do the rest")])).toBe(false);
     expect(carriedRating([user("do the rest")], ratePrompt("do the rest")).level).toBe("easy");
+  });
+});
+
+describe("an earlier command quoted by the model", () => {
+  const old = '<tool_call>{"name":"Bash","arguments":{"command":"npm start"}}</tool_call>';
+
+  it("never runs again from an answer", () => {
+    expect(parseReply("YOU: " + old + "\nRESULT (ok): started").calls).toEqual([]);
+    expect(parseReply("2. I ran `" + old + "` earlier.").calls).toEqual([]);
+    expect(parseReply("Starting it now.\n" + old).calls).toHaveLength(1);
+  });
+
+  it("never runs from the model's reasoning unless the reasoning ends with it", () => {
+    expect(closingCommands("Earlier: " + old + " and it failed. Let me think.")).toBe("");
+    expect(closingCommands("I must write it.\nYOU: " + old)).toBe("");
+    expect(closingCommands("I will start it.\n" + old + "\n")).toContain("npm start");
   });
 });
 
