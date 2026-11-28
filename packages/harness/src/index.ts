@@ -64,6 +64,7 @@ export { type ModelLimitFailure, type ModelSwitch } from "./loop/agent-loop.js";
 export { copyInstallSkills, defaultDataDir, ensureGlobalHome, globalHomePaths, type GlobalHomePaths, type GlobalHomeReport } from "./global-home.js";
 export { skillRoots, type SkillRootSpec, scanSkillCatalog, type SkillHeader, type SkillBody, skillCatalogFromBodies } from "./skills/skills.js";
 export { initAgentsMd } from "./prompts/assembly.js";
+export { layoutSection, projectLayout } from "./context/project-layout.js";
 export { assembleSystemPrompt, type AssemblyOptions, type AssembledPrompt, type PromptMode, MODE_INSTRUCTIONS, collectEnvMeta, type EnvMeta, starterAgentsMd } from "./prompts/assembly.js";
 export { McpManager, type McpServerConfig, type StdioServerConfig, type HttpClientConfig, type McpServerStatus, type BridgedToolInfo, type McpServerHealth, type McpManagerOptions } from "./mcp/index.js";
 export { parseMcpServers, resolveSecretRefs, type SecretResolver, type McpServersMap } from "./mcp/config.js";

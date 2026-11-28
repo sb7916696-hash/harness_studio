@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { resolveShell } from "../shell.js";
 import { analyzeProjectStack, describeStack } from "../context/project-stack.js";
+import { layoutSection } from "../context/project-layout.js";
 import { describeServices, localServices } from "../context/local-services.js";
 import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.js";
 import { outputStyleSection } from "./output-styles.js";
@@ -150,6 +151,8 @@ export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
     ...(env.gitStatus !== undefined ? ["- git status (porcelain): " + env.gitStatus] : []),
   ];
   sections.push(envLines.join("\n"));
+  const layout = layoutSection(opts.workspaceRoot);
+  if (layout !== null) sections.push(layout);
 
   const skills = opts.skillBodies !== undefined ? skillCatalogFromBodies(opts.skillBodies.values()) : null;
   if (skills !== null) {

@@ -13,6 +13,7 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import { layoutSection } from "@harness-studio/harness";
 import { isBlocked } from "./blocked-models.js";
 import { APP_REGISTRY } from "../desktop-scan.js";
 import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-guard.js";
@@ -198,6 +199,8 @@ export interface RouteState {
   triedKeys?: Set<string>;
   /** The live task of the turn (session/live-task.ts), when the session records one. */
   live?: () => RouteLive | undefined;
+  /** The project's folders as the current attempt was told them (kept for its later steps). */
+  layout?: string;
   /** Times this prompt's step has waited for a resting model to come back. */
   waits?: number;
   resolve: Resolve;
@@ -928,7 +931,9 @@ export class ModelRouter {
           } else built = state.built;
         }
         const earlier = state.clarified !== undefined ? "The user's earlier request was:\n" + state.clarified + "\nYou asked them to clarify it; their newest message is the answer. Do the earlier request as clarified." : undefined;
-        const brief = [built?.text ?? state.brief, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
+        // Each model that takes the work is shown the folders as they are now, so it adds to that layout instead of making its own.
+        if (state.current === null || state.layout === undefined) state.layout = state.conversation === true ? "" : (layoutSection(cwd) ?? "");
+        const brief = [built?.text ?? state.brief, state.layout, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
         // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
         const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
