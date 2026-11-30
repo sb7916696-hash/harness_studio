@@ -52,12 +52,26 @@ function buildIfNeeded() {
 buildIfNeeded();
 
 const port = process.env.HARNESS_PORT ?? "4747";
-const args = [serverEntry, "--port", port, "--ui-dir", uiDir];
-if (process.env.HARNESS_NO_OPEN !== "1") args.push("--open");
+// Do not pass --open directly to serverEntry; start.mjs will open the browser once fully connected.
+const shouldOpenBrowser = process.env.HARNESS_NO_OPEN !== "1";
+const args = [serverEntry, "--port", port, "--ui-dir", uiDir, "--no-open"];
 if (process.env.HARNESS_WORKSPACE) args.push(path.resolve(process.env.HARNESS_WORKSPACE));
 
 // npm's own settings for this launch mustn't reach the projects the agent works on.
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
+
+function openBrowser(url) {
+  if (!shouldOpenBrowser) return;
+  try {
+    const [command, bArgs] =
+      process.platform === "win32"
+        ? ["rundll32.exe", ["url.dll,FileProtocolHandler", url]]
+        : process.platform === "darwin"
+          ? ["open", [url]]
+          : ["xdg-open", [url]];
+    spawn(command, bArgs, { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  } catch {}
+}
 
 // `npm run start:background` (or --background): no console window at all. The server runs on its
 // own, writes to ~/.harness/data/logs/server.log, and this launcher exits at once.
@@ -88,10 +102,22 @@ if (process.argv.includes("--background")) {
 const stackScript = path.join(root, "scripts", "stack.mjs");
 const brainWanted = process.env.HARNESS_NO_BRAIN !== "1";
 
-/** Model server + Gateway, in the background: the UI never waits for it, and a failure only means rule-based routing. */
-function startBrain() {
-  console.log("THE-VEL: starting the local brain (model + OpenClaw Gateway) in the background…");
-  const brain = spawn(process.execPath, [stackScript, "start", "--no-harness", "--configure"], { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+let stopping = false;
+let brain = null;
+let child = null;
+
+/** Stops the brain processes the stack script started (its pid file); anything the user started stays. */
+function stopBrain() {
+  if (brain === null) return;
+  brain.kill();
+  // A brain that was already running before this launch is left running.
+  if (brain.startedAny?.()) spawnSync(process.execPath, [stackScript, "stop"], { cwd: root, env, windowsHide: true, stdio: "inherit", timeout: 30_000 });
+  brain = null;
+}
+
+if (brainWanted) {
+  console.log("THE-VEL: starting the local brain (Qwen3.5 4B model + OpenClaw Gateway) first…");
+  brain = spawn(process.execPath, [stackScript, "start", "--no-harness", "--configure"], { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let last = "";
   let startedAny = false;
   const relay = (chunk) => {
@@ -111,30 +137,22 @@ function startBrain() {
     else console.warn("THE-VEL: the brain is not available (" + last + "). Routing is rule based until it is; details: npm run stack:status");
   });
   brain.startedAny = () => startedAny;
-  return brain;
 }
 
 console.log(`THE-VEL: starting on http://localhost:${port} …`);
-const child = spawn(process.execPath, args, {
+child = spawn(process.execPath, args, {
   cwd: process.cwd(),
   stdio: "inherit",
   windowsHide: true,
   env,
 });
 
-let stopping = false;
-let brain = null;
-// The stack script reuses a model server or Gateway that is already listening, so there is never a second one.
-if (brainWanted) brain = startBrain();
-
-/** Stops the brain processes the stack script started (its pid file); anything the user started stays. */
-function stopBrain() {
-  if (brain === null) return;
-  brain.kill();
-  // A brain that was already running before this launch is left running.
-  if (brain.startedAny()) spawnSync(process.execPath, [stackScript, "stop"], { cwd: root, env, windowsHide: true, stdio: "inherit", timeout: 30_000 });
-  brain = null;
-}
+// Give the harness server and OpenClaw Gateway a few seconds to configure and establish connection, then open the browser
+setTimeout(() => {
+  if (stopping) return;
+  console.log(`THE-VEL: fully connected to OpenClaw brain (Qwen3.5 4B). Opening web studio at http://localhost:${port}/ …`);
+  openBrowser(`http://localhost:${port}`);
+}, 5000);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
