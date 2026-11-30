@@ -7,7 +7,7 @@ import { describeActivity, readActivity } from "./activity.js";
 import { isCdpWindow } from "./cdp-driver.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type InsertMode, type UiaNode, type WindowSnapshot } from "./driver.js";
 import { fenced } from "./file-reply.js";
-import { chatMemory } from "./harness-chat.js";
+import { chatMemory, newChatControl } from "./harness-chat.js";
 import { chooseWindow, chromeNames, contentLines, extractReply, findInput, looksBusy, looksSent, looksSubmitting, matchInput, norm, refusalLine, sendButtons, signatureOf, type InputSignature } from "./heuristics.js";
 import type { DesktopProfile } from "./profiles.js";
 
@@ -190,12 +190,27 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   const stillBehind = (why: string): DesktopRunError | null => (refusedFront === null ? null : new DesktopRunError((refusedFront as DesktopRunError).code, (refusedFront as DesktopRunError).message + " (sending through its controls did not work: " + why + ")"));
   let snap = await stage("snapshot", () => readyWindow(driver, win, signal, opts.wake), (s) => s.nodes.length + " controls, " + contentLines(s.nodes).length + " text lines" + (s.truncated ? " (cut at the limit)" : ""));
 
+  const existingLines = contentLines(snap.nodes);
+  const occupiedWithOtherWork = existingLines.length > 3 && !existingLines.some(isOwnText);
   if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
     await stage("new chat", async () => {
       await guarded(driver.press(win, opts.newChatShortcut!));
       await sleep(1500, signal);
       snap = await guarded(driver.snapshot(win));
     }, () => "sent " + opts.newChatShortcut);
+  } else if (occupiedWithOtherWork) {
+    // App is already doing other work/session: find a New Chat control or press standard shortcut to isolate
+    await stage("isolate session", async () => {
+      const btn = newChatControl(snap.nodes, { hint: profile?.newChatButton });
+      if (btn !== undefined) {
+        await driver.invoke(win, snap.seq, btn.id, { background: true }).catch(() => undefined);
+      } else {
+        const fallbackShortcut = profile?.newChatShortcut ?? "ctrl+shift+o";
+        await guarded(driver.press(win, fallbackShortcut)).catch(() => undefined);
+      }
+      await sleep(1500, signal);
+      snap = await guarded(driver.snapshot(win));
+    }, () => "started new chat session to isolate from prior work in the app");
   }
 
   let input = inputIn(snap.nodes, profile);

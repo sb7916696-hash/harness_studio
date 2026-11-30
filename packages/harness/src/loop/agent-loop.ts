@@ -160,6 +160,7 @@ export class AgentLoop {
   history: CanonicalMessage[];
   /** number of compactions performed (spec 9 logical-view pointer for the UI) */
   compactedUpTo = 0;
+  private lastCompactionTurn = 0;
 
   private guard: LoopGuard;
   private readonly histSeq = new Map<string, number>();
@@ -755,11 +756,26 @@ export class AgentLoop {
       }
       await this.injectQueuedMessages();
       // budget (spec step 2): auto-compaction when the estimate passes the
-      // threshold (LLM summarizer when available, extractive fallback, spec 9)
+      // threshold (OpenCode-style tiered compression: dynamic tool pruning first, LLM summarization only if necessary)
       const overhead = this.overheadTokens();
-      const budget = checkBudget(this.requestMessages(), this.opts.model.contextWindow, this.config.budgetFraction, overhead, this.tokenRatio);
+      let reqMsgs = this.requestMessages();
+      let budget = checkBudget(reqMsgs, this.opts.model.contextWindow, this.config.budgetFraction, overhead, this.tokenRatio);
       let compacted = false;
+
+      // Tier 1: If budget exceeds threshold, try aggressive tool output pruning before destructive compaction
       if (budget.needsCompaction) {
+        const pruned = ageToolResults(reqMsgs, { keepRecentSteps: 2, successChars: 300, errorChars: 800 });
+        const prunedBudget = checkBudget(pruned, this.opts.model.contextWindow, this.config.budgetFraction, overhead, this.tokenRatio);
+        if (!prunedBudget.needsCompaction) {
+          reqMsgs = pruned as CanonicalMessage[];
+          budget = prunedBudget;
+        }
+      }
+
+      // Tier 2: Only perform full LLM compaction if pruning was insufficient AND cooldown period has passed
+      const turnsSinceCompaction = this._turnCount - this.lastCompactionTurn;
+      if (budget.needsCompaction && (this.lastCompactionTurn === 0 || turnsSinceCompaction >= 6)) {
+        this.lastCompactionTurn = this._turnCount;
         this.emit({
           type: "compaction.started",
           trigger: "auto",
@@ -794,7 +810,7 @@ export class AgentLoop {
             // From the first message compaction kept; the summary row is moved in front on reload.
             this.opts.store.setCompactedUpTo(this.opts.sessionId, this.compactionMark(summarySeq, comp.retained));
           } catch { /* logical pointer best-effort */ }
-      void this.opts.hooksRunner?.fire("PostCompact", {}).catch(() => undefined);
+          void this.opts.hooksRunner?.fire("PostCompact", {}).catch(() => undefined);
         }
         this.compactedUpTo++;
         compacted = true;
@@ -807,7 +823,7 @@ export class AgentLoop {
           retainedMessages: comp.retained.length,
         });
       }
-      // After compaction the meter shows what is left, not what there was.
+      // After compaction or tiered pruning the meter shows what is left, not what there was.
       const shown = compacted ? checkBudget(this.requestMessages(), this.opts.model.contextWindow, this.config.budgetFraction, overhead, this.tokenRatio) : budget;
       this.emit({
         type: "context.budget",
