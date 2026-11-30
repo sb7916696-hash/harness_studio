@@ -1,6 +1,6 @@
 {
   "_doc": "Registry of the GGUF models the local brain (llama-server on 127.0.0.1:8089) can serve. Used by start-llama-server.ps1 (-Model <name>) and scripts/live/model_eval.py. `default` is what start-botpsy-llama-server.ps1 (the launcher scripts/stack.mjs calls) starts when BRAIN_MODEL is not set. `sampler` = server-side defaults from the model card (the decision backend overrides temperature to 0 per request). `ctx` is a deliberate CPU budget (OpenClaw's brain-agent prompt is about 8k tokens). `default` is Qwen3.5 4B (measured winner); BotPsy 0.8B is the documented fallback (BRAIN_MODEL=botpsy-0.8b). Evidence for the default: docs/engineering/live/brain-model-selection.md.",
-  "default": "qwen3.5-4b",
+  "default": "botpsy-0.8b",
   "models": {
     "botpsy-0.8b": {
       "gguf": "D:\\models\\botpsy-0.8b\\botpsy-0.8b-q8_0.gguf",

@@ -154,7 +154,7 @@ async function brainProbe() {
   const r = await http("POST", GATEWAY_URL + "/tools/invoke", {
     headers: { authorization: "Bearer " + token },
     body: { tool: "decision_evaluate", agentId: "brain", args: { state: "Fix the failing login test in the auth module and explain the cause.", questions: GATEWAY_QUESTIONS } },
-    timeoutMs: 40000,
+    timeoutMs: 90000,
   });
   if (r.status === 0) return { state: "down", detail: r.error };
   if (r.status === 400 && /startup inspection/i.test(r.text)) return { state: "starting", detail: "agent still in startup inspection" };

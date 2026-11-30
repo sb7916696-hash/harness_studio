@@ -48,11 +48,11 @@ export interface OpenClawServiceDeps {
   startingBackoffMs?: number;
 }
 
-export const COLD_START_TIMEOUT_MS = 40_000;
+export const COLD_START_TIMEOUT_MS = 90_000;
 /** A timeout this long after the last answered decision may be a model server that was restarted: named `warming_up`, once. */
 export const COLD_IDLE_MS = 2 * 60_000;
 const WARMING_NOTE = "OpenClaw brain is warming up (warming_up: the model server is loading its prompt cache): rule-based routing used";
-export const WARM_UP_TIMEOUT_MS = 30_000;
+export const WARM_UP_TIMEOUT_MS = 90_000;
 /** The Gateway answers HTTP 400 "has not completed startup inspection" for about a minute after it starts. */
 export const STARTING_MAX_MS = 180_000;
 export const STARTING_BACKOFF_MS = 1_000;
