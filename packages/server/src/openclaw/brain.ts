@@ -11,11 +11,31 @@ import { errorPolicy, routePolicy, type ErrorDecision, type Facts, type PolicyDe
 export { RUBRIC_VERSION };
 
 /**
- * The Gateway answers HTTP 400 "Agent <id> has not completed startup inspection" for about a minute after it starts.
+ * The Gateway answers HTTP 400 "Agent <id> has not completed startup inspection" or connection/network
+ * errors while booting up in the background (which can take 30-90s).
  * That is "not ready yet", not a failure of the brain: the caller polls and uses the rule router meanwhile.
  */
 export function isStartingError(err: unknown): boolean {
-  return err instanceof OpenClawError && err.kind === "http" && err.status === 400 && /startup inspection/i.test(err.message);
+  if (err instanceof OpenClawError && err.kind === "http" && err.status === 400 && /startup inspection/i.test(err.message)) {
+    return true;
+  }
+  const msg = String((err as Error)?.message ?? err).toLowerCase();
+  if (
+    msg.includes("fetch failed") ||
+    msg.includes("econnrefused") ||
+    msg.includes("connect econnrefused") ||
+    msg.includes("bad gateway") ||
+    msg.includes("service unavailable") ||
+    msg.includes("gateway not ready") ||
+    msg.includes("socket hang up") ||
+    msg.includes("etimedout")
+  ) {
+    return true;
+  }
+  if (err instanceof OpenClawError && (err.kind === "network" || err.status === 502 || err.status === 503)) {
+    return true;
+  }
+  return false;
 }
 
 export interface BrainState {

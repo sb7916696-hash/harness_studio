@@ -73,7 +73,8 @@
         "\\.local\\bin\\"
       ],
       "mcpApp": "claude",
-      "cli": "claude-code"
+      "cli": "claude-code",
+      "desktop": { "capabilities": { "files": false }, "newChatShortcut": "ctrl+shift+o" }
     },
     {
       "id": "chatgpt",
@@ -85,7 +86,7 @@
       ],
       "cli": "codex",
       "notes": "Chat app. Codex CLI uses the same OpenAI login.",
-      "desktop": { "capabilities": { "files": false } }
+      "desktop": { "capabilities": { "files": false }, "newChatShortcut": "ctrl+shift+o" }
     },
     {
       "id": "codex-desktop",
@@ -112,7 +113,7 @@
         "\\google\\gemini\\"
       ],
       "notes": "Chat app; it has no programmatic interface.",
-      "desktop": { "capabilities": { "files": false } }
+      "desktop": { "capabilities": { "files": false }, "newChatShortcut": "ctrl+shift+o" }
     },
     {
       "id": "copilot",
@@ -176,11 +177,13 @@
       "kind": "gui",
       "match": [
         "opencode-aidesktop",
-        "opencode desktop"
+        "opencode desktop",
+        "opencode.exe",
+        "\\opencode\\"
       ],
       "cli": "opencode",
       "notes": "The desktop app of OpenCode. Its command-line agent, opencode, is the way THE-VEL reaches it.",
-      "desktop": { "capabilities": { "files": true } }
+      "desktop": { "capabilities": { "files": true }, "newChatShortcut": "ctrl+shift+o" }
     },
     {
       "id": "zed",

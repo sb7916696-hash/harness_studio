@@ -3,7 +3,7 @@
  * are not typed into whenever the app offers a way to start a new one. Generic: nothing here names an app.
  */
 import type { DesktopDriver, DesktopWindow, UiaNode } from "./driver.js";
-import { contentLines, norm } from "./heuristics.js";
+import { contentLines, findInput, norm } from "./heuristics.js";
 import type { ControlHint } from "./profiles.js";
 
 export interface ChatMemory {
@@ -21,7 +21,7 @@ export interface ChatMemory {
  */
 export type ChatState = "kept" | "reopened" | "new" | "current";
 
-export const NEW_CHAT_CONTROL = /new (chat|conversation|session|thread)|^new$|start (a )?new (chat|conversation)/i;
+export const NEW_CHAT_CONTROL = /(^|\b)(new|start|create)(\s+a)?\s+(chat|conversation|session|thread|topic)\b|^new$|^\+$|^plus$|^start\b|ask (gemini|chatgpt|claude|copilot)/i;
 /** A new-chat control that belongs to one project ("New chat in shop"): the group is the project's name. */
 const NEW_CHAT_IN = /new (?:chat|conversation|session|thread) (?:in|for) (.+)$/i;
 
@@ -95,6 +95,18 @@ export async function ensureHarnessChat(
   }
   const hint = opts.newChatHint;
   let control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+
+  // If new chat button is not found, check if a menu or sidebar toggle button is present to expand it
+  if (control === undefined) {
+    const toggle = find((n) => CLICKABLE.has(n.type) && /(main )?menu|toggle (side|nav)|expand (side|nav)|sidebar/i.test(norm(n.name)));
+    if (toggle !== undefined) {
+      await driver.invoke(win, snap.seq, toggle.id, { background: true }).catch(() => undefined);
+      await settle();
+      snap = await driver.snapshot(win);
+      control = newChatControl(snap.nodes, { hint, folder: opts.folder });
+    }
+  }
+
   // An app that has just started shows its message box before its side bar: the control is looked for a few more times.
   for (let look = 0; control === undefined && look < MORE_LOOKS && (opts.newChatShortcut ?? "") === "" && !perProject(snap.nodes); look++) {
     await settle();
@@ -102,12 +114,25 @@ export async function ensureHarnessChat(
     if (memory !== null && opts.fresh !== true && isOpen(snap.nodes, memory)) return { state: "kept" };
     control = newChatControl(snap.nodes, { hint, folder: opts.folder });
   }
-  if (control !== undefined) await driver.invoke(win, snap.seq, control.id, { background: true });
-  // Projects, but none of them the harness's: whatever is open is the user's, and no shortcut is tried.
-  else if (perProject(snap.nodes)) return { state: "current", occupied: true };
-  else if (opts.newChatShortcut != null && opts.newChatShortcut !== "") await driver.press(win, opts.newChatShortcut);
-  // "occupied": the open chat already holds a conversation, which can only be the user's.
-  else return { state: "current", occupied: contentLines(snap.nodes).length > OCCUPIED_LINES };
+
+  if (control !== undefined) {
+    await driver.invoke(win, snap.seq, control.id, { background: true });
+  } else if (perProject(snap.nodes)) {
+    return { state: "current", occupied: true };
+  } else if (opts.newChatShortcut != null && opts.newChatShortcut !== "") {
+    await driver.press(win, opts.newChatShortcut);
+  } else {
+    // Try standard fallback shortcuts used by desktop AI apps (ChatGPT, Gemini, Claude, Copilot)
+    await driver.press(win, "ctrl+shift+o").catch(() => undefined);
+    await settle();
+    snap = await driver.snapshot(win);
+    const hasInput = findInput(snap.nodes) !== null;
+    const lines = contentLines(snap.nodes);
+    if (hasInput && lines.length <= OCCUPIED_LINES) {
+      return { state: "new" };
+    }
+    return { state: "current", occupied: lines.length > OCCUPIED_LINES };
+  }
   await settle();
   snap = await driver.snapshot(win);
   return { state: "new", ...(control !== undefined ? { control } : {}) };

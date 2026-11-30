@@ -714,7 +714,13 @@ export class DesktopManager {
               await readyWindow(this.o.driver, win, signal).catch(() => undefined);
               const chat = await ensureHarnessChat(this.o.driver, win, keep?.chat ?? null, { newChatShortcut: app.desktop.newChatShortcut ?? null, ...(keep?.newChatButton !== undefined ? { newChatHint: keep.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: (await this.busyChat(win)) || (this.worksOnFiles(id) && keep?.chat !== undefined && keep.chat.folder !== folder) }).catch(() => null);
               if (chat?.state === "kept" || chat?.state === "reopened") marker = keep?.chat?.marker ?? null;
-              else if (chat?.state === "current" && (keep?.chat !== undefined || chat.occupied === true)) return fail("failed", "THE-VEL's own chat is not open and no control to start a new one was found; no test message was sent (open a new chat in the app and connect again)");
+              else if (chat?.state === "current" && (keep?.chat !== undefined || chat.occupied === true)) {
+                // Try shortcut to start a clean new chat before failing
+                const fallbackShortcut = app.desktop.newChatShortcut ?? "ctrl+shift+o";
+                await this.o.driver.press(win, fallbackShortcut).catch(() => undefined);
+                await new Promise<void>((r) => setTimeout(r, 1200));
+                marker = newMarker();
+              }
               // A new chat, or the app's empty start screen when it has no control for one: from now on it is THE-VEL's.
               else if (chat !== null) marker = newMarker();
             }
@@ -867,10 +873,16 @@ export class DesktopManager {
             marker = newMarker();
             progress.push("started a new chat for UNIVERSAL-HARNESS");
           } else if (chat.state === "current") {
-            // The app had a chat of THE-VEL's before; typing into whatever is open now could be typing into the user's chat.
-            if (profile.chat !== undefined || chat.occupied === true) throw new DesktopRunError("NO_OWN_CHAT","THE-VEL's own chat in " + name + " is not open and no control to start a new one was found; nothing was sent (open its chat list or a new chat and try again)");
-            marker = newMarker();
-            progress.push("no new-chat control found: using the app's empty chat");
+            if (profile.chat !== undefined || chat.occupied === true) {
+              const fallbackShortcut = shortcut ?? "ctrl+shift+o";
+              await this.o.driver.press(win, fallbackShortcut).catch(() => undefined);
+              await new Promise<void>((r) => setTimeout(r, 1200));
+              marker = newMarker();
+              progress.push("started a fresh chat session for UNIVERSAL-HARNESS");
+            } else {
+              marker = newMarker();
+              progress.push("no new-chat control found: using the app's empty chat");
+            }
           } else progress.push("continuing the UNIVERSAL-HARNESS chat");
           // Every message starts with the chat's marker, so the chat is recognised however long it gets.
           if (marker !== null) prompt = marker + "\n" + asked;

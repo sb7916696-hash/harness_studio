@@ -114,13 +114,36 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
   // An app or DevTools page that has just been started shows its title or a loading frame: wait adaptively (up to ~60-90 s) instead of giving up after a few seconds.
-  const maxAttempts = win.className === "Chrome_CDP" ? 90 : 60;
+  const maxAttempts = win.className === "Chrome_CDP" ? 90 : 75;
+  const CLICKABLE = new Set(["Button", "MenuItem", "Hyperlink", "ListItem"]);
+  const LOADING_REGEX = /\b(loading|connecting|starting up|please wait|setting up|launching|hang tight)\b/i;
+  const RETRY_REGEX = /\b(retry|try again|reload|reconnect|keep trying)\b/i;
+  const NETWORK_ERR_REGEX = /\b(internet|network|offline|trouble connecting|connection lost|no connection)\b/i;
+
   for (let i = 0; i < maxAttempts; i++) {
     checkStop(signal);
     snap = await guarded(driver.snapshot(win));
-    // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
     const own = norm(snap.title);
-    if (contentLines(snap.nodes).some((l) => norm(l) !== own) || findInput(snap.nodes) !== null) return snap;
+    const lines = contentLines(snap.nodes).filter((l) => norm(l) !== own);
+    const hasInput = findInput(snap.nodes) !== null;
+
+    // Check for network drop or retry buttons (e.g. slow connection prompts)
+    const retryBtn = snap.nodes.find((n) => CLICKABLE.has(n.type) && n.enabled && RETRY_REGEX.test(norm(n.name)));
+    if (retryBtn !== undefined && lines.some((l) => NETWORK_ERR_REGEX.test(l) || RETRY_REGEX.test(l))) {
+      await driver.invoke(win, snap.seq, retryBtn.id, { background: true }).catch(() => undefined);
+      await sleep(1200, signal);
+      continue;
+    }
+
+    // If an editable message box is present, the app has mounted its chat UI
+    if (hasInput) return snap;
+
+    // If still in a loading state or only showing a splash screen, keep polling adaptively
+    const stillLoading = lines.some((l) => LOADING_REGEX.test(l));
+    if (!stillLoading && lines.length >= 3) {
+      return snap;
+    }
+
     // Chromium builds its accessibility tree only when something asks for it: ask once (what a screen reader does), then look again.
     if (i === 1 && wake !== undefined) await wake().catch(() => undefined);
     await sleep(700, signal);
