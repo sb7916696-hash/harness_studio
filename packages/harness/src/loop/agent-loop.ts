@@ -172,6 +172,7 @@ export class AgentLoop {
   private toolCallsThisRun = 0;
   private claimChallenged = false;
   private rejectedToolCalls = 0;
+  private streamRetries = 0;
   private modelSwitches = 0;
   private emptyReplies = 0;
   /** Times in a row the model stopped with work left and was asked to carry on. */
@@ -686,6 +687,7 @@ export class AgentLoop {
     this.toolCallsThisRun = 0;
     this.claimChallenged = false;
     this.rejectedToolCalls = 0;
+    this.streamRetries = 0;
     this.shrinksThisRun = 0;
     this.modelSwitches = 0;
     this.emptyReplies = 0;
@@ -1008,6 +1010,12 @@ export class AgentLoop {
         continue;
       }
 
+      if (streamError && !this.signal.aborted && this.streamRetries < 2 && TRANSIENT_STREAM_ERR.test(streamError)) {
+        this.streamRetries++;
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+
       if (streamError && !this.signal.aborted && this.moveOn(streamError)) continue;
 
       if (streamError && !this.signal.aborted) {
@@ -1199,7 +1207,8 @@ const MAX_CARRY_ON = 3;
 const UNREAD_NOTE = "Note from the harness: another command in your reply could not be read, so it did NOT run (the one still shown as text). Send it again as a proper tool call, with line breaks inside strings written as \\n.";
 /** Every model in a role's list failing in turn ends here, rather than going round forever. */
 const MAX_MODEL_SWITCHES = 8;
-const REJECTED_TOOL_CALL = /tool call validation failed|tool_use_failed|failed to call a function|not in request\.tools/i;
+const TRANSIENT_STREAM_ERR = /timeout|ECONNRESET|ECONNREFUSED|socket hang up|fetch failed|502|503|504|network/i;
+const REJECTED_TOOL_CALL = /tool[ _]?call[ _]?(?:validation[ _]?)?failed|tool_use_failed|failed to call a function|not in request\.tools|invalid[ _]?tool[ _]?call|malformed[ _]?tool|schema validation error|unrecognized tool/i;
 const MAX_REJECTED_TOOL_CALLS = 3;
 const HARNESS_REMINDER_OPEN = "<harness_reminder>\n";
 const HARNESS_REMINDER_CLOSE = "\n</harness_reminder>";

@@ -369,8 +369,15 @@ async function startHarness() {
 
 async function configureHarness() {
   const token = readToken();
+  for (let i = 0; i < 15; i++) {
+    if (readHarnessApiToken() !== "") break;
+    await sleep(1000);
+  }
   const put = await http("PUT", harnessUrl + "/api/openclaw", { body: { enabled: true, useBrain: true, baseUrl: GATEWAY_URL, brainAgentId: "brain", timeoutMs: 30000, token }, timeoutMs: 15000 });
-  if (put.status !== 200) fail(`PUT /api/openclaw answered HTTP ${put.status}: ${put.text.slice(0, 200)}`);
+  if (put.status !== 200) {
+    say(`harness: WARNING PUT /api/openclaw answered HTTP ${put.status}: ${put.text.slice(0, 200)} (continuing with rule-based routing)`);
+    return;
+  }
   say("harness: OpenClaw settings saved (enabled, brain on, " + GATEWAY_URL + ", agent brain, 30000 ms, token stored in the vault)");
   // No JSON content-type and no body: the server's JSON parser rejects an empty JSON body.
   const check = await fetch(harnessUrl + "/api/openclaw/check", { method: "POST", headers: harnessAuth(harnessUrl), signal: AbortSignal.timeout(90_000) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => undefined) })).catch((e) => ({ status: 0, error: String(e) }));

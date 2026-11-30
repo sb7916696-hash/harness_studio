@@ -149,6 +149,41 @@ export function gitBashPs(bashFile: string): string {
 
 let cached: ShellInfo | null = null;
 
+/**
+ * Automatically discovers common system tools (MySQL, PostgreSQL, MariaDB, etc.)
+ * on Windows and augments PATH so database CLIs and system tools run seamlessly.
+ */
+export function getAugmentedSystemPath(currentPath: string = process.env.PATH ?? ""): string {
+  if (!isWindows()) return currentPath;
+  const commonSystemDirs: string[] = [
+    "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin",
+    "C:\\Program Files\\MySQL\\MySQL Server 8.0\\bin",
+    "C:\\Program Files\\MySQL\\MySQL Shell 8.4\\bin",
+    "C:\\Program Files\\MySQL\\MySQL Shell 8.0\\bin",
+    "C:\\xampp\\mysql\\bin",
+    "C:\\laragon\\bin\\mysql\\mysql-8.0.30-winx64\\bin",
+    "C:\\Program Files\\MariaDB 11.4\\bin",
+    "C:\\Program Files\\MariaDB 10.11\\bin",
+    "C:\\Program Files\\PostgreSQL\\17\\bin",
+    "C:\\Program Files\\PostgreSQL\\16\\bin",
+    "C:\\Program Files\\PostgreSQL\\15\\bin",
+    "C:\\Program Files\\MongoDB\\Server\\7.0\\bin",
+    "C:\\Program Files\\MongoDB\\Server\\6.0\\bin",
+    "C:\\Program Files\\Redis",
+  ];
+  const paths = currentPath.split(";").filter(Boolean);
+  const pathSet = new Set(paths.map((p) => p.toLowerCase()));
+  for (const dir of commonSystemDirs) {
+    try {
+      if (fs.existsSync(dir) && !pathSet.has(dir.toLowerCase())) {
+        paths.push(dir);
+        pathSet.add(dir.toLowerCase());
+      }
+    } catch { /* ignore inaccessible directories */ }
+  }
+  return paths.join(";");
+}
+
 export function resolveShell(): ShellInfo {
   if (cached !== null) return cached;
   if (!isWindows()) cached = SH;

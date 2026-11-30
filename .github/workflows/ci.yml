@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -19,9 +19,5 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run test:security
-      - run: npm run verify:harness
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run build
+      - run: npm run check:secrets

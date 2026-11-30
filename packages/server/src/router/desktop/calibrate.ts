@@ -110,11 +110,12 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-/** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) to have one. */
+/** A snapshot that waits for an app that builds its accessibility tree lazily (Chromium does) or is loading to have one. */
 export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, signal?: AbortSignal, wake?: () => Promise<unknown>): Promise<WindowSnapshot> {
   let snap: WindowSnapshot | null = null;
-  // A DevTools page that has just been started (an app launched a moment ago) shows its title or a loading frame for several seconds: with nothing readable on it, wait longer (about a minute) instead of giving up after 4 s.
-  for (let i = 0; i < 6 || (i < 85 && win.className === "Chrome_CDP"); i++) {
+  // An app or DevTools page that has just been started shows its title or a loading frame: wait adaptively (up to ~60-90 s) instead of giving up after a few seconds.
+  const maxAttempts = win.className === "Chrome_CDP" ? 90 : 60;
+  for (let i = 0; i < maxAttempts; i++) {
     checkStop(signal);
     snap = await guarded(driver.snapshot(win));
     // The window's own title (an Edge or Electron title bar) is not content: a window with nothing else is not readable.
@@ -124,7 +125,7 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
     if (i === 1 && wake !== undefined) await wake().catch(() => undefined);
     await sleep(700, signal);
   }
-  throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: " + (win.className === "Chrome_CDP" ? "the DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.");
+  throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: " + (win.className === "Chrome_CDP" ? "the DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may still be loading, or it may draw its own interface or keep it from accessibility tools. Nothing was typed.");
 }
 
 const FOREGROUND_TRIES = 6;
@@ -198,6 +199,16 @@ export async function converse(driver: DesktopDriver, win: DesktopWindow, prompt
   }
 
   let input = inputIn(snap.nodes, profile);
+  if (input === null) {
+    // If the window opened but the chatbox is still mounting or loading over slow internet/system load, wait adaptively up to 45s
+    const inputUntil = Date.now() + 45_000;
+    while (input === null && Date.now() < inputUntil) {
+      checkStop(signal);
+      await sleep(800, signal);
+      snap = await guarded(driver.snapshot(win));
+      input = inputIn(snap.nodes, profile);
+    }
+  }
   if (input === null) throw new DesktopRunError("NO_INPUT", "no message box found in the window: nothing was typed");
   const choice = findInput(snap.nodes);
   const signature: InputSignature = profile?.input ?? (choice !== null && choice.node.id === input.id ? signatureOf(choice) : { type: input.type, automationId: input.automationId, name: input.name, className: input.className, multiline: input.rect[3] - input.rect[1] >= 40 });

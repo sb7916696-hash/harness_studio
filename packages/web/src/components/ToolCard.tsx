@@ -54,6 +54,7 @@ function statusTone(state: ToolPart["state"]): {
 export function ToolCard({ part, workspace }: { part: ToolPart; workspace: string | null }) {
   const busy = useSession((s) => s.busy);
   const abort = useSession((s) => s.abort);
+  const moveToBackground = useSession((s) => s.moveToBackground);
   const kind = toolKind(part.name);
   const target = primaryTarget(part.name, part.input, workspace) || targetFromPartialArgs(part.rawArgs, workspace);
   const meta = toolMeta(part.name, part.input);
@@ -169,14 +170,25 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                 <span className="truncate">{String((part.input as { command?: unknown } | null)?.command ?? "")}</span>
                 <CopyButton text={String((part.input as { command?: unknown } | null)?.command ?? "")} className="ml-auto shrink-0" />
                 {part.state === "running" && busy && (
-                  <button
-                    type="button"
-                    onClick={() => void abort()}
-                    className="ml-auto inline-flex items-center gap-1 rounded-sm border border-line px-1 text-[10px] text-danger hover:bg-surface-2"
-                    data-testid="tool-stop"
-                  >
-                    <Icon name="stop" size={9} /> Stop
-                  </button>
+                  <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void moveToBackground()}
+                      className="inline-flex items-center gap-1 rounded-sm border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/20 transition-colors"
+                      data-testid="tool-background"
+                      title="Move this running command to the background and continue"
+                    >
+                      <Icon name="play" size={9} /> Run in background
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void abort()}
+                      className="inline-flex items-center gap-1 rounded-sm border border-line px-1 text-[10px] text-danger hover:bg-surface-2"
+                      data-testid="tool-stop"
+                    >
+                      <Icon name="stop" size={9} /> Stop
+                    </button>
+                  </div>
                 )}
               </div>
               <CopyBox text={part.output}>
@@ -195,6 +207,20 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                 )}
               </pre>
               </CopyBox>
+              {part.state === "running" && busy && (
+                <div className="mt-2 flex items-center justify-end gap-2 border-t border-line/60 pt-1.5">
+                  <span className="text-[10px] text-faint">Command is running:</span>
+                  <button
+                    type="button"
+                    onClick={() => void moveToBackground()}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/20 transition-colors shadow-xs"
+                    data-testid="tool-run-in-background-bottom"
+                    title="Move this running command to the background and continue the session"
+                  >
+                    <Icon name="play" size={10} /> Run in background
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <ToolTextBody part={part} />

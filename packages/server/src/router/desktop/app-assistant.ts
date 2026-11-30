@@ -17,6 +17,7 @@ const WAYS_FORWARD: RegExp[] = [
   /^(choose|select|pick|browse( for)?|open|add) (a |the )?(folder|project|directory|workspace)(\.\.\.|…)?$/i,
   /^(new|add|create|open) (project|workspace)(\.\.\.|…)?$/i,
   /^(new|start( a)? new|start( a)?) (chat|conversation|session|thread)$/i,
+  /^(retry|try again|reload|refresh|reconnect|keep trying)$/i,
   /^(not now|maybe later|skip( for now)?|got it|dismiss|close|ok|okay|done|continue|next|get started|start|back to (chat|home)|home)$/i,
 ];
 const CLICKABLE = new Set(["Button", "MenuItem", "Hyperlink", "ListItem", "SplitButton"]);

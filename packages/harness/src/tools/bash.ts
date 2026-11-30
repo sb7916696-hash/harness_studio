@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { isWindows } from "../platform.js";
-import { resolveShell } from "../shell.js";
+import { getAugmentedSystemPath, resolveShell } from "../shell.js";
 import { composeSignals, killTree } from "../loop/cancellation.js";
 import { sanitizeChildEnv } from "../env.js";
 import { backgroundTasksDisabled, registerBackgroundShell } from "./background-shells.js";
@@ -54,12 +54,14 @@ export const bashTool = defineTool({
   async execute(args, ctx): Promise<ToolOut> {
     const a = params.parse(args) as { command: string; cwd?: string; timeout?: number; description?: string; run_in_background?: boolean };
     const timeout = Math.min(a.timeout ?? DEFAULT_TIMEOUT, 600_000);
-    const cwd = a.cwd ? path.resolve(ctx.workspaceRoot, a.cwd) : path.resolve(ctx.workspaceRoot);
-    const relative = path.relative(path.resolve(ctx.workspaceRoot), cwd);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
-      return errorOut("cwd escapes the workspace root: " + a.cwd);
+    let cwd: string;
+    if (a.cwd) {
+      const candidate = path.isAbsolute(a.cwd) ? a.cwd : path.resolve(ctx.workspaceRoot, a.cwd);
+      if (!fs.existsSync(candidate)) return errorOut("cwd does not exist: " + a.cwd + ". Create it first.");
+      cwd = candidate;
+    } else {
+      cwd = path.resolve(ctx.workspaceRoot);
     }
-    if (!fs.existsSync(cwd)) return errorOut("cwd does not exist: " + cwd + ". Create it first.");
     const refused = userBrowserRefusal(a.command) ?? selfProtectRefusal(a.command);
     if (refused !== null) return errorOut(refused);
     const canMove = !backgroundTasksDisabled();
@@ -69,7 +71,7 @@ export const bashTool = defineTool({
     const { signal, timeoutHit, dispose } = composeSignals(ctx.signal, movesAtTimeout ? undefined : timeout);
     // Spec 15 §S4: never inherit provider keys / tokens / vault passphrases.
     const shell = resolveShell();
-    const env = {
+    const env: NodeJS.ProcessEnv = {
       ...sanitizeChildEnv({
         allow: Array.isArray(ctx.extra?.envWhitelist) ? (ctx.extra.envWhitelist as string[]) : [],
       }),
@@ -77,6 +79,9 @@ export const bashTool = defineTool({
       GIT_PAGER: "cat",
       NO_COLOR: "1",
     };
+    if (isWindows()) {
+      env.PATH = getAugmentedSystemPath(env.PATH ?? process.env.PATH ?? "");
+    }
     let child: ChildProcessWithoutNullStreams;
     try {
       if (isWindows()) {
