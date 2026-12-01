@@ -374,13 +374,14 @@ export class DesktopManager {
   /** After a start: waits until the app shows a window (an app opens its debugging port before its window). */
   private async waitForWindow(id: string, signal: AbortSignal): Promise<{ win: DesktopWindow; exe: string }> {
     const deadline = Date.now() + (this.o.openWaitMs ?? OPEN_WAIT_MS);
-    for (;;) {
+    for (let attempt = 0; ; attempt++) {
       try {
         return await this.windowFor(id);
       } catch (e) {
         if (!(e instanceof DesktopRunError) || e.code !== "NOT_RUNNING" || Date.now() >= deadline || signal.aborted) throw e;
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, 500));
+      const delayMs = attempt < 10 ? 200 : 400;
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
     }
   }
 

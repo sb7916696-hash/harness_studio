@@ -33,7 +33,7 @@ export interface Timing {
   replyTimeoutMs: number;
   settleMs: number;
 }
-export const DEFAULT_TIMING: Timing = { pollMs: 500, quietMs: 2500, replyTimeoutMs: 300_000, settleMs: 1500 };
+export const DEFAULT_TIMING: Timing = { pollMs: 300, quietMs: 1500, replyTimeoutMs: 300_000, settleMs: 800 };
 
 /** Reads a reply that UI Automation shows no text for (clipboard copy, OCR). `baseline` runs before the send; `read` while waiting for the reply. */
 export interface AltReader {
@@ -144,9 +144,10 @@ export async function readyWindow(driver: DesktopDriver, win: DesktopWindow, sig
       return snap;
     }
 
-    // Chromium builds its accessibility tree only when something asks for it: ask once (what a screen reader does), then look again.
-    if (i === 1 && wake !== undefined) await wake().catch(() => undefined);
-    await sleep(700, signal);
+    // Chromium builds its accessibility tree only when something asks for it: ask immediately if empty, then poll adaptively.
+    if (i === 0 && wake !== undefined) await wake().catch(() => undefined);
+    const delayMs = i < 5 ? 200 : i < 15 ? 350 : 600;
+    await sleep(delayMs, signal);
   }
   throw new DesktopRunError("NOT_INSPECTABLE", "not inspectable: " + (win.className === "Chrome_CDP" ? "the DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + (snap?.nodes.length ?? 0) + " controls). It may still be loading, or it may draw its own interface or keep it from accessibility tools. Nothing was typed.");
 }
