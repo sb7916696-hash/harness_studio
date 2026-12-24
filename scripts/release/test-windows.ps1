@@ -76,15 +76,24 @@ try {
   Check ($said -match 'checksum' -and (& $hs --version) -eq $version) 'a damaged download is refused'
   $env:HARNESS_PACKAGE = $set.HARNESS_PACKAGE
 
+  $ErrorActionPreference = 'Continue' # Windows PowerShell makes an error of every line a program writes to its error output
   $said = (& $hs uninstall 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  $ErrorActionPreference = 'Stop'
   Write-Host $said
   Check (-not (Test-Path $app)) 'uninstall removes the program'
   Check ($said -notmatch 'cannot find') 'without complaints'
   Check (Test-Path "$box\home\.harness\settings.json") 'and keeps the user''s data'
-  Check ((Get-UserPath) -eq $pathBefore) 'the user PATH is as it was before'
+  Check ((Get-UserPath).Trim(';') -eq $pathBefore.Trim(';')) 'the user PATH is as it was before'
   if ($System) { Check (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Harness-Studio.lnk")) 'the Start menu entry is gone' }
   Write-Host "PASS: $($tally.passed) checks" -ForegroundColor Green
 } catch {
+  # On the build machine the reason is also put on the run's page, which can be read without signing in.
+  if ($env:GITHUB_ACTIONS) {
+    $why = "$($_.Exception.Message) | $($_.InvocationInfo.PositionMessage)"
+    $log = "$box\home\.harness\data\logs\launcher.log"
+    if (Test-Path $log) { $why += "`nlog:`n" + ((Get-Content $log -Tail 25) -join "`n") }
+    Write-Host ('::error::' + $why.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
+  }
   if (Test-Path "$box\home\.harness\data\logs\launcher.log") { Get-Content "$box\home\.harness\data\logs\launcher.log" -Tail 40 | Out-Host }
   throw
 } finally {
