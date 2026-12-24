@@ -168,10 +168,43 @@ export class OpenAICompatAdapter implements ProviderAdapter {
         `${this.options.profile.baseUrl.replace(/\/$/, "")}/models`,
         this.headers(key),
       );
-      return { ok: res.ok, latencyMs: Date.now() - started, error: res.ok ? undefined : `HTTP ${res.status}` };
+      if (!res.ok) return { ok: false, latencyMs: Date.now() - started, error: `HTTP ${res.status}` };
+      if (key && (await this.listIsPublic())) {
+        const refused = await this.keyRefused(key, res);
+        if (refused !== null) return { ok: false, latencyMs: Date.now() - started, error: refused };
+      }
+      return { ok: true, latencyMs: Date.now() - started };
     } catch (err) {
       return { ok: false, latencyMs: Date.now() - started, error: String(err).slice(0, 200) };
     }
+  }
+
+  /** Some providers (NVIDIA, Hugging Face…) list their models to anyone, so the list proves nothing about a key. */
+  private async listIsPublic(): Promise<boolean> {
+    const res = await probeOpenAIStyle(`${this.options.profile.baseUrl.replace(/\/$/, "")}/models`, this.headers(null)).catch(() => null);
+    await res?.body?.cancel().catch(() => undefined);
+    return res?.ok === true;
+  }
+
+  /** The smallest possible chat call, on a few listed models: "HTTP 401/403" when the key is refused, else null. */
+  private async keyRefused(key: string, list: Response): Promise<string | null> {
+    const body = (await list.json().catch(() => null)) as { data?: CompatModelRow[] } | CompatModelRow[] | null;
+    const rows = Array.isArray(body) ? body : (body?.data ?? []);
+    const ids = rows.map((m) => m.id).filter((id): id is string => typeof id === "string");
+    const small = ids.filter((id) => /mini|small|nano|lite|flash|8b|instant/i.test(id));
+    // An empty list (AI21 shows that to anyone) proves nothing either: a made-up model still gets the key judged.
+    for (const model of ids.length === 0 ? ["key-check"] : [...new Set([...small, ...ids])].slice(0, 3)) {
+      const res = await fetch(`${this.options.profile.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { ...this.headers(key), "content-type": "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      await res.body?.cancel().catch(() => undefined);
+      if (res.status === 401 || res.status === 403) return `HTTP ${res.status}`;
+      if (res.ok || res.status === 402 || res.status === 429) return null;
+    }
+    return null;
   }
 
   async *stream(

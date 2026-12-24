@@ -2,8 +2,8 @@
  * The Universal Router's brain key.
  *
  * The router needs one model API key to classify each prompt and reach the apps on this computer.
- * The user pastes a single key; they do not pick a provider. The server works out which provider the
- * key belongs to by trying the ones it could be, and only a key some provider accepts unlocks Routing.
+ * The user pastes a single key. The server reads from the key's shape which provider it belongs to;
+ * the list lets the user say it instead. Only a key its provider accepts unlocks Routing.
  * Until then every Routing setting stays locked and nothing is routed.
  */
 import { useEffect, useRef, useState } from "react";
@@ -12,26 +12,6 @@ import { errorText, useApp } from "../store/app";
 import { Icon } from "./icons";
 
 const LOCALSTORAGE_KEY = "hs.routerKeyAsked";
-
-/** Friendly names for the providers the key could turn out to be. */
-const PROVIDER_LABELS: Record<string, string> = {
-  gemini: "Google Gemini",
-  google: "Google Gemini",
-  groq: "Groq",
-  openrouter: "OpenRouter",
-  opencode: "OpenCode",
-  openai: "OpenAI",
-  anthropic: "Anthropic",
-  deepseek: "DeepSeek",
-  xai: "xAI",
-  moonshot: "Moonshot",
-  minimax: "MiniMax",
-  cerebras: "Cerebras",
-  nvidia: "NVIDIA",
-  zai: "Z.ai",
-};
-
-const labelOf = (id: string): string => PROVIDER_LABELS[id] ?? id;
 
 export interface BrainKeyFormProps {
   /** Called after a provider answered and the key was stored. */
@@ -46,13 +26,20 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
   const refreshProviders = useApp((s) => s.refreshProviders);
   const setRouterLocked = useApp((s) => s.setRouterLocked);
   const [key, setKey] = useState("");
+  const [provider, setProvider] = useState("");
+  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; provider?: string; error?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     window.setTimeout(() => inputRef.current?.focus(), 30);
+    // Without the list the key's own shape still decides, so a failure here is not shown.
+    api.brainProviders().then((answer) => setProviders(answer.providers), () => undefined);
   }, []);
+
+  const chosen = provider === "" ? undefined : provider;
+  const labelOf = (id: string): string => providers.find((p) => p.id === id)?.name ?? id;
 
   const testKey = async (): Promise<void> => {
     const secret = key.trim();
@@ -60,7 +47,7 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
     setResult(null);
     setBusy(true);
     try {
-      const answer = await api.testBrainKey(secret);
+      const answer = await api.testBrainKey(secret, chosen);
       setResult(answer);
       toastNow(
         answer.ok
@@ -83,7 +70,7 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
     setResult(null);
     try {
       // The server tries the key first; a refused key changes nothing and stays locked.
-      const view = await api.saveBrainKey(secret);
+      const view = await api.saveBrainKey(secret, chosen);
       setRouterLocked(false);
       localStorage.setItem(LOCALSTORAGE_KEY, "1");
       void refreshProviders();
@@ -133,10 +120,30 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
         </button>
       </div>
 
+      <label className="flex items-center gap-2 text-[11px] text-muted">
+        <span className="shrink-0">Provider</span>
+        <select
+          value={provider}
+          onChange={(event) => {
+            setProvider(event.target.value);
+            setResult(null);
+          }}
+          className="h-7 min-w-0 flex-1 rounded-sm border border-line bg-surface px-1.5 text-[11.5px] text-fg outline-none focus:border-accent"
+          data-testid="router-key-provider"
+        >
+          <option value="">Find it from the key</option>
+          {providers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
       {result && (
-        <div className="flex items-center gap-2" data-testid="router-key-test-result">
-          <Icon name={result.ok ? "check" : "alert"} size={12} className={result.ok ? "text-ok" : "text-danger"} />
-          <span className="text-[11px]">
+        <div className="flex items-start gap-2" data-testid="router-key-test-result">
+          <Icon name={result.ok ? "check" : "alert"} size={12} className={"mt-0.5 shrink-0 " + (result.ok ? "text-ok" : "text-danger")} />
+          <span className="min-w-0 break-words text-[11px]">
             {result.ok
               ? "Key works with " + labelOf(result.provider ?? "") + ". Press Activate brain to unlock routing."
               : "Test failed: " + (result.error ?? "no provider accepted the key")}
@@ -146,7 +153,7 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
 
       <div className={"flex items-center justify-between gap-2 " + (compact ? "" : "border-t border-line pt-3")}>
         <span className="text-[10.5px] text-faint">
-          Any provider's key works. It is tested before anything is saved.
+          The key is tested with its provider before anything is saved.
         </span>
         <button
           type="button"

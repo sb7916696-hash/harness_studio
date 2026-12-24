@@ -2,7 +2,7 @@
   "name": "the-vel",
   "private": true,
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Harness-Studio: a local coding-agent harness with pluggable model providers, skills, plugins, hooks and MCP.",
   "type": "module",
   "workspaces": [
@@ -22,6 +22,7 @@
     "lint": "eslint packages",
     "test:e2e": "npm run build && node packages/web/tests/e2e/run.mjs && node packages/web/tests/e2e/settings.mjs && node packages/web/tests/e2e/first-start.mjs && node packages/web/tests/e2e/working.mjs && node packages/web/tests/e2e/every-button.mjs",
     "check:directory": "node scripts/check-directory.mjs",
+    "check:provider-keys": "node scripts/check-provider-keys.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "verify:router": "node scripts/verify-router.mjs",
     "start:background": "node scripts/start.mjs --background"

@@ -91,7 +91,7 @@ function parseBlock(raw: string): SseChunk | null {
 export async function probeOpenAIStyle(modelsUrl: string, headers: Record<string, string>): Promise<Response> {
   return fetch(modelsUrl, {
     headers: { ...headers, accept: "application/json" },
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(10_000),
   });
 }
 

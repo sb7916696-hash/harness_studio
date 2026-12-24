@@ -45,7 +45,6 @@ export const PROVIDER_DIRECTORY: DirectoryProvider[] = [
   { id: "nscale", name: "Nscale", baseUrl: "https://inference.api.nscale.com/v1", category: "hosting", keyUrl: "https://console.nscale.com" },
   { id: "nvidia", name: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", category: "hosting", keyUrl: "https://build.nvidia.com/settings/api-keys" },
   { id: "huggingface", name: "Hugging Face", baseUrl: "https://router.huggingface.co/v1", category: "hosting", keyUrl: "https://huggingface.co/settings/tokens" },
-  { id: "github-models", name: "GitHub Models", baseUrl: "https://models.github.ai/inference", category: "hosting", keyUrl: "https://github.com/settings/personal-access-tokens" },
   { id: "venice", name: "Venice AI", baseUrl: "https://api.venice.ai/api/v1", category: "hosting", keyUrl: "https://venice.ai/settings/api" },
   // Gateways
   { id: "vercel-gateway", name: "Vercel AI Gateway", baseUrl: "https://ai-gateway.vercel.sh/v1", category: "gateway", keyUrl: "https://vercel.com/docs/ai-gateway" },

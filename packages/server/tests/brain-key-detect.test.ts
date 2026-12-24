@@ -6,21 +6,29 @@ import { describe, expect, it } from "vitest";
 import { detectBrainKey, keyCandidates } from "../src/router/brain-key.js";
 
 describe("keyCandidates", () => {
-  it("uses the key's prefix to put likely providers first", () => {
-    const known = ["gemini", "groq", "openrouter", "openai", "anthropic", "deepseek"];
-    expect(keyCandidates("gsk_abc", known).slice(0, 2)).toEqual(["groq", "gemini"]);
-    expect(keyCandidates("AIzaSy123", known).slice(0, 2)).toEqual(["gemini", "groq"]);
-    expect(keyCandidates("sk-or-v1-abc", known)[0]).toBe("openrouter");
-    expect(keyCandidates("sk-ant-api03-abc", known)[0]).toBe("anthropic");
+  const known = ["gemini", "groq", "openrouter", "openai", "anthropic", "deepseek", "opencode", "nvidia", "zai", "mistral"];
+
+  it("asks only the providers a key can belong to, never the others", () => {
+    expect(keyCandidates("gsk_abc", known)).toEqual(["groq"]);
+    expect(keyCandidates("AIzaSy123", known)).toEqual(["gemini"]);
+    expect(keyCandidates("AQ.Ab123", known)).toEqual(["gemini"]);
+    expect(keyCandidates("sk-or-v1-abc", known)).toEqual(["openrouter"]);
+    expect(keyCandidates("sk-ant-api03-abc", known)).toEqual(["anthropic"]);
+    expect(keyCandidates("nvapi-abc", known)).toEqual(["nvidia"]);
+    expect(keyCandidates("0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp", known)).toEqual(["zai"]);
     // A bare sk- key could be several OpenAI-compatible providers.
-    expect(keyCandidates("sk-abc", known).slice(0, 2)).toEqual(["openai", "deepseek"]);
+    expect(keyCandidates("sk-abc", known)).toEqual(["openai", "opencode", "deepseek"]);
   });
 
-  it("never offers a local gateway and drops providers this machine does not know", () => {
-    const ids = keyCandidates("gsk_abc", ["groq", "ollama"], "does-not-exist");
-    expect(ids).toContain("groq");
-    expect(ids).not.toContain("ollama");
-    expect(ids).not.toContain("does-not-exist");
+  it("asks nobody when the key's shape says nothing, and only the provider the user chose", () => {
+    expect(keyCandidates("abcdef0123456789", known)).toEqual([]);
+    expect(keyCandidates("abcdef0123456789", known, "mistral")).toEqual(["mistral"]);
+    expect(keyCandidates("gsk_abc", known, "mistral")).toEqual(["mistral"]);
+  });
+
+  it("drops providers this app does not know", () => {
+    expect(keyCandidates("gsk_abc", ["openai"])).toEqual([]);
+    expect(keyCandidates("gsk_abc", ["groq"], "does-not-exist")).toEqual([]);
   });
 });
 
@@ -40,11 +48,18 @@ describe("detectBrainKey", () => {
     expect(tried).toContain("openrouter");
   });
 
-  it("reports the last error when no provider accepts the key", async () => {
+  it("says which provider refused the key, and which could not be reached", async () => {
     const result = await detectBrainKey("sk-abc", {
       known: ["openai", "deepseek"],
-      adapterFor: () => ({ testConnection: async () => ({ ok: false, error: "HTTP 401" }) }),
+      adapterFor: (id) => ({ testConnection: async () => ({ ok: false, error: id === "openai" ? "HTTP 401" : "TypeError: fetch failed" }) }),
+      nameOf: (id) => (id === "openai" ? "OpenAI" : "DeepSeek"),
     });
-    expect(result).toEqual({ ok: false, error: "HTTP 401" });
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ error: expect.stringMatching(/^OpenAI refused the key \(HTTP 401\); DeepSeek could not be reached/) });
+  });
+
+  it("asks for the provider when the key does not show it", async () => {
+    const result = await detectBrainKey("abcdef0123456789", { known: ["openai"], adapterFor: () => { throw new Error("must not be asked"); } });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Choose the provider in the list/) });
   });
 });

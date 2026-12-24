@@ -66,7 +66,7 @@ export class ZaiAdapter implements ProviderAdapter {
         method: "POST",
         headers: { ...headers(key), "content-type": "application/json" },
         body: JSON.stringify({}), // deliberately empty → cheap authenticated probe
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(10_000),
       });
       if (res.ok || res.status === 400) return { ok: true, latencyMs: Date.now() - started };
       return { ok: false, latencyMs: Date.now() - started, error: `HTTP ${res.status}` };

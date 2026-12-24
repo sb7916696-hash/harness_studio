@@ -223,10 +223,12 @@ export const api = {
   router: () => call<RouterView>("GET", "/api/router"),
   saveRouter: (body: RouterPutBody) => call<RouterView>("PUT", "/api/router", body),
   /** Tries a key against the providers it could belong to before anything is saved. Changes nothing. */
-  testBrainKey: (key: string) =>
-    call<{ ok: boolean; provider?: string; latencyMs?: number; error?: string }>("POST", "/api/router/brain/test", { key }),
+  testBrainKey: (key: string, provider?: string) =>
+    call<{ ok: boolean; provider?: string; latencyMs?: number; error?: string }>("POST", "/api/router/brain/test", { key, provider }),
+  /** Every provider a brain key can belong to, for the list beside the key. */
+  brainProviders: () => call<{ providers: { id: string; name: string }[] }>("GET", "/api/router/brain/providers"),
   /** Tests, stores and selects the router's brain key. All Routing settings unlock only if a provider answers. */
-  saveBrainKey: (key: string) => call<RouterView>("POST", "/api/router/brain", { key }),
+  saveBrainKey: (key: string, provider?: string) => call<RouterView>("POST", "/api/router/brain", { key, provider }),
   clearBrainKey: () => call<RouterView>("DELETE", "/api/router/brain"),
   bridgeConfig: () => call<{ text: string }>("GET", "/api/bridge/config"),
   connectAllMcpApps: () => call<{ text: string }>("POST", "/api/bridge/connect-all"),

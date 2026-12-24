@@ -22,6 +22,15 @@ const check = (condition, message) => {
 
 process.env.HARNESS_ASK_FIRST = "1";
 
+// The server runs in this process: Groq is stood in for, everything else goes through.
+const GROQ_KEY = "gsk_e2e0123456789";
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  if (!String(input).startsWith("https://api.groq.com/")) return realFetch(input, init);
+  const known = new Headers(init?.headers).get("authorization") === "Bearer " + GROQ_KEY;
+  return new Response(JSON.stringify(known ? { data: [{ id: "llama-8b" }] } : {}), { status: known ? 200 : 401 });
+};
+
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vel-e2e-first-start-"));
   const home = path.join(root, "home");
@@ -74,6 +83,22 @@ async function main() {
     check(JSON.stringify((await view()).choices) === JSON.stringify({ findApps: true, connectApps: false, desktopApps: false, screenControl: false }), "exactly what was chosen is saved");
     await T("setup-key-now").click();
     await T("router-key-input").waitFor();
+
+    // A refused key names the provider; a key of unknown shape asks for it. Neither unlocks anything.
+    const result = async (key, expected) => {
+      await T("router-key-input").fill(key);
+      await T("router-key-test").click();
+      await T("router-key-test-result").filter({ hasText: expected }).waitFor();
+      assertions += 1;
+    };
+    await result("gsk_wrong0123456789", "Groq refused the key (HTTP 401)");
+    await result("abcdef0123456789", "Choose the provider in the list");
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="router-key-provider"] option').length > 40);
+    await T("router-key-provider").selectOption("groq");
+    await result("abcdef0123456789", "Groq refused the key (HTTP 401)");
+    await T("router-key-provider").selectOption("");
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await result(GROQ_KEY, "Key works with Groq");
     await T("setup-key-later").click();
     await T("setup-dialog").waitFor({ state: "detached" });
     await T("router-lock-float").waitFor();
@@ -91,6 +116,15 @@ async function main() {
     await T("setup-save").click();
     await T("setup-dialog").waitFor({ state: "detached" });
     check((await view()).choices.screenControl === true, "a later change is saved");
+
+    // The key given later: this new installation had no Groq in its settings, and routing unlocks.
+    await page.keyboard.press("Escape");
+    await T("router-lock-float").click();
+    await T("router-key-input").fill(GROQ_KEY);
+    await T("router-key-save").click();
+    await T("router-lock-float").waitFor({ state: "detached" });
+    const router = (await app.inject({ method: "GET", url: "/api/router" })).json();
+    check(router.brainProvider === "groq" && router.brainLocked === false, "the key unlocks routing");
     check(pageErrors.length === 0, "page errors: " + pageErrors.join(" | "));
     console.log("E2E first start PASS: " + assertions + " assertions");
   } catch (error) {

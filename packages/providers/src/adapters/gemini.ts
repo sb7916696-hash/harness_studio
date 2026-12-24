@@ -174,7 +174,7 @@ export class GeminiAdapter implements ProviderAdapter {
       if (!key) return { ok: false, latencyMs: 0, error: "no API key configured" };
       const res = await fetch(`${BASE}/models?pageSize=1`, {
         headers: { ...headers(key), accept: "application/json" },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(10_000),
       });
       return { ok: res.ok, latencyMs: Date.now() - started, error: res.ok ? undefined : `HTTP ${res.status}` };
     } catch (err) {

@@ -26,7 +26,8 @@ import { analyzeTask } from "../router/task-analysis.js";
 import { buildTaskPrompt } from "../router/prompt-builder.js";
 import { estimateUsage } from "../router/quota-policy.js";
 import { detectBrainKey } from "../router/brain-key.js";
-import { OpenAICompatAdapter, type ProviderAdapter, type ProviderId } from "@harness-studio/providers";
+import { OpenAICompatAdapter, PROVIDER_DIRECTORY, urlPlaceholders, type ProviderAdapter, type ProviderId } from "@harness-studio/providers";
+import { invalidateProviderState } from "./providers.js";
 import { badRequest, notFound, parseBody, parseParams, parseQuery, sendParsed } from "../errors.js";
 
 /** Proof from this session's connection tests, by app or agent id. */
@@ -376,25 +377,49 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   });
 
   // ---- the router's brain key: one key, any provider ----
-  // The user pastes one key and picks nothing. Its prefix says which providers to try first; the
-  // first provider that answers is the one the key is stored under and the one the brain uses. A key
+  // The user pastes one key; its shape (or the provider they chose) says whom to ask. The first
+  // provider that accepts it is the one the key is stored under and the one the brain uses. A key
   // no provider accepts changes nothing, so every Routing setting stays locked.
-  const BrainKeyBody = z.object({ key: z.string().min(8).max(500), provider: z.string().min(1).max(60).optional() });
+  const BrainKeyBody = z.object({ key: z.string().trim().min(8).max(500), provider: z.string().min(1).max(60).optional() });
   const brainAdapter = (provider: string): ProviderAdapter | null => {
     const custom = loadCustomProfiles(ctx.settings)[provider];
     if (custom !== undefined) return new OpenAICompatAdapter({ profile: custom });
-    return ctx.registry.get(provider as ProviderId) ?? null;
+    const builtIn = ctx.registry.get(provider as ProviderId);
+    if (builtIn !== undefined) return builtIn;
+    const listed = hostedProviders.find((p) => p.id === provider);
+    return listed === undefined ? null : new OpenAICompatAdapter({ profile: { name: listed.id, baseUrl: listed.baseUrl } });
   };
-  const knownProviders = (): string[] => [
-    ...Object.keys(loadCustomProfiles(ctx.settings)),
-    ...ctx.registry.list().map((adapter) => adapter.id as string),
-  ];
-  const testBrainKey = (key: string, preferred?: string) =>
-    detectBrainKey(key, {
-      known: knownProviders(),
+  /** Every provider the app can add by itself: a new installation has none of them in its settings yet. */
+  const hostedProviders = PROVIDER_DIRECTORY.filter((p) => p.local !== true && urlPlaceholders(p.baseUrl).length === 0);
+  const isLocalUrl = (url: string): boolean => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(url);
+  /** Provider id to name, for everything a brain key can belong to (a local gateway has no key). */
+  const brainProviders = (): Map<string, string> => {
+    const names = new Map(hostedProviders.map((p) => [p.id, p.name]));
+    for (const adapter of ctx.registry.list()) if ((adapter.id as string) !== "ollama") names.set(adapter.id as string, adapter.displayName);
+    for (const [id, profile] of Object.entries(loadCustomProfiles(ctx.settings))) {
+      if (isLocalUrl(profile.baseUrl)) names.delete(id);
+      else if (!names.has(id)) names.set(id, profile.displayName ?? id);
+    }
+    return names;
+  };
+  const testBrainKey = (key: string, preferred?: string) => {
+    const names = brainProviders();
+    return detectBrainKey(key, {
+      known: names.keys(),
       ...(preferred !== undefined ? { preferred } : {}),
       adapterFor: (id) => brainAdapter(id),
+      nameOf: (id) => names.get(id) ?? id,
     });
+  };
+  /** A provider from the built-in list becomes one of the user's providers once its key works. */
+  const addListedProvider = (id: string): void => {
+    const listed = hostedProviders.find((p) => p.id === id);
+    if (listed === undefined || ctx.registry.get(id as ProviderId) !== undefined || loadCustomProfiles(ctx.settings)[id] !== undefined) return;
+    ctx.settings.write("user", { customProviders: { [id]: { displayName: listed.name, baseUrl: listed.baseUrl, apiKeyEnv: "provider:" + id } } });
+    ctx.sessions.setCustomProviders(loadCustomProfiles(ctx.settings));
+  };
+  app.get("/api/router/brain/providers", async (_request, reply) =>
+    reply.send({ providers: [...brainProviders()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) }));
   // The key is tried but never written here: a bad key changes nothing.
   app.post("/api/router/brain/test", async (request, reply) => {
     const body = parseBody(BrainKeyBody, request.body);
@@ -405,8 +430,10 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.post("/api/router/brain", async (request, reply) => {
     const body = parseBody(BrainKeyBody, request.body);
     const result = await testBrainKey(body.key, body.provider);
-    if (!result.ok) throw badRequest("The key did not work: " + result.error);
+    if (!result.ok) throw badRequest(result.error);
+    addListedProvider(result.provider);
     await ctx.vault.write("provider:" + result.provider, body.key);
+    invalidateProviderState("provider:" + result.provider);
     ctx.routerSettings.setBrainProvider(result.provider);
     return sendParsed(reply, RouterViewSchema, view(ctx));
   });
