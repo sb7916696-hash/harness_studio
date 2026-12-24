@@ -175,6 +175,9 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
         case "scroll":
           await ctx.browser.scroll(body.deltaY);
           break;
+        case "answer":
+          await ctx.browser.answer(body.accept, body.text);
+          break;
         case "back":
           await ctx.browser.back();
           break;

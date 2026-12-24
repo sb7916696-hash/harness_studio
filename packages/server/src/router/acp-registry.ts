@@ -121,7 +121,7 @@ function npmBins(globalRoot: string, pkg: string): string[] {
 
 let globalRootCache: Promise<string | null> | null = null;
 function npmGlobalRoot(): Promise<string | null> {
-  globalRootCache ??= run(process.platform === "win32" ? "npm.cmd" : "npm", ["root", "-g"], { encoding: "utf-8", windowsHide: true, timeout: 20_000, shell: process.platform === "win32" })
+  globalRootCache ??= (process.platform === "win32" ? run("npm.cmd root -g", { encoding: "utf-8", windowsHide: true, timeout: 20_000, shell: process.env.ComSpec ?? "cmd.exe" }) : run("npm", ["root", "-g"], { encoding: "utf-8", timeout: 20_000 }))
     .then(({ stdout }) => String(stdout).trim() || null)
     .catch(() => null);
   return globalRootCache;

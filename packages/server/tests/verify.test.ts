@@ -64,6 +64,10 @@ describe("detection: every ecosystem, in order", () => {
   it("the user's override wins over everything else", () => {
     const dir = mk({ "package.json": pkg({ test: "x" }) });
     expect(detectVerifyCommand(dir, { override: "make check" })).toEqual({ command: "make check", source: "override" });
+    // Node's own test runner needs no package.json; a test file of something else is no sign of it.
+    expect(detectVerifyCommand(mk({ "tests/api.test.js": "const test = require('node:test');" }))).toEqual({ command: "node --test", source: "node:test files" });
+    expect(detectVerifyCommand(mk({ "tests/api.test.mjs": 'import test from "node:test";', "go.mod": "module x" }))?.command).toBe("go test ./...");
+    expect(detectVerifyCommand(mk({ "tests/api.test.js": "import { test } from 'vitest';" }))).toBeNull();
   });
 
   it("an invalid override is ignored, not run", () => {

@@ -152,7 +152,7 @@ export function readProjectContext(workspace: string, home = os.homedir()): Proj
       pending: cap(strings(work.pending, MAX_LIST_ITEM), 30),
     },
     notes: cap(strings(doc.notes, MAX_NOTE), MAX_NOTES),
-    lastRequest: typeof doc.lastRequest === "string" ? clean(doc.lastRequest, MAX_REQUEST) : "",
+    lastRequest: typeof doc.lastRequest === "string" && !HARNESS_WORDS.test(doc.lastRequest) ? clean(doc.lastRequest, MAX_REQUEST) : "",
     touched: cap(strings(doc.touched, 400), MAX_TOUCHED),
     sessions: cap(strings(doc.sessions, 120), MAX_SESSIONS),
   };
@@ -192,6 +192,30 @@ export function isSubstantive(text: string): boolean {
   return t.split(" ").length >= 3;
 }
 
+/** Text the harness adds to the conversation in a user message (skills that fit, a hook's answer): not the user speaking. */
+const HARNESS_WORDS = /^\s*<(?:harness_reminder|hook_feedback|hook_context)>/;
+
+/** A request that asks for work, not a greeting or a question about the assistant: only such a one can say what the project is. */
+function asksForWork(text: string): boolean {
+  if (/^\W*(?:hi|hello|hey|yo)\b.{0,80}$/i.test(text) || /\b(?:what can you do|who are you|which (?:app|model) are you)\b/i.test(text)) return false;
+  return /\b(?:build|creat|mak|writ|implement|add|fix|develop|design|refactor|migrat|set up|test|review|improv|chang|updat|port|deploy|convert)\w*/i.test(text);
+}
+
+/** The programs a command line runs, each as its first two words: "node --test tests/a.js" and "x && node --test" both run "node --test". */
+const programsOf = (command: string): string[] => command.split(/&&|\|\||[;|]/).map((part) => part.trim().split(/\s+/).slice(0, 2).join(" ").toLowerCase()).filter((p) => p !== "");
+
+/** Whether `later` ran what `failing` ends with (its last program is the one whose failure ended the line). */
+export function sameProgram(failing: string, later: string): boolean {
+  const last = programsOf(failing).at(-1);
+  return later === failing || (last !== undefined && programsOf(later).includes(last));
+}
+
+/** A note that a command fails is out of date once that program ran without failing. */
+function stillTrue(note: string, passed: string[]): boolean {
+  const failing = /^`(.+)` fails: /.exec(note)?.[1];
+  return failing === undefined || !passed.some((p) => sameProgram(failing, p));
+}
+
 /**
  * Folds one turn into the project record. Called after a turn finishes, with what really happened:
  * nothing here is derived from the model's own prose.
@@ -202,6 +226,8 @@ export function recordTurn(
     request: string;
     decisions?: ContextDecision[];
     notes?: string[];
+    /** Test and build commands whose last run in this turn passed. */
+    passed?: string[];
     touched?: string[];
     todos?: TodoItem[];
     sessionId?: string;
@@ -218,7 +244,7 @@ export function recordTurn(
   const request = clean(turn.request, MAX_REQUEST);
   if (isSubstantive(request)) {
     // The first real request names the project; later ones correct it only when it is still vague.
-    if (next.objective === "" || next.objective.length < 20) next.objective = clean(request, MAX_OBJECTIVE);
+    if (next.objective === "" || next.objective.length < 20 || (!asksForWork(next.objective) && asksForWork(request))) next.objective = clean(request, MAX_OBJECTIVE);
     next.lastRequest = request;
   } else if (request !== "" && next.objective === "" && turn.sessionId !== undefined) {
     // A session that opened with small talk still has a last request worth showing as context.
@@ -231,6 +257,7 @@ export function recordTurn(
     if (next.decisions.some((x) => x.decision.toLowerCase() === decision.toLowerCase())) continue;
     next.decisions.push({ decision, why: clean(d.why, MAX_LIST_ITEM), at: d.at });
   }
+  next.notes = next.notes.filter((n) => stillTrue(n, turn.passed ?? []));
   for (const n of turn.notes ?? []) {
     const note = clean(n, MAX_NOTE);
     if (note !== "" && !next.notes.some((x) => x.toLowerCase() === note.toLowerCase())) next.notes.push(note);
@@ -255,7 +282,7 @@ export function lastUserRequest(messages: CanonicalMessage[]): string {
     if (message.role !== "user") continue;
     const text = textOf(message);
     // A compaction summary and a tool result ride in user messages but are not the user speaking.
-    if (text === "" || text.startsWith("[Context compaction summary")) continue;
+    if (text === "" || text.startsWith("[Context compaction summary") || HARNESS_WORDS.test(text)) continue;
     return text;
   }
   return "";

@@ -1,5 +1,5 @@
 /**
- * Floating notice shown when the Universal Router is locked and the key dialog
+ * Line above the message box, shown when the Universal Router is locked and the key dialog
  * is closed. Clicking it opens the dialog.
  */
 import { useApp } from "../store/app";
@@ -16,7 +16,7 @@ export function RouterLockNotice() {
     <button
       type="button"
       onClick={() => setRouterKeyDialogOpen(true)}
-      className="hs-fade fixed bottom-6 left-1/2 -translate-x-1/2 z-[55] flex items-center gap-2 px-3 py-1.5 rounded-full border border-line-strong bg-surface shadow-xl text-[11px] text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+      className="hs-fade mx-auto mb-1 flex shrink-0 items-center gap-2 px-3 py-1 rounded-full border border-line-strong bg-surface text-[11px] text-fg focus:outline-none focus:ring-2 focus:ring-accent"
       data-testid="router-lock-float"
       aria-label="Universal Router is locked — click to add an API key"
     >

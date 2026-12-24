@@ -17,22 +17,27 @@ import { InventoryTab } from "./InventoryTab";
 import { LiveTab } from "./LiveTab";
 import { OutcomesTab } from "./OutcomesTab";
 import { PerformanceTab } from "./PerformanceTab";
+import { RulesTab } from "./RulesTab";
 import { TasksTab } from "./TasksTab";
 import { useRouterView } from "./shared";
 
+/** The first row is where things are set, the second what the router has recorded. */
 const TABS = [
   { id: "live", label: "Live" },
-  { id: "autopilot", label: "Autopilot" },
   { id: "apps", label: "Apps" },
   { id: "models", label: "Models" },
-  { id: "inventory", label: "Inventory" },
+  { id: "rules", label: "Rules" },
   { id: "brain", label: "Brain" },
+  { id: "autopilot", label: "Autopilot" },
+] as const;
+const REPORTS = [
   { id: "tasks", label: "Tasks" },
+  { id: "inventory", label: "Inventory" },
   { id: "outcomes", label: "Outcomes" },
   { id: "performance", label: "Performance" },
   { id: "benchmarks", label: "Benchmarks" },
 ] as const;
-type TabId = (typeof TABS)[number]["id"];
+type TabId = (typeof TABS)[number]["id"] | (typeof REPORTS)[number]["id"];
 
 export function RoutingSection() {
   const toastNow = useApp((s) => s.toastNow);
@@ -62,8 +67,11 @@ export function RoutingSection() {
 
   return (
     <div className="flex flex-col gap-3" data-testid="routing-section">
-      <div role="tablist" aria-label="Routing" className="flex flex-wrap gap-1 border-b border-line pb-1">
-        {TABS.map((t) => (
+      <div role="tablist" aria-label="Routing" className="flex flex-col gap-1 border-b border-line pb-1">
+       {[TABS, REPORTS].map((row, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-1">
+        {i === 1 && <span className="px-2 text-[10px] text-faint">Reports</span>}
+        {row.map((t) => (
           <button
             key={t.id}
             type="button"
@@ -76,6 +84,8 @@ export function RoutingSection() {
             {t.label}
           </button>
         ))}
+        </div>
+       ))}
       </div>
 
       {tab === "live" && (
@@ -96,6 +106,7 @@ export function RoutingSection() {
         />
       )}
       {tab === "models" && <ModelsTab />}
+      {tab === "rules" && <RulesTab />}
       {tab === "inventory" && <InventoryTab />}
       {tab === "brain" && <BrainTab />}
       {tab === "autopilot" && <AutopilotTab />}

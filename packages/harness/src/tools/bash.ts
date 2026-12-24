@@ -41,6 +41,30 @@ function cap(s: string): string {
 const ONLY_WAITS = /^\s*(sleep|start-sleep)(\s|$)/i;
 const CHANGES_FOLDER = /(^|[\s;&|(])(cd|pushd|popd|chdir)(?=[\s;&|)]|$)/;
 
+/** `node server.js &`: the shell's own way to say "in the background" (not `&&`, not an escaped or redirected `&`). */
+const ENDS_IN_BACKGROUND = /(?<![&\\>|^`])&\s*$/;
+/** How long a command started in the background is watched, so that its first words (an address, an error) are in the answer. */
+const FIRST_WORDS_MS = 1_500;
+
+/** The first output of a command just started in the background, and whether it ended already. */
+function firstWords(child: ChildProcessWithoutNullStreams): Promise<{ text: string; code: number | null | undefined }> {
+  return new Promise((resolve) => {
+    let text = "";
+    const add = (chunk: Buffer | string): void => { if (text.length < 4_000) text += String(chunk); };
+    child.stdout.on("data", add);
+    child.stderr.on("data", add);
+    const done = (code: number | null | undefined): void => {
+      clearTimeout(timer);
+      child.stdout.off("data", add);
+      child.stderr.off("data", add);
+      child.off("close", done);
+      resolve({ text: text.trim().slice(0, 2_000), code });
+    };
+    const timer = setTimeout(() => done(undefined), FIRST_WORDS_MS);
+    child.once("close", done);
+  });
+}
+
 export const bashTool = defineTool({
   name: "Bash",
   description:
@@ -54,6 +78,11 @@ export const bashTool = defineTool({
   parameters: params,
   async execute(args, ctx): Promise<ToolOut> {
     const a = params.parse(args) as { command: string; cwd?: string; timeout?: number; description?: string; run_in_background?: boolean };
+    // Ended with "&": meant for the background. Run as it stands it would block here, or end with this call.
+    if (ENDS_IN_BACKGROUND.test(a.command) && a.command.replace(ENDS_IN_BACKGROUND, "").trim() !== "" && !backgroundTasksDisabled()) {
+      a.command = a.command.replace(ENDS_IN_BACKGROUND, "").trim();
+      a.run_in_background = true;
+    }
     const timeout = Math.min(a.timeout ?? DEFAULT_TIMEOUT, 600_000);
     let cwd: string;
     if (a.cwd) {
@@ -122,7 +151,9 @@ export const bashTool = defineTool({
         ctx.processes.track(started);
         child.once("close", () => ctx.processes?.untrack(started));
       }
-      return textOut("Started in the background as " + id + ". Use BashOutput to read its output and KillShell to stop it.");
+      const first = await firstWords(child);
+      if (first.code !== undefined) return first.code === 0 ? textOut("It ran in the background as " + id + " and has already ended." + (first.text !== "" ? "\n" + first.text : "")) : errorOut("It was started in the background as " + id + " but ended at once with exit code " + first.code + "." + (first.text !== "" ? "\n" + first.text : ""));
+      return textOut("Started in the background as " + id + ". Use BashOutput to read its output and KillShell to stop it." + (first.text !== "" ? "\nIts first output:\n" + first.text : ""));
     }
 
     const pid = child.pid ?? -1;

@@ -74,8 +74,31 @@ export interface CandidateDeps {
    * missing ("no_models" once connected, "needs_login", "quota_exhausted", else "no_way_in").
    */
   userAdded?: () => Array<{ id: string; name: string; state: string; transport: string | null }>;
+  /** The state of an agent's real connection (router/connect.ts), so that "no models" never hides a missing sign-in or a used-up quota. */
+  connection?: (agentId: string) => string | undefined;
   /** The CLI agent id a desktop app is the same product as (the registry's `cli` link); absent: the registry is read. */
   cliOfDesktop?: (desktopId: string) => string | null;
+}
+
+/** A connection's state in the words of this list; null when it says nothing better. */
+function stateOfConnection(state: string | undefined): string | null {
+  switch (state) {
+    case "needs sign-in":
+    case "not signed in":
+    case "uses an API key":
+      return "needs_login";
+    case "quota exhausted":
+      return "quota_exhausted";
+    case "rate limited":
+      return "rate_limited";
+    case "busy":
+      return "busy";
+    case "no way found":
+    case "interactive only":
+      return "no_way_in";
+    default:
+      return null;
+  }
 }
 
 const VIA_WAY: Record<string, WayId> = { cli_acp: "acp", cli_headless: "cli-headless", local_http: "official-api" };
@@ -115,7 +138,7 @@ export async function buildCandidates(report: InventoryReport, deps: CandidateDe
     if (rest !== undefined) state = rest.state !== undefined ? (STATE_OF[rest.state] ?? "unavailable") : "unavailable";
     else if (agent === undefined && !workers.has(id)) state = "not_installed";
     else if (ways.length === 0) state = "no_way_in";
-    else if (models.length === 0) state = "no_models";
+    else if (models.length === 0) state = stateOfConnection(deps.connection?.(id)) ?? "no_models";
     else state = "connected";
     const c: RouterCandidate = {
       app: id,

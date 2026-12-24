@@ -77,6 +77,17 @@ describe("Router.rank with windows", () => {
   });
 });
 
+describe("a time window is not worth going first for every task", () => {
+  it("an app that is not worth it keeps its place by score, and its window is not lost from the list", async () => {
+    const { pool, router } = await setup();
+    pool.setWindow("codex", 60);
+    const items = [{ id: "opencode", score: 60 }, { id: "codex", score: -7 }];
+    const order = (worth?: (c: { id: string }) => boolean) => router.orderByWindows(items, (c) => ({ id: c.id, appId: c.id }), "medium", undefined, worth).map((x) => x.item.id);
+    expect(order()).toEqual(["codex", "opencode"]);
+    expect(order(() => false)).toEqual(["opencode", "codex"]);
+  });
+});
+
 describe("ModelRouter with windows", () => {
   async function build() {
     const base = await setup();

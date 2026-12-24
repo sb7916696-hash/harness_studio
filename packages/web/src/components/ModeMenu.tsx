@@ -3,6 +3,7 @@
  * in use, number keys, and Bypass behind an Enable button with a confirmation.
  */
 import { useEffect, useRef, useState } from "react";
+import { askConfirm } from "../lib/confirm";
 import { Icon } from "./icons";
 
 export type Mode = "default" | "auto" | "acceptEdits" | "plan" | "bypass";
@@ -24,8 +25,8 @@ export function ModeMenu({ mode, onChange }: { mode: Mode; onChange: (mode: Mode
     setOpen(false);
     if (next === mode) return;
     if (next === "bypass") {
-      const ok = typeof window.confirm === "function" && window.confirm("Bypass permissions runs every tool call without asking, including commands that change or delete files. Turn it on?");
-      if (!ok) return;
+      void askConfirm({ title: "Turn on Bypass permissions?", message: "Every tool call runs without asking in this session, including commands that change or delete files.", confirmLabel: "Turn on", tone: "danger" }).then((ok) => { if (ok) onChange(next); });
+      return;
     }
     onChange(next);
   };

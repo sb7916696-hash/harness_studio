@@ -11,8 +11,8 @@ const BASE = /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|HOME|HOMEDR
 const TERMS = /^(?:TERM|COLORTERM|TERM_PROGRAM)$/i;
 
 /** Each vendor's own variables (documented in its docs), by agent id and by program name. Unknown agents get BASE only. */
-const VENDORS: Array<{ ids: string[]; commands: string[]; vars: RegExp }> = [
-  { ids: ["claude-code", "claude-code-acp"], commands: ["claude", "claude-code-acp"], vars: /^(?:ANTHROPIC_|CLAUDE_)/i },
+const VENDORS: Array<{ ids: string[]; commands: string[]; vars: RegExp; /** Set by the vendor's own app when Harness-Studio itself was started inside it. */ insideMark?: RegExp }> = [
+  { ids: ["claude-code", "claude-code-acp"], commands: ["claude", "claude-code-acp"], vars: /^(?:ANTHROPIC_|CLAUDE_)/i, insideMark: /^CLAUDECODE$/i },
   { ids: ["codex", "codex-acp"], commands: ["codex", "codex-acp"], vars: /^(?:OPENAI_|CODEX_)/i },
   { ids: ["gemini-cli"], commands: ["gemini"], vars: /^(?:GEMINI_|GOOGLE_)/i },
   { ids: ["cursor-agent"], commands: ["cursor-agent"], vars: /^CURSOR_/i },
@@ -39,10 +39,13 @@ export function filteredEnv(source: NodeJS.ProcessEnv, who?: string, platform: N
   const key = who === undefined ? "" : who.toLowerCase();
   const name = who === undefined ? "" : commandName(who);
   const vendor = VENDORS.find((v) => v.ids.includes(key) || v.commands.includes(name));
+  // Started from a terminal inside the vendor's own app: its variables there belong to that session (its address, its key), not to
+  // the user's installed program, which then signed in as the wrong thing. They are left out, so it uses its own settings.
+  const inside = vendor?.insideMark !== undefined && Object.keys(source).some((k) => vendor.insideMark!.test(k));
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
     if (v === undefined) continue;
-    if (BASE.test(k) || (platform !== "win32" && TERMS.test(k)) || (vendor !== undefined && vendor.vars.test(k))) out[k] = v;
+    if (BASE.test(k) || (platform !== "win32" && TERMS.test(k)) || (vendor !== undefined && !inside && vendor.vars.test(k))) out[k] = v;
   }
   return out;
 }

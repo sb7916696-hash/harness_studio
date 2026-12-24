@@ -60,7 +60,7 @@ export interface DesktopAppInfo {
 /** How a desktop app is reached: the ease ranking's two desktop ways (router/connection-ease.ts). */
 export type DesktopWayName = "electron-cdp" | "uia";
 
-export type DesktopState = "unsupported" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
+export type DesktopState = "unsupported" | "off-limits" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
 
 export interface DesktopAppView {
   id: string;
@@ -556,6 +556,7 @@ export class DesktopManager {
     let state: DesktopState;
     if (!support.ok) state = "unsupported";
     else if (a.installed === false) state = "not-installed";
+    else if (HOST_APP_IDS.has(a.id)) state = "off-limits";
     else if (!allowed) state = "ungranted";
     else if (this.calibrating.has(a.id)) state = "calibrating";
     else if (this.active?.id === a.id) state = "running";
@@ -567,6 +568,7 @@ export class DesktopManager {
     const text: Record<DesktopState, string> = {
       unsupported: "unsupported on this platform" + (!support.ok ? ": " + support.reason : ""),
       "not-installed": "not installed on this computer",
+      "off-limits": "Harness-Studio never types into this window, because it can be the app you run Harness-Studio from. It works the other way round: add Harness-Studio to it with Connect all (MCP) above, and it can take tasks itself.",
       ungranted: "switched off by you (Allow desktop control, or this app): Harness-Studio will not touch it",
       granted: "allowed, not connected yet: Connect (or the autopilot) tests it with one harmless message",
       calibrating: "connecting: sending one test message…",
@@ -883,7 +885,7 @@ export class DesktopManager {
     const out: Array<{ id: string; name: string; ok: boolean; note: string }> = [];
     for (const a of this.view()) {
       if (opts.signal?.aborted === true || budget <= 0) break;
-      if (!a.allowed || a.profile !== null || a.installed === false) continue;
+      if (!a.allowed || a.state === "off-limits" || a.profile !== null || a.installed === false) continue;
       // A window of the app's program is what "open" means. The registry scan can be a little behind (an app
       // started a moment ago, or one started by a helper), so a "not running" from it is checked once more,
       // and an app with no window is left for a prompt to open.

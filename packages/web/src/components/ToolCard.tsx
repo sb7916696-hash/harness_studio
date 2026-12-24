@@ -207,20 +207,6 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                 )}
               </pre>
               </CopyBox>
-              {part.state === "running" && busy && (
-                <div className="mt-2 flex items-center justify-end gap-2 border-t border-line/60 pt-1.5">
-                  <span className="text-[10px] text-faint">Command is running:</span>
-                  <button
-                    type="button"
-                    onClick={() => void moveToBackground()}
-                    className="inline-flex items-center gap-1.5 rounded-sm border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/20 transition-colors shadow-xs"
-                    data-testid="tool-run-in-background-bottom"
-                    title="Move this running command to the background and continue the session"
-                  >
-                    <Icon name="play" size={10} /> Run in background
-                  </button>
-                </div>
-              )}
             </div>
           ) : (
             <ToolTextBody part={part} />
@@ -273,7 +259,7 @@ function SubagentTimeline({ part, workspace }: { part: ToolPart; workspace: stri
   if (part.childParts.length === 0) {
     return (
       <div className="px-2 py-1.5 font-mono text-[11px] text-faint">
-        subagent did not report nested events in this session
+        {part.state === "running" || part.state === "streaming" ? "starting…" : "no steps were recorded"}
       </div>
     );
   }

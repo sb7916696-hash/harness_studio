@@ -15,6 +15,11 @@ function isFreeModel(model: { displayName?: string }): boolean {
   return /\(free\)\s*$/i.test(model.displayName ?? "");
 }
 
+/** The router, then providers that work now, then those that failed or are not running, then those without a key. */
+function place(provider: { id: string; status: string }): number {
+  return provider.id === "router" ? 0 : provider.status === "connected" ? 1 : provider.status === "unconfigured" ? 3 : 2;
+}
+
 export function ModelPicker() {
   const open = useApp((s) => s.modelPickerOpen);
   const setOpen = useApp((s) => s.setModelPickerOpen);
@@ -72,8 +77,8 @@ export function ModelPicker() {
         return { provider, models };
       })
       .filter((group) => group.models.length > 0)
-      // The router, which picks the model for each request, is offered first.
-      .sort((a, b) => Number(b.provider.id === "router") - Number(a.provider.id === "router"));
+      // The router first, then what works now; providers without a key come last.
+      .sort((a, b) => place(a.provider) - place(b.provider));
   }, [providers, query, freeOnly]);
 
   if (!open) return null;
@@ -149,10 +154,12 @@ export function ModelPicker() {
                       ? "ok"
                       : provider.status === "error"
                         ? "danger"
-                        : "warn"
+                        : provider.status === "offline"
+                          ? "neutral"
+                          : "warn"
                   }
                 >
-                  {provider.status}
+                  {provider.status === "unconfigured" ? "no key" : provider.status === "offline" ? "not running" : provider.status}
                 </Badge>
                 <span className="ml-auto font-mono text-[10px] text-faint">{provider.id}</span>
               </div>
@@ -178,13 +185,17 @@ export function ModelPicker() {
                           <span className="block truncate font-mono text-[12px] text-fg">
                             {model.displayName ?? model.id}
                           </span>
-                          {model.displayName !== undefined && (
+                          {provider.id === "router" ? (
+                            <span className="block truncate text-[10px] text-faint">
+                              {model.id === "auto" ? "Picks the best model for each prompt and moves on when one fails" : "Only this app answers"}
+                            </span>
+                          ) : model.displayName !== undefined && (
                             <span className="block truncate font-mono text-[10px] text-faint">
                               {model.id}
                             </span>
                           )}
                           <span className="flex items-center gap-2 font-mono text-[10px] text-faint">
-                            {model.contextWindow > 0 && (
+                            {provider.id !== "router" && model.contextWindow > 0 && (
                               <span>{formatTokens(model.contextWindow)} ctx</span>
                             )}
                             {model.maxOutputTokens > 0 && (

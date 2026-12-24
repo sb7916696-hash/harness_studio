@@ -25,6 +25,10 @@ const RESULT_MAX = 4_000;
 // The whole prompt has to fit a Windows command line (about 28k characters) to go inline:
 // Harness-Studio's system prompt gets about half, the conversation the rest.
 const DEFAULT_INPUT_CHARS = 28_000;
+/** Over a live connection (ACP) the prompt is not on a command line: about 40,000 tokens, which every such agent's model takes. */
+export const LIVE_INPUT_CHARS = 160_000;
+/** One tool result over a live connection: most source files whole. */
+export const LIVE_RESULT_MAX = 30_000;
 
 /** The share of an app's input limit Harness-Studio's system prompt and the conversation get (13k and 11k of 28k by default). */
 export function inputLimits(maxInputChars: number | null | undefined): { system: number; transcript: number } {
@@ -64,14 +68,20 @@ function shortToolList(req: HarnessModelRequest): string {
 }
 
 function transcript(messages: CanonicalMessage[], max = inputLimits(null).transcript, dropped?: string[]): string {
+  const resultMax = max >= inputLimits(LIVE_INPUT_CHARS).transcript ? LIVE_RESULT_MAX : RESULT_MAX;
   const lines: string[] = [];
+  /** Where the user's own requests stand (not the harness's notes, which also come as user messages). */
+  const requests: number[] = [];
   for (const m of messages) {
     for (const b of m.blocks) {
-      if (b.kind === "text" && b.text.trim() !== "") lines.push((m.role === "user" ? "USER: " : "YOU: ") + b.text.trim());
+      if (b.kind === "text" && b.text.trim() !== "") {
+        if (m.role === "user" && !/^<(?:harness_reminder|hook_feedback|hook_context)>/.test(b.text.trimStart())) requests.push(lines.length);
+        lines.push((m.role === "user" ? "USER: " : "YOU: ") + b.text.trim());
+      }
       else if (b.kind === "tool_use") lines.push("YOU: <tool_call>" + JSON.stringify({ name: b.toolName, arguments: b.input }) + "</tool_call>");
       else if (b.kind === "tool_result") {
         const text = b.content.map((c) => (c.kind === "text" ? c.text : "[" + c.kind + "]")).join("\n");
-        let formatted = "RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > RESULT_MAX ? text.slice(0, RESULT_MAX) + "\n[cut]" : text);
+        let formatted = "RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > resultMax ? text.slice(0, resultMax) + "\n[cut]" : text);
         if (b.isError && /not been Read this turn\. Use the Read tool first/i.test(text)) {
           const m = /Cannot edit ([^:]+):/i.exec(text);
           const file = m?.[1]?.trim() ?? "the file";
@@ -81,13 +91,30 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
       }
     }
   }
-  let out = lines.join("\n\n");
-  // The newest steps matter most: older ones are cut first.
-  if (out.length > max) {
-    dropped?.push("earlier steps of the conversation (" + (out.length - max) + " characters)");
-    out = "[earlier steps cut]\n" + out.slice(-max);
-  }
-  return out;
+  const out = lines.join("\n\n");
+  if (out.length <= max) return out;
+  // The newest steps matter most: older ones are cut first. What the user asked for is never cut with them, however long ago it was:
+  // without it a model sees results and guesses what they are for.
+  const wanted = [...new Set([requests[0], requests.at(-1)])].filter((i): i is number => i !== undefined);
+  const share = Math.floor((max * 0.4) / Math.max(1, wanted.length));
+  let start = out.length;
+  let from = lines.length;
+  const tailStart = (room: number): number => {
+    start = out.length;
+    for (from = lines.length; from > 0; from--) {
+      const size = lines[from - 1]!.length + 2;
+      if (out.length - (start - size) > room) break;
+      start -= size;
+    }
+    return Math.max(0, out.length - room);
+  };
+  const shorten = (text: string): string => (text.length <= share ? text : text.slice(0, Math.floor(share * 0.75)) + "\n[cut]\n" + text.slice(-Math.floor(share * 0.25)));
+  const all = wanted.map((i) => ({ i, text: shorten(lines[i]!) }));
+  tailStart(max - all.reduce((n, w) => n + w.text.length + 2, 0));
+  const pinned = all.filter((w) => w.i < from);
+  const cutAt = tailStart(max - pinned.reduce((n, w) => n + w.text.length + 2, 0));
+  dropped?.push("earlier steps of the conversation (" + (out.length - max) + " characters)");
+  return [...pinned.map((w) => w.text), "[earlier steps cut]\n" + out.slice(cutAt)].join("\n\n");
 }
 
 /** Every reply costs a whole run of the app, so the work is asked for in as few replies as possible. */
@@ -419,6 +446,13 @@ export function reportedFailure(raw: string, exitCode: number): string | null {
 }
 
 /** One step of a CLI agent as a model, as provider events Harness-Studio's loop understands. */
+/** An agent's own wrapping around a prompt (tags in capitals, alone on their lines), which some repeat in their answers. Code blocks stay as they are. */
+export function withoutWrapping(text: string): string {
+  const parts = text.split(/(```[\s\S]*?(?:```|$))/);
+  const clean = parts.map((p, i) => (i % 2 === 1 ? p : p.replace(/^[ \t]*<([A-Z]+(?:_[A-Z]+)+)>[ \t]*\n[\s\S]*?^[ \t]*<\/\1>[ \t]*$\n?/gm, "").replace(/^[ \t]*<\/?[A-Z]+(?:_[A-Z]+)+>[ \t]*$\n?/gm, "")));
+  return clean.join("") === text ? text : clean.join("").trim();
+}
+
 export async function* cliTextStream(agentId: string, model: string | null, req: HarnessModelRequest, cwd: string, signal: AbortSignal, run: Runner = runHeadless, way?: Way, launch?: CliLaunch): AsyncGenerator<ProviderEvent> {
   let reply = "";
   let exit = null as { code: number | null; stderr: string } | null;
@@ -506,7 +540,8 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     }
   }
   const shaped = parseStructured(reply);
-  const { text, calls } = way?.parser !== undefined ? (shaped !== null && shaped.calls.length > 0 ? shaped : parseReply(answerText)) : (shaped ?? parseReply(answerText));
+  const { text: said, calls } = way?.parser !== undefined ? (shaped !== null && shaped.calls.length > 0 ? shaped : parseReply(answerText)) : (shaped ?? parseReply(answerText));
+  const text = withoutWrapping(said);
   if (text === "" && calls.length === 0) {
     // e.g. the agent used a tool of its own, had it denied, and gave back an empty answer.
     yield { type: "error", error: { kind: "network", detail: "empty answer. " + (exit?.stderr ?? "").replace(/\s+/g, " ").trim().slice(-240) } };

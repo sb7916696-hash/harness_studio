@@ -314,6 +314,10 @@ export interface ProviderAdapter {
     signal: AbortSignal,
   ): AsyncIterable<ProviderEvent>;
   countTokens?(req: HarnessModelRequest, ctx: ProviderAuthContext): Promise<number>;
+  /** An adapter that keeps something between calls (a chosen model, a live conversation) gives a subagent one of its own; two agents on one would mix their conversations. */
+  forChild?(): ProviderAdapter;
+  /** The agent this adapter was made for is done: what it kept open may close. */
+  release?(): void;
 }
 
 /** "6m0s", "1h2m", "20ms", "1.5s", "2d": the duration notation OpenAI-style rate-limit headers use. */

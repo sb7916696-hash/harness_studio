@@ -30,6 +30,12 @@ export interface TaskReportInput {
 const MAX_FILES = 15;
 const MAX_REASON = 120;
 const one = (s: string): string => s.replace(/\s+/g, " ").trim();
+/** A provider's error body is shown by its message, not as the JSON it came in. */
+const plainReason = (s: string): string => {
+  const message = /"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(s)?.[1];
+  const start = s.indexOf("{");
+  return one(message === undefined || start < 0 ? s : s.slice(0, start) + message.replace(/\\(.)/g, "$1"));
+};
 
 function fileLine(files: ChangedFile[]): string {
   if (files.length === 0) return "none recorded";
@@ -59,7 +65,7 @@ export function buildTaskReport(i: TaskReportInput): string {
     "- Files changed (" + fileLine(i.files) + ")",
     ...verificationLines(i.verification),
     "- Repair rounds: " + i.repairRounds + " of " + i.maxRepairRounds,
-    "- Handoffs: " + (i.handoffs.length === 0 ? "none" : i.handoffs.map((h) => h.from + " (" + one(h.reason).slice(0, MAX_REASON) + ")").join(" → ") + (i.app !== null ? " → " + i.app + (i.model !== null ? "/" + i.model : "") : "")),
+    "- Handoffs: " + (i.handoffs.length === 0 ? "none" : i.handoffs.map((h) => h.from + " (" + plainReason(h.reason).slice(0, MAX_REASON) + ")").join(" → ") + (i.app !== null ? " → " + i.app + (i.model !== null ? "/" + i.model : "") : "")),
   ];
   return redactText(lines.join("\n"));
 }

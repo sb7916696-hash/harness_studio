@@ -2,7 +2,7 @@
  * Harness-Studio shell: rail · header · stream · inspector, with the composer
  * docked at the bottom and overlays for model/workspace/settings (master §11).
  */
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { SessionRail } from "../components/SessionRail";
 import { Header } from "../components/Header";
 import { SessionStream } from "../components/SessionStream";
@@ -42,8 +42,6 @@ export function App() {
   const [railCollapsed, setRailCollapsed] = useState(true);
   const inspectorOpen = useApp((s) => s.inspectorOpen);
   const newSession = useApp((s) => s.newSession);
-  const toastNow = useApp((s) => s.toastNow);
-  const mode = useSession((s) => s.detail?.mode);
   const workPanel = useApp((s) => s.workPanel);
   // Loaded on first open: the terminal library is the bulk of the bundle.
   const [workPanelUsed, setWorkPanelUsed] = useState(false);
@@ -54,16 +52,6 @@ export function App() {
   useEffect(() => {
     void init();
   }, [init]);
-
-  // Turning Bypass on is confirmed once, in-app, with a toast that fades after five
-  // seconds. No standing red banner remains in the transcript.
-  const previousMode = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (mode === "bypass" && previousMode.current !== "bypass") {
-      toastNow("Bypass permissions on — tool calls run without asking for this session.", "info");
-    }
-    previousMode.current = mode;
-  }, [mode, toastNow]);
 
   useEffect(() => {
     if (activeSessionId === null) {
@@ -223,18 +211,9 @@ export function App() {
               <>
                 <SessionStream />
                 <ApprovalStack />
-                {mode === "bypass" && (
-                  <div
-                    role="alert"
-                    data-testid="bypass-banner"
-                    className="mx-3 mb-1 flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-1.5 text-[11.5px] text-danger"
-                  >
-                    <Icon name="alert" size={13} className="shrink-0" />
-                    <span>Bypass permissions is on — permission prompts are disabled for this session.</span>
-                  </div>
-                )}
                 <ActivityBar />
                 <StatusLine />
+                <RouterLockNotice />
                 <ChatStatusLine />
                 <Composer />
               </>
@@ -259,7 +238,6 @@ export function App() {
       <TrustDialog />
       <ConfirmDialog />
       <RouterKeyDialog />
-      <RouterLockNotice />
       <Toast />
     </div>
   );

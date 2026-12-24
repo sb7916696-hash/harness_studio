@@ -92,8 +92,11 @@ function cancelledResult(toolUseId: string, why: string): ToolResultBlock {
 /**
  * Batching (spec 1 step 5): consecutive read-only calls form concurrent
  * batches up to parallelReads; any mutating call splits and runs its own
- * singleton batch; read-only calls after it start a new batch.
+ * singleton batch; read-only calls after it start a new batch. Subagents asked for
+ * side by side in one step (Task) run side by side too: each has its own context.
  */
+const SIDE_BY_SIDE = "Task";
+const MAX_SIDE_BY_SIDE = 4;
 export function partitionBatches(calls: ToolUseBlock[], tools: BuiltinTool[], parallelReads: number): ToolUseBlock[][] {
   const readonly = new Set(tools.filter((t) => t.isReadOnly).map((t) => t.name));
   const batches: ToolUseBlock[][] = [];
@@ -105,12 +108,15 @@ export function partitionBatches(calls: ToolUseBlock[], tools: BuiltinTool[], pa
     }
   };
   for (const call of calls) {
-    if (readonly.has(call.toolName) && current.length < parallelReads) {
-      current.push(call);
-    } else {
+    const task = call.toolName === SIDE_BY_SIDE;
+    if (!task && !readonly.has(call.toolName)) {
       flush();
       batches.push([call]);
+      continue;
     }
+    // One kind per batch: a read next to a subagent keeps its place in the order.
+    if (current.length > 0 && ((current[0]!.toolName === SIDE_BY_SIDE) !== task || current.length >= (task ? MAX_SIDE_BY_SIDE : parallelReads))) flush();
+    current.push(call);
   }
   flush();
   return batches;

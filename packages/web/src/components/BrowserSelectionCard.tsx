@@ -36,6 +36,8 @@ export function SelectionCard({
   const [comment, setComment] = useState("");
   const [attach, setAttach] = useState(true);
   const [preview, setPreview] = useState<BrowserPromptResponse | null>(null);
+  /** The preview shown is of an earlier wording; the right one is on its way. */
+  const [stale, setStale] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const box = useRef<HTMLTextAreaElement | null>(null);
@@ -48,13 +50,14 @@ export function SelectionCard({
   // The preview is rebuilt on the server for every change, so it is the real text, not a guess.
   useEffect(() => {
     let current = true;
-    setPreview(null);
+    setStale(true);
     const timer = window.setTimeout(() => {
       api
         .browserPrompt(comment, sendImage)
         .then((response) => {
           if (!current) return;
           setPreview(response);
+          setStale(false);
           setFailure(null);
         })
         .catch((error: unknown) => {
@@ -68,19 +71,21 @@ export function SelectionCard({
   }, [comment, sendImage, selection]);
 
   const imageOk = preview?.image.available === true;
-  const willAttach = sendImage && imageOk;
 
   const add = async (): Promise<void> => {
-    if (preview === null || adding) return;
+    if (adding) return;
     setAdding(true);
     try {
+      // Pressed before the preview caught up with the last words: the current text is built now, so the press always counts.
+      const ready = preview === null || stale ? await api.browserPrompt(comment, sendImage) : preview;
+      const willAttach = sendImage && ready.image.available === true;
       const files: File[] = [];
       if (willAttach) {
         const response = await fetch("/api/browser/selection/crop", { headers: { accept: "image/png" } });
         if (response.status !== 200) throw new Error("The element picture is no longer available. Select the element again.");
         files.push(new File([await response.blob()], "element-" + selection.tag + "-" + Date.now() + ".png", { type: "image/png" }));
       }
-      onAdd(preview.prompt, files);
+      onAdd(ready.prompt, files);
     } catch (error) {
       setFailure(errorText(error));
       setAdding(false);
@@ -207,7 +212,7 @@ export function SelectionCard({
         <button
           type="button"
           onClick={() => void add()}
-          disabled={preview === null || adding}
+          disabled={adding}
           className="rounded-sm border border-accent/50 bg-accent px-2 py-0.5 font-mono text-[11px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
           data-testid="browser-selection-add"
         >

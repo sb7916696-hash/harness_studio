@@ -20,7 +20,7 @@ import { isBlocked } from "./blocked-models.js";
 import { APP_REGISTRY } from "../desktop-scan.js";
 import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-guard.js";
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
-import { classifyUnavailable, describeUnavailable, type Unavailable } from "./availability.js";
+import { classifyUnavailable, isErrorNotice, mayBeErrorNotice, describeUnavailable, type Unavailable } from "./availability.js";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { buildHandoff, hasImages, hasWorkSoFar, imagesAsText, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
 import { tierOf, type Tier } from "../model-pool.js";
@@ -55,7 +55,7 @@ import { isConversation, ratePrompt, type Difficulty, type Rating } from "./rate
 import { analyzeTask, boundBrainRating, type TaskAnalysis } from "./task-analysis.js";
 import { pictureWords } from "./desktop/picture-words.js";
 import { compareLevels } from "./levels.js";
-import type { Router } from "./router.js";
+import type { Decision, Router } from "./router.js";
 import { DEFAULT_LIMITS, type RouterLimits } from "./settings.js";
 import type { Runner } from "./transports.js";
 
@@ -175,6 +175,10 @@ export interface RouteLive {
 }
 
 export interface RouteState {
+  /** The record of the prompt in progress. */
+  decision?: Decision;
+  /** The user picked this app by hand: only it is asked, and it is never replaced silently by another one. */
+  onlyApp?: string;
   /** The request Harness-Studio asked the user to clarify; the next prompt is the answer to that question. */
   clarifying?: string;
   /** For the current prompt: the earlier request it clarifies. */
@@ -194,6 +198,8 @@ export interface RouteState {
   recordHandoff?: (handoff: TaskHandoff) => void;
   /** Tokens reported so far for the prompt in progress, against the user's per-task limit. */
   taskTokens?: number;
+  /** For the prompt in progress: how many models of each provider could not even be reached. */
+  unreached?: Map<string, number>;
   /** How long the task in progress is expected to take, in minutes (the caller's input; the level's default otherwise). */
   estimatedTaskMinutes?: number;
   /** Why the last model refused the request as too large, when one did. */
@@ -343,8 +349,9 @@ function isHarnessNote(message: CanonicalMessage): boolean {
 
 /** The newest message is the user's own words (a new prompt), not tool results. */
 export function isNewPrompt(messages: CanonicalMessage[]): boolean {
-  const last = messages.at(-1);
-  if (last !== undefined && isHarnessNote(last)) return false;
+  // Notes the harness adds behind the user's words (skills that fit, a hook's context) don't make them an old prompt;
+  // a note after the model's work (its unfinished plan) is no new one.
+  const last = [...messages].reverse().find((m) => !isHarnessNote(m));
   return last !== undefined && last.role === "user" && last.blocks.some((b) => b.kind === "text") && !last.blocks.some((b) => b.kind === "tool_result");
 }
 
@@ -365,11 +372,13 @@ export function ongoingWork(messages: CanonicalMessage[]): boolean {
 const LEVEL_RANK: Record<Difficulty, number> = { easy: 0, medium: 1, hard: 2 };
 /** A message longer than this says what it wants by itself. */
 const FOLLOW_UP_WORDS = 40;
+/** Unless it says itself that it goes on with the work before it. */
+const GOES_ON = /^\W*(?:please\s+|ok(?:ay)?[,.]?\s+|now\s+)*(?:continue|carry on|go on|keep going|resume|finish|proceed|(?:do|complete) the (?:rest|remaining|last|next))\b/i;
 
 /** A short follow-up ("do the rest") is as hard as the task it belongs to: the user's earlier requests set the floor. */
 export function carriedRating(messages: CanonicalMessage[], latest: Rating): Rating {
   const prompt = lastUserText(messages);
-  if (!ongoingWork(messages) || prompt.split(/\s+/).length > FOLLOW_UP_WORDS) return latest;
+  if (!ongoingWork(messages) || (prompt.split(/\s+/).length > FOLLOW_UP_WORDS && !GOES_ON.test(prompt))) return latest;
   let level = latest.level;
   for (const m of messages.slice(0, -1)) {
     if (m.role !== "user" || isHarnessNote(m) || m.blocks.some((b) => b.kind === "tool_result")) continue;
@@ -385,6 +394,12 @@ export function carriedRating(messages: CanonicalMessage[], latest: Rating): Rat
 const STUCK_REST_MS = 5 * 60_000;
 const WAIT_FOR_MODELS_MS = 3 * 60_000;
 const MAX_WAITS = 3;
+
+/** The request never got to the provider. */
+const NOT_REACHED = /fetch failed|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|UND_ERR_CONNECT/i;
+
+/** How far below the best level fit an app may be and still go first because its daily time is running. */
+const WINDOW_FIT_SLACK = 10;
 
 /** An app whose steps take longer than this loses points, one for each further five seconds, up to the most. */
 const SLOW_STEP_MS = 30_000;
@@ -674,7 +689,7 @@ export class ModelRouter {
    * plus its kind's bonus and the spreading penalty; reliability only orders equal scores. With `includeResting`,
    * models that are resting are listed after the rest, each marked in `meta.rest` (for the ranking explanation).
    */
-  async rank(level: Difficulty, opts: { conversation?: boolean; estimatedTaskMinutes?: number; includeResting?: boolean } = {}): Promise<ModelCandidate[]> {
+  async rank(level: Difficulty, opts: { conversation?: boolean; estimatedTaskMinutes?: number; includeResting?: boolean; onlyApp?: string | undefined } = {}): Promise<ModelCandidate[]> {
     const out: ModelCandidate[] = [];
     const rested: ModelCandidate[] = [];
     const keep = (c: ModelCandidate, rest: { until: number; reason: string; state?: string } | undefined): void => {
@@ -862,7 +877,7 @@ export class ModelRouter {
     }
     const live = this.withWindows(ordered, level, opts.estimatedTaskMinutes);
     // Models the owner does not want used are never offered, whoever serves them.
-    return [...live, ...rested.sort((a, b) => b.score - a.score)].filter((c) => !isBlocked(this.blocked, c.key, c.label));
+    return [...live, ...rested.sort((a, b) => b.score - a.score)].filter((c) => !isBlocked(this.blocked, c.key, c.label) && (opts.onlyApp === undefined || identityOf(c).appId === opts.onlyApp));
   }
 
   /**
@@ -887,6 +902,10 @@ export class ModelRouter {
     });
   }
 
+  private nameOfApp(appId: string): string | null {
+    return this.connections?.view().find((c) => c.agentId === appId)?.name ?? this.desktop?.view().find((a) => a.id === appId)?.name ?? null;
+  }
+
   /** The app a candidate belongs to, when it is an agent (only agents have time windows). */
   private agentOf(c: ModelCandidate): string | null {
     return c.kind === "direct" ? null : identityOf(c).appId;
@@ -895,7 +914,12 @@ export class ModelRouter {
   /** Open time windows first (soonest end, then the same app as last time); everything else in its order. */
   private withWindows(out: ModelCandidate[], level: Difficulty, estimated?: number): ModelCandidate[] {
     // An app that still has to be opened is never put first for its time window: that costs minutes and may fail.
-    return this.router.orderByWindows(out, (c) => ({ id: c.key, appId: c.meta?.openable === true ? null : this.agentOf(c) }), level, estimated).map(({ item, note }) => (note === "" ? item : { ...item, why: item.why + "; " + note }));
+    // Nor for work that others are clearly better at, nor for a quick question that others are scored well above it for (the answer from
+    // a chat window takes most of a minute, a free model's a second or two): the time is worth using, but not at the price of the answer.
+    const best = Math.max(0, ...out.map((c) => c.meta?.fit ?? 0));
+    const top = Math.max(...out.map((c) => c.score));
+    const worthFirst = (c: ModelCandidate) => (c.meta?.fit ?? 0) >= best - WINDOW_FIT_SLACK && (level !== "easy" || c.score >= top - WINDOW_FIT_SLACK);
+    return this.router.orderByWindows(out, (c) => ({ id: c.key, appId: c.meta?.openable === true ? null : this.agentOf(c) }), level, estimated, worthFirst).map(({ item, note }) => (note === "" ? item : { ...item, why: item.why + "; " + note }));
   }
 
   /** The model chosen for the prompt in progress, per session loop. */
@@ -912,11 +936,12 @@ export class ModelRouter {
     }
     // The same task, between models (one stopped making progress, or the harness sent a reminder): it is not rated or questioned again.
     if (!isNewPrompt(req.messages) && state.current === null && state.rating !== null) {
-      if (state.queue.every((q) => this.router.restOf(q.key) !== undefined)) state.queue = await this.rank(state.rating.level, { conversation: state.conversation === true });
+      if (state.queue.every((q) => this.router.restOf(q.key) !== undefined)) state.queue = await this.rank(state.rating.level, { conversation: state.conversation === true, onlyApp: state.onlyApp });
     } else if (isNewPrompt(req.messages) || state.current === null) {
       // Fast path: small talk doesn't wait for the agents to be prepared, scan anything, get a
       // task brief or carry Harness-Studio's tool schemas.
-      const chat = isNewPrompt(req.messages) && isConversation(lastUserText(req.messages));
+      // (An app picked by hand is asked even for small talk; the fast path only knows models called directly.)
+      const chat = state.onlyApp === undefined && isNewPrompt(req.messages) && isConversation(lastUserText(req.messages));
       state.conversation = chat;
       if (!chat) {
         // Desktop-only scope: the installed CLI agents are not scanned or prepared at all.
@@ -946,8 +971,9 @@ export class ModelRouter {
       if (resumed !== null) state.continuity = resumed;
       state.triedKeys = new Set();
       state.taskTokens = 0;
+      delete state.unreached;
       delete state.waits;
-      const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
+      const rankFor = (level: Difficulty) => this.rank(level, { conversation: chat, onlyApp: state.onlyApp, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
       state.queue = await rankFor(rating.level);
       // The user's own token limit (Routing settings) is a ledger limit too, read afresh each prompt (evidence "assumed": it is the user's ceiling, not a provider figure).
       this.syncUserLimits();
@@ -1017,14 +1043,14 @@ export class ModelRouter {
         state.title = purposeTitle(prompt);
       }
       state.current = null;
-      this.router.startDecision(prompt, rating, state.title);
+      state.decision = this.router.startDecision(prompt, rating, state.title);
       // Known quota before the turn starts: a candidate whose limit cannot hold this task is not the first choice (never invented: unknown stays unknown).
       if (!chat && state.analysis !== undefined && this.quota !== null && state.queue.length > 0) {
         const est = estimateUsage(state.analysis.complexity);
         const checks = state.queue.map((q) => ({ q, r: this.fitOf(q, est)! }));
         const rank = (f: string): number => (f === "yes" ? 0 : f === "unknown" ? 1 : 2);
         const ordered = checks.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x.r.fit.fit) - rank(b.x.r.fit.fit) || a.i - b.i).map((y) => y.x);
-        this.router.noteDecisionExtra({ quotaChecks: checks.map((x) => ({ key: x.q.key, fit: x.r.fit.fit, blockers: x.r.fit.blockers })) });
+        this.router.forDecision(state.decision).noteDecisionExtra({ quotaChecks: checks.map((x) => ({ key: x.q.key, fit: x.r.fit.fit, blockers: x.r.fit.blockers })) });
         const blocked = checks.filter((x) => x.r.fit.fit === "no");
         if (blocked.length > 0 && ordered.some((x) => x.r.fit.fit !== "no")) {
           const firstOk = ordered.find((x) => x.r.fit.fit !== "no")!;
@@ -1055,7 +1081,7 @@ export class ModelRouter {
           this.noteHandoff(state, req, cwd, identityOf(state.current), reason);
           this.router.rest(appId + "/*", Math.max(60_000, due.restMs), "time window used (" + reason + ")");
           state.current = null;
-          state.queue = await this.rank(state.rating?.level ?? "medium", { ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
+          state.queue = await this.rank(state.rating?.level ?? "medium", { onlyApp: state.onlyApp, ...(state.estimatedTaskMinutes !== undefined ? { estimatedTaskMinutes: state.estimatedTaskMinutes } : {}) });
         }
       }
       // A model whose provider was set aside meanwhile (e.g. OpenRouter's daily allowance used up
@@ -1072,7 +1098,7 @@ export class ModelRouter {
         if (state.conversation !== true && (state.waits ?? 0) < MAX_WAITS && this.waitForModelsMs > 0) {
           state.waits = (state.waits ?? 0) + 1;
           const level = state.rating?.level ?? "medium";
-          let again = await this.rank(level);
+          let again = await this.rank(level, { onlyApp: state.onlyApp });
           if (again.every((q) => q.kind === "agent")) {
             const soonest = this.router.resting().sort((a, b) => a.until - b.until)[0];
             const pause = soonest === undefined ? Number.POSITIVE_INFINITY : soonest.until - Date.now() + 500;
@@ -1080,13 +1106,20 @@ export class ModelRouter {
               yield { type: "thinking-delta", text: "Every model is resting; waiting " + Math.max(1, Math.round(pause / 1000)) + " s for " + soonest!.key + "\u2026\n" };
               await new Promise<void>((resolve) => { const timer = setTimeout(resolve, Math.max(0, pause)); signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true }); });
               if (signal.aborted) return;
-              again = await this.rank(level);
+              again = await this.rank(level, { onlyApp: state.onlyApp });
             }
           }
           if (again.some((q) => q.kind !== "agent")) {
             state.queue = again;
             continue;
           }
+        }
+        if (state.onlyApp !== undefined) {
+          const app = state.onlyApp;
+          const rest = this.router.resting().find((r) => r.key.split("/")[0] === app);
+          const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : isBlocked(this.blocked, app) ? "it is on your never-use list" : "it is not connected right now, or it gave no usable answer";
+          yield { type: "error", error: { kind: "invalid_request", detail: (this.nameOfApp(app) ?? app) + " can't take this: " + why + ".\n\nYou picked this app yourself, so no other one was asked. Choose Auto to let the router move on, or look at the app under Settings > Routing > Apps." } };
+          return;
         }
         // Every reason on its own line: one model per line with its real reason, so the message is read instead of scrolled past.
         const restingLines = this.router
@@ -1096,6 +1129,7 @@ export class ModelRouter {
           .join("\n");
         const because = this.describeRejectionsDetailed();
         const detail = ["No model can take this step."];
+        if ([...(state.unreached?.values() ?? [])].some((n) => n >= 2)) detail.push("", "Your internet connection looks slow or down: " + [...state.unreached!.keys()].join(", ") + " could not be reached.");
         if (restingLines !== "") detail.push("", "Resting after a limit or failure:", restingLines);
         if (because !== "") detail.push("", "Left out:", because);
         detail.push("", "Add a working provider key, sign in to an app, or retry after a rest ends.");
@@ -1105,6 +1139,7 @@ export class ModelRouter {
       if (state.current === null) yield { type: "thinking-delta", text: "→ " + c.label + " (" + c.why + ")\n" };
       const started = Date.now();
       let emitted = false;
+      let held = "";
       let stepTokens = 0;
       let failure: (Unavailable & { failed?: false }) | { failed: true; reason: string } | null = null;
       const who = identityOf(c);
@@ -1139,7 +1174,7 @@ export class ModelRouter {
             // The layout goes inside the prompt, so the recorded hash covers everything the app was sent.
             built = buildTaskPrompt(state.analysis, { target: { appId: who.appId, modelId: who.modelId }, ...(state.layout !== "" ? { projectContext: state.layout } : {}), ...(state.brief !== undefined ? { harnessRules: state.brief } : {}), ...(state.continuity !== undefined ? { continuation: state.continuity.text } : {}) });
             state.built = built;
-            this.router.notePrompt({ key: c.key, version: built.version, hash: built.hash, verbatim: keepsRequestVerbatim(built, state.analysis.request), continuityHash: state.continuity?.hash ?? null });
+            this.router.forDecision(state.decision).notePrompt({ key: c.key, version: built.version, hash: built.hash, verbatim: keepsRequestVerbatim(built, state.analysis.request), continuityHash: state.continuity?.hash ?? null });
             const est = estimateUsage(state.analysis.complexity);
             state.live?.()?.attemptStarted({ key: c.key, appId: who.appId, modelId: who.modelId, transport: who.transport, promptVersion: built.version, promptHash: built.hash, quota: this.fitOf(c, est)?.snaps ?? [] });
           } else built = state.built;
@@ -1168,6 +1203,24 @@ export class ModelRouter {
             failure = { failed: true, reason: event.error.detail.replace(/\s+/g, " ").slice(0, 200) };
             break;
           }
+          // An app that prints its own trouble as if it were the answer ("network issue, please try again") has not answered: the next model
+          // takes the step. The beginning of such a text is held back until it is clear what it is.
+          if (c.kind !== "direct" && !emitted) {
+            if (event.type === "text-delta" && mayBeErrorNotice(held + event.text)) {
+              held += event.text;
+              continue;
+            }
+            if (event.type === "finish" && isErrorNotice(held)) {
+              failure = classifyUnavailable({ detail: held }) ?? classifyUnavailable({ kind: "network", detail: held });
+              held = "";
+              break;
+            }
+            if (held !== "" && (event.type === "text-delta" || event.type === "tool-call" || event.type === "finish")) {
+              emitted = true;
+              yield { type: "text-delta", text: held };
+              held = "";
+            }
+          }
           if (event.type === "text-delta" || event.type === "tool-call") emitted = true;
           // Tokens the provider or agent reported count against the task's limit; unknown adds nothing.
           if (event.type === "usage") {
@@ -1175,6 +1228,10 @@ export class ModelRouter {
             stepTokens += event.inputTokens + event.outputTokens;
           }
           yield event;
+        }
+        if (held !== "" && failure === null) {
+          emitted = true;
+          yield { type: "text-delta", text: held };
         }
       } catch (e) {
         if (!emitted) failure = classifyUnavailable({ kind: "network", detail: (e as Error).message }) ?? { failed: true, reason: (e as Error).message.slice(0, 200) };
@@ -1184,7 +1241,7 @@ export class ModelRouter {
       if (guard.snap !== undefined) {
         try {
           const d = diffSnapshot(guard.snap);
-          this.router.noteActedFiles([...d.added.map((p) => ({ path: p, change: "created" as const })), ...d.modified.map((p) => ({ path: p, change: "modified" as const })), ...d.removed.map((p) => ({ path: p, change: "deleted" as const }))]);
+          this.router.forDecision(state.decision).noteActedFiles([...d.added.map((p) => ({ path: p, change: "created" as const })), ...d.modified.map((p) => ({ path: p, change: "modified" as const })), ...d.removed.map((p) => ({ path: p, change: "deleted" as const }))]);
         } catch { /* the report already says the comparison failed */ }
       }
       // An agent that could edit files: what it really changed, even when it failed or was stopped.
@@ -1201,18 +1258,18 @@ export class ModelRouter {
         this.router.clearStrikes(c.key);
         // The first answer starts the app's time window, if it has one (an app that failed used none of it); it is also the app to stay on.
         if (c.kind !== "direct") this.router.noteWindowUse(who.appId);
-        this.router.noteAnswer(c.key, c.kind, Date.now() - started, state.current === null);
+        this.router.forDecision(state.decision).noteAnswer(c.key, c.kind, Date.now() - started, state.current === null);
         state.current = c;
         return;
       }
       let restedWhole = false;
       if (failure.failed === true) {
-        this.router.noteFailure(c.key, c.kind, "failed", failure.reason, Date.now() - started);
+        this.router.forDecision(state.decision).noteFailure(c.key, c.kind, "failed", failure.reason, Date.now() - started);
         this.router.rest(c.key, FAILED_REST_MS, "failed: " + failure.reason, undefined, { backoff: true });
         yield { type: "thinking-delta", text: "✗ " + c.label + ": no usable answer (" + failure.reason.slice(0, 120) + "). Next model takes this step…\n" };
         yield { type: "attempt-failed", reason: failure.reason, state: "failed" };
       } else {
-        this.router.noteFailure(c.key, c.kind, failure.state, failure.reason, Date.now() - started);
+        this.router.forDecision(state.decision).noteFailure(c.key, c.kind, failure.state, failure.reason, Date.now() - started);
         // Whose is the limit? Sign-in and billing belong to the account, so every model behind it
         // rests. A used-up allowance is the model's own when the provider says so (OpenCode Zen
         // limits each free model on its own), the account's when it says that (OpenRouter's
@@ -1232,6 +1289,16 @@ export class ModelRouter {
           const restMs = Math.max(failure.until - Date.now(), c.kind === "desktop-text" && backoff ? DESKTOP_BUSY_REST_MS : 0);
           this.router.rest(account ? provider + "/*" : c.key, restMs, failure.state + ": " + failure.reason, failure.state, { backoff });
           restedWhole = account;
+          // Not reached at all (no connection, no name lookup): that is the way to the provider, not this model. After the second such
+          // model the rest of the provider is left alone for a minute instead of being waited for one by one.
+          if (c.kind === "direct" && NOT_REACHED.test(failure.reason)) {
+            const missed = ((state.unreached ??= new Map()).get(provider) ?? 0) + 1;
+            state.unreached.set(provider, missed);
+            if (missed >= 2 && !account) {
+              this.router.rest(provider + "/*", 60_000, "BUSY: " + provider + " could not be reached (" + failure.reason.slice(0, 80) + ")", "BUSY");
+              yield { type: "thinking-delta", text: provider + " can't be reached right now: your internet connection may be slow or down. Trying another way…\n" };
+            }
+          }
         }
         yield { type: "thinking-delta", text: "✗ " + describeUnavailable(c.label, failure) + ". Next model takes this step…\n" };
         yield { type: "attempt-failed", reason: failure.reason, state: failure.state };
@@ -1276,7 +1343,7 @@ export class ModelRouter {
       state.live?.()?.attemptFailed({ key: c.key, appId: who.appId, modelId: who.modelId, scope, state: failedState, reason: failure.reason, exhausted, to: nextC?.key ?? null, tier, continuity: continuity === null ? null : { hash: continuity.payload.hash, completed: continuity.payload.completed, remaining: continuity.payload.remaining, fileChanges: continuity.payload.fileChanges, tests: continuity.payload.tests.map((t) => ({ command: t.command, result: t.result })) } });
       if (plan !== null && plan.kind === "needs-approval" && needsApproval) {
         const msg = "Paused, approval needed: " + c.label + " stopped (" + reason.slice(0, 160) + "). The best available continuation is " + plan.to.key + " (level " + plan.to.level + "), " + plan.qualityDrop + " level(s) below " + c.level + (state.analysis?.critical === true ? " and this task is critical" : "") + ". Nothing was downgraded; the work done so far is saved on the task. Approve a lower-quality continuation, or wait for " + c.label + " to be available again.";
-        this.router.noteDecisionExtra({ approval: { to: plan.to.key, qualityDrop: plan.qualityDrop, why: plan.why } });
+        this.router.forDecision(state.decision).noteDecisionExtra({ approval: { to: plan.to.key, qualityDrop: plan.qualityDrop, why: plan.why } });
         state.live?.()?.awaitingApproval(msg);
         state.current = null;
         yield { type: "thinking-delta", text: msg + "\n" };

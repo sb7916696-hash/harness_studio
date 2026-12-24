@@ -7,7 +7,7 @@
  */
 import type { CanonicalMessage, ToolResultBlock, ToolUseBlock } from "@harness-studio/shared";
 import type { TodoItem } from "../sessions/sqlite-store.js";
-import { isSubstantive, lastUserRequest } from "./project-context.js";
+import { isSubstantive, lastUserRequest, sameProgram } from "./project-context.js";
 
 const MUTATING_FILE = new Set(["Write", "Edit", "NotebookEdit", "MultiEdit"]);
 const COMMAND_TEST = /\b(?:test|tests|vitest|jest|pytest|mocha|phpunit|rspec)\b|\b(?:npm|pnpm|yarn|bun) (?:run )?(?:test|build|lint|typecheck)\b|\bcargo (?:test|build|check)\b|\bgo (?:test|build|vet)\b|\btsc\b|\beslint\b|\bruff\b|\bmypy\b/i;
@@ -61,16 +61,24 @@ export function readTurnFacts(messages: CanonicalMessage[]): TurnFacts {
   return { request: lastUserRequest(messages), touched, commands, failures };
 }
 
+/** Test and build commands that passed the last time they ran in this turn. */
+export function passedCommands(facts: TurnFacts): string[] {
+  const last = new Map(facts.commands.map((c) => [c.command, c.failed]));
+  return [...last].filter(([, failed]) => !failed).map(([command]) => command);
+}
+
 /**
  * The notes worth keeping from a turn: the dead ends and the confirmed commands. A note is only
  * written when it would save the next session real time, and never when it merely restates success.
  */
 export function notesFromTurn(facts: TurnFacts, limit = 3): string[] {
   const notes: string[] = [];
-  for (const c of facts.commands) {
+  for (const [i, c] of facts.commands.entries()) {
+    if (c.failed && facts.commands.slice(i + 1).some((later) => !later.failed && sameProgram(c.command, later.command))) continue; // put right since
     if (c.failed && c.errorText !== undefined && c.errorText !== "") {
-      // The first line of a failure is the part that says what went wrong.
-      const firstLine = c.errorText.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "";
+      // The line that names the failure says what went wrong; a test runner prints its headings first.
+      const lines = c.errorText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+      const firstLine = lines.find((l) => /error|fail|cannot|not found|\u2716|\bnot ok\b|exception/i.test(l)) ?? lines[0] ?? "";
       if (firstLine !== "") notes.push("`" + c.command + "` fails: " + firstLine.slice(0, 180));
     }
   }

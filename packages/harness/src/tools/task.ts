@@ -46,9 +46,9 @@ export function taskTool(getDefs: () => Array<{ name: string }>): BuiltinTool {
     description:
       "Delegate a self-contained subtask to an isolated subagent run (own context, own turn budget; only a concise " +
       "report returns to you). Prefer explore for codebase research, plan for architectural proposals, " +
-      "general-purpose for multi-step execution. For independent subtasks at the same time, use Team instead. " +
+      "general-purpose for multi-step execution. Several Task calls in one step run at the same time: give each its own files. " +
       "`model` is optional and runs that child on another model (\"provider/model\"). " + availableAgentHint(getDefs),
-    // Task drives its child loop; a child may mutate → never batched
+    // Task drives its child loop; a child may mutate, so it is batched only with other Tasks (loop/turn-executor.ts partitionBatches)
     isReadOnly: false,
     parameters: TaskInput,
     async execute(input, ctx: ToolContext) {

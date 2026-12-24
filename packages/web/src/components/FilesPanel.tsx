@@ -96,7 +96,7 @@ export function FilesPanel({ visible }: { visible: boolean }) {
           title="Up one folder"
           data-testid="files-up"
         >
-          <Icon name="code" size={10} />
+          <Icon name="chevron-right" size={10} className="-rotate-90" />
           up
         </button>
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden font-mono text-[10px] text-faint">

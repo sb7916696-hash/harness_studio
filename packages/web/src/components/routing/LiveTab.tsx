@@ -60,26 +60,6 @@ export function LiveTab() {
           </div>
         ))}
       </div>
-      {settings !== null && (
-        <div className="flex flex-col gap-0.5">
-          <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-owned-writes">
-            <input
-              type="checkbox"
-              checked={settings.harnessOwnedWrites}
-              onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
-            />
-            Require harness-owned writes: file changes go through Harness-Studio's own checkpointed tools
-          </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-desktop-only">
-            <input
-              type="checkbox"
-              checked={settings.desktopOnly === true}
-              onChange={(e) => void api.saveRouter({ desktopOnly: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
-            />
-            Desktop apps only (test scope): no CLI agent is scanned or started, and no provider model is offered
-          </label>
-        </div>
-      )}
       {state.connections.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="router-connections">
           <div className="flex items-center text-[11px] text-muted">

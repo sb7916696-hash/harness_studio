@@ -138,6 +138,8 @@ export const RouterViewSchema = z.object({
   brainLocked: z.boolean().default(false),
   /** Test scope: only desktop chat apps are offered, never CLI agents or direct provider models. */
   desktopOnly: z.boolean().default(false),
+  /** Words of models that are never used, wherever they are offered. */
+  blockedModels: z.array(z.string()).default([]),
   /** File changes go through Harness-Studio's own checkpointed tools (default on). */
   harnessOwnedWrites: z.boolean().default(true),
   /** Agents the user has let edit files themselves (snapshot before, diff after). */
@@ -278,6 +280,7 @@ export const RouterPutBodySchema = z.object({
   thinking: z.enum(["default", "low", "medium", "high"]).optional(),
   brainProvider: z.string().min(1).max(60).nullable().optional(),
   desktopOnly: z.boolean().optional(),
+  blockedModels: z.array(z.string().max(60)).max(50).optional(),
   harnessOwnedWrites: z.boolean().optional(),
   directAccess: z.object({ agentId: z.string().min(1).max(80), allowed: z.boolean() }).optional(),
   consentHighRiskApproval: z.boolean().optional(),
@@ -454,6 +457,12 @@ export const BrowserStatusResponseSchema = z.object({
   loading: z.boolean().default(false),
   /** Bumped whenever the visible page changed (navigation, click, typing, scroll). The panel only re-fetches a screenshot when it changes. */
   revision: z.number().int().nonnegative().default(0),
+  /** Where the agent is acting on the page and what it does there (for its cursor); absent when it has done nothing for a while. */
+  agent: z.object({ x: z.number(), y: z.number(), action: z.string(), at: z.number() }).optional(),
+  /** The server's clock, to tell how old the agent's last action is. */
+  serverNow: z.number().default(() => Date.now()),
+  /** What the page itself is asking (alert, confirm, prompt); it stands still until this is answered. */
+  question: z.object({ type: z.string(), message: z.string(), value: z.string() }).optional(),
   /** Open tabs, in order; `active` marks the one the panel and the agent are driving. */
   tabs: z.array(z.object({ id: z.string(), url: z.string().nullable(), title: z.string().nullable(), active: z.boolean() })).default([]),
   /** What the last address-bar entry did: opened a page, or searched (with which engine, and why others were skipped). Absent for toolbar actions. */
@@ -502,6 +511,7 @@ export const BrowserActionBodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("back") }),
   z.object({ action: z.literal("forward") }),
   z.object({ action: z.literal("reload") }),
+  z.object({ action: z.literal("answer"), accept: z.boolean(), text: z.string().max(5000).optional() }),
 ]);
 
 /** A point in the shared page's viewport (1280×800), not the panel's pixels. */

@@ -301,7 +301,8 @@ export const ProviderListResponseSchema = z.object({
   providers: z.array(z.object({
     id: z.string(),
     displayName: z.string(),
-    status: z.enum(["connected", "error", "unconfigured"]),
+    /** offline: a program on this computer that is not running now. */
+    status: z.enum(["connected", "error", "unconfigured", "offline"]),
     keyHint: z.string().nullable(),
     models: z.array(z.object({
       id: z.string(),

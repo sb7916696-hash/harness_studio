@@ -22,7 +22,7 @@ import { MockProvider, testRegistry } from "@harness-studio/test-support";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiDir = path.resolve(here, "..", "..", "dist");
 const PORT = 47989;
-const TABS = ["live", "autopilot", "apps", "models", "inventory", "brain", "tasks", "outcomes", "performance", "benchmarks"];
+const TABS = ["live", "autopilot", "apps", "models", "rules", "inventory", "brain", "tasks", "outcomes", "performance", "benchmarks"];
 let assertions = 0;
 const check = (condition, message) => {
   assertions += 1;
@@ -53,6 +53,12 @@ async function main() {
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   const T = (id) => page.locator('[data-testid="' + id + '"]');
   let failed = false;
+  // Routing opens once a brain key was tested, which needs the network: only that answer is stood in for.
+  await page.route("**/api/router", async (route) => {
+    const res = await route.fetch();
+    if (!(res.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, json: { ...(await res.json()), brainProvider: "groq", brainLocked: false } });
+  });
   try {
     await page.goto("http://127.0.0.1:" + PORT);
     await T("composer-input").waitFor();
@@ -77,6 +83,17 @@ async function main() {
       });
       assertions += 1;
     }
+
+    // The never-use list: a word is added and taken away again, and the server keeps it.
+    await T("routing-tab-rules").click();
+    await T("rules-block-word").fill("Example-Model");
+    await T("rules-block-add").click();
+    await T("rules-unblock-example-model").waitFor();
+    const blocked = async () => (await app.inject({ method: "GET", url: "/api/router" })).json().blockedModels;
+    check((await blocked()).includes("example-model"), "the word is saved");
+    await T("rules-unblock-example-model").click();
+    await T("rules-unblock-example-model").waitFor({ state: "detached" });
+    check(!(await blocked()).includes("example-model"), "and removed again");
 
     // The navbar pill appears only when a route exists; closing settings must leave the composer usable.
     await T("settings-close").click();

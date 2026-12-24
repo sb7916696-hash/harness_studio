@@ -17,7 +17,7 @@ import type { FileAttachment } from "../lib/parts";
 import { useApp } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
-import { Badge, IconButton, Kbd, Spinner } from "./primitives";
+import { Badge, Kbd, Spinner } from "./primitives";
 
 type FileRow = WorkspaceFilesResponse["files"][number];
 
@@ -483,7 +483,8 @@ export function Composer() {
           </div>
         )}
 
-        {!(inspectorOpen && workPanel === null) && todos.length > 0 && (
+        {/* A finished plan has nothing left to say once the agent is done; the inspector still lists it. */}
+        {!(inspectorOpen && workPanel === null) && todos.length > 0 && (busy || todos.some((t) => t.status !== "completed")) && (
           <div className="mb-1.5 rounded-lg border border-line bg-surface-2/80 px-2.5 py-1.5" data-testid="live-plan">
             <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-faint">
               <span>Plan · {todos.filter((t) => t.status === "completed").length}/{todos.length}</span>
@@ -623,10 +624,7 @@ export function Composer() {
 
             <ModeMenu
               mode={mode as Mode}
-              onChange={(next) => {
-                if (next === "bypass") toastNow("Bypass permissions on: tool calls run without asking", "warn");
-                void setMode(next);
-              }}
+              onChange={(next) => void setMode(next)}
             />
 
             <ThinkingPicker />
@@ -656,15 +654,10 @@ export function Composer() {
               }}
             />
 
-            <span className="ml-1 hidden items-center gap-1 font-mono text-[10px] text-faint 2xl:flex">
+            <span className={"ml-1 hidden items-center gap-1 font-mono text-[10px] text-faint " + (busy ? "" : "2xl:flex")}>
               <Kbd>Tab</Kbd> agent
               <Kbd>Esc</Kbd>
               <Kbd>Esc</Kbd> stop
-              {busy && (
-                <>
-                  <Kbd>Ctrl+B</Kbd> background
-                </>
-              )}
             </span>
 
             <div className="ml-auto flex items-center gap-1">
@@ -673,6 +666,7 @@ export function Composer() {
                   type="button"
                   onClick={() => void abort()}
                   className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-danger hover:bg-surface-3"
+                  title="Stop the agent (Esc twice). Ctrl+B moves a running command to the background."
                   data-testid="composer-stop"
                 >
                   <Icon name="stop" size={10} /> Stop
@@ -694,17 +688,19 @@ export function Composer() {
         </div>
 
         <div className="flex items-center justify-between px-1 pt-1 font-mono text-[10px] text-faint">
-          <span>
+          {/* The header shows the folder; on a narrow window it has no room for it, so it stands here. */}
+          <span className="min-w-0 truncate min-[721px]:invisible">
             {workspace?.path !== undefined && workspace.path !== "" ? workspace.path : ""}
           </span>
           <span className="flex items-center gap-2">
             <span>
               {text.length > 0 ? text.length + " chars" : ""}
             </span>
-            <IconButton
-              icon="paperclip"
-              label="Mention a workspace file (type @)"
-              size={11}
+            <button
+              type="button"
+              title="Mention a file of this folder (or type @)"
+              aria-label="Mention a file of this folder"
+              className="rounded-sm px-1 hover:bg-surface-2 hover:text-fg"
               onClick={() => {
                 const active = text + (text.endsWith(" ") || text === "" ? "" : " ") + "@";
                 setText(active);
@@ -712,7 +708,9 @@ export function Composer() {
                 syncPopover(active, active.length);
               }}
               data-testid="composer-attach"
-            />
+            >
+              @ mention a file
+            </button>
           </span>
         </div>
       </div>

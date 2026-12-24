@@ -12,8 +12,10 @@ export interface Rating {
 }
 
 const HARD = /\b(master ?prompt\w*|specification|full (?:system|application)|architect\w*|design (?:a|the) system|refactor\w*|migrat\w*|race condition|deadlock|memory leak|concurren\w*|security audit|vulnerab\w*|performance (?:issue|problem)|optimi[sz]e\w*|from scratch|whole (?:project|app|codebase)|all (?:the )?files|end[- ]to[- ]end|production[- ]ready|full[- ]stack|e-?commerce|authentication|distributed|scal(?:e|able|ing))\b/i;
-const MEDIUM = /\b(build (?:it|this|that|everything)|finish (?:it|the|all|this|everything)|implement\w*|add (?:a |an )?(?:feature|endpoint|page|route|test)|write (?:a |the )?tests?|integrat\w*|build (?:a|an|the)|create (?:a|an|the)|fix (?:a|the) bug|debug\w*|api|component|module|function that|script that|parse|convert|verification failed|fix (?:it|this|that|these)|write (?:a |an |the )?\w+ that|encrypt\w*|ransomware|malware)\b/i;
-const EASY = /\b(typo|rename|format\w*|comment\w*|docstring|readme|explain|what is|what does|how do i|summari[sz]e|translate|list|boilerplate|hello world|one[- ]liner|small change|quick)\b/i;
+const MEDIUM = /\b(build (?:it|this|that|everything)|finish (?:it|the|all|this|everything)|implement\w*|add (?:a |an )?(?:feature|endpoint|page|route|test)|write (?:a |the )?tests?|integrat\w*|build (?:a|an|the)|create (?:a|an|the)|fix (?:a|the) bug|debug\w*|api|component|module|function that|script that|parse|convert|verification failed|fix (?:it|this|that|these|what|whatever|every\w*|all|any)|test (?:it|the|this|that|every\w*|all|each)|write (?:a |an |the )?\w+ that|encrypt\w*|ransomware|malware|review\w*|analy[sz](?:e|ing|is)|investigat\w*|sub-?agents?|audit)\b/i;
+const EASY = /\b(typo|rename|format\w*|comment\w*|docstring|readme|boilerplate|hello world|one[- ]liner|small change|quick)\b/i;
+/** Easy only where a sentence asks for it: "fix what does not work" or "a shopping list app" asks for something else. */
+const EASY_ASK = /(?:^|[.!?\n:;]\s*|\b(?:please|can you|could you|and|then|just)\s+)(explain|what is|what does|how do i|summari[sz]e|translate|list)\b/i;
 const FILE = /[\w./-]+\.(?:ts|tsx|js|jsx|py|rs|go|java|cs|cpp|c|rb|php|kt|swift|vue|svelte|html|css|sql|md|json|ya?ml)\b/g;
 
 export function ratePrompt(prompt: string): Rating {
@@ -30,10 +32,11 @@ export function ratePrompt(prompt: string): Rating {
     score += 1.5;
     why.push("asks to " + medium[0].toLowerCase());
   }
-  const easy = EASY.exec(prompt);
-  if (easy !== null) {
+  // "Review both files, then list the findings" is the review, not the list.
+  const easy = EASY.exec(prompt)?.[1] ?? (hard === null && medium === null ? EASY_ASK.exec(prompt)?.[1] : undefined);
+  if (easy !== undefined) {
     score -= 1.5;
-    why.push("small task (" + easy[0].toLowerCase() + ")");
+    why.push("small task (" + easy.toLowerCase() + ")");
   }
   const files = (prompt.match(FILE) ?? []).length;
   if (files >= 3) {

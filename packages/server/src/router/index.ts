@@ -16,8 +16,15 @@ export { ModelRouter, type RouteLive, type RouteAttemptFailure, type DirectModel
 export { textModePrompt, parseReply, parseStructured, cliTextStream, type Way } from "./cli-text.js";
 export { Connections, waysFromHelp, tryWay, type Connection, type WayOption } from "./connect.js";
 
+import { closeBrainsOf } from "./acp-brain.js";
+
 /** The model a session picks to use the router: "router" / "auto". */
 export const ROUTER_PROVIDER = "router";
+
+/** A model id that means "the router, but only this app": the user picked the app by hand. */
+const APP_PREFIX = "app:";
+export const appModelId = (appId: string): string => APP_PREFIX + appId;
+export const appOfModelId = (modelId: string | null | undefined): string | null => (modelId?.startsWith(APP_PREFIX) === true && modelId.length > APP_PREFIX.length ? modelId.slice(APP_PREFIX.length) : null);
 
 export class RouterAdapter implements ProviderAdapter {
   readonly id = ROUTER_PROVIDER as never;
@@ -29,16 +36,17 @@ export class RouterAdapter implements ProviderAdapter {
   constructor(
     private readonly router: ModelRouter, 
     private readonly cwd: string, 
-    resolve: Resolve, 
+    private readonly resolve: Resolve, 
     recordHandoff?: (handoff: TaskHandoff) => void, 
-    live?: () => RouteLive | undefined
+    live?: () => RouteLive | undefined,
+    onlyApp: string | null = null
   ) {
-    this.state = { key: crypto.randomUUID(), current: null, queue: [], rating: null, resolve, ...(recordHandoff !== undefined ? { recordHandoff } : {}), ...(live !== undefined ? { live } : {}) };
+    this.state = { key: crypto.randomUUID(), current: null, queue: [], rating: null, resolve, ...(recordHandoff !== undefined ? { recordHandoff } : {}), ...(live !== undefined ? { live } : {}), ...(onlyApp !== null ? { onlyApp } : {}) };
   }
 
   /** Harness-Studio runs the tools, so the router is a model that takes them. */
-  static model(): ModelInfo {
-    return { provider: ROUTER_PROVIDER as never, id: "auto", contextWindow: 128_000, maxOutputTokens: 0, supportsVision: false, supportsTools: true, supportsThinking: true, source: "config" } as ModelInfo;
+  static model(modelId = "auto"): ModelInfo {
+    return { provider: ROUTER_PROVIDER as never, id: modelId, contextWindow: 128_000, maxOutputTokens: 0, supportsVision: false, supportsTools: true, supportsThinking: true, source: "config" } as ModelInfo;
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -47,6 +55,15 @@ export class RouterAdapter implements ProviderAdapter {
 
   async testConnection(): Promise<{ ok: boolean; latencyMs: number }> {
     return { ok: true, latencyMs: 0 };
+  }
+
+  /** A subagent's own: its difficulty, its model and its live conversation are not those of the agent that started it. */
+  forChild(): RouterAdapter {
+    return new RouterAdapter(this.router, this.cwd, this.resolve, undefined, undefined, this.state.onlyApp ?? null);
+  }
+
+  release(): void {
+    void closeBrainsOf(this.state.key);
   }
 
   /** The loop's way to say the current model is stuck: the next one takes over the same task. */

@@ -159,6 +159,22 @@ interface Ecosystem {
   detect(workspace: string): string | null;
 }
 
+/** Test files of Node's own test runner, which needs no package.json: found by name in the usual folders and by what they import. */
+function hasNodeTests(workspace: string): boolean {
+  for (const dir of ["tests", "test", "__tests__", "src", "."]) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(workspace, dir)).slice(0, 200);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (/(?:^test[-.]|[-._]test\.)[^/]*[cm]?js$/.test(name) && /(?:from\s*|require\(\s*)["']node:test["']/.test(read(workspace, path.join(dir, name)))) return true;
+    }
+  }
+  return false;
+}
+
 /** After package.json, in this order. */
 const ECOSYSTEMS: Ecosystem[] = [
   {
@@ -180,6 +196,8 @@ const ECOSYSTEMS: Ecosystem[] = [
     source: "Maven wrapper",
     detect: (w) => (isWindowsHost() ? (exists(w, "mvnw.cmd") ? "mvnw.cmd test" : null) : exists(w, "mvnw") ? "./mvnw test" : null),
   },
+  // Last: a project that names its check in a file of its own means that one.
+  { source: "node:test files", detect: (w) => (hasNodeTests(w) ? "node --test" : null) },
 ];
 
 /** The project's own check, or null when the workspace names none. `override` is a validated user command and always wins. */
@@ -322,7 +340,7 @@ export async function verifyAndRepair(opts: {
   const runs: VerifyResult[] = [];
   let command = opts.detect();
   if (command === null) {
-    const none = unverified(null, "no verification command found in this project (no override, package.json test/typecheck/build/lint script, pytest/tox, Cargo.toml, go.mod, Makefile test target or Gradle/Maven wrapper)");
+    const none = unverified(null, "no verification command found in this project (no override, package.json test/typecheck/build/lint script, node:test files, pytest/tox, Cargo.toml, go.mod, Makefile test target or Gradle/Maven wrapper)");
     return { final: none, runs: [none], repairRounds: 0 };
   }
   let rounds = 0;

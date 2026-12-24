@@ -233,7 +233,7 @@ export interface AutopilotView {
 }
 
 /** GET /api/router/desktop (router/desktop on the server): chatbots and desktop apps driven through their windows. */
-export type DesktopState = "unsupported" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
+export type DesktopState = "unsupported" | "off-limits" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
 
 export interface DesktopModelView {
   id: string;

@@ -352,11 +352,11 @@ export class Router {
    * with unwindowed items in their own order after them. `note` is a line for the item's "why".
    * `estimatedMinutes` is the caller's own estimate; the level table otherwise.
    */
-  orderByWindows<T extends { score: number }>(items: T[], ids: (t: T) => { id: string; appId: string | null }, level: Difficulty, estimatedMinutes?: number | null): Array<{ item: T; note: string }> {
+  orderByWindows<T extends { score: number }>(items: T[], ids: (t: T) => { id: string; appId: string | null }, level: Difficulty, estimatedMinutes?: number | null, worthFirst?: (t: T) => boolean): Array<{ item: T; note: string }> {
     const rows = items.map((item) => {
       const { id, appId } = ids(item);
       const window = appId === null ? undefined : this.pool.windowState(appId);
-      return { item, id, appId: appId ?? id, score: item.score, window };
+      return { item, id, appId: appId ?? id, score: item.score, window, worthFirst: worthFirst?.(item) ?? true };
     });
     const { ranked } = rankWithWindows(rows, this.now(), { estimatedTaskMinutes: estimateMinutes(level, estimatedMinutes, this.windowSettings.taskMinutes), safetyMarginMs: this.windowSettings.safetyMarginMs, canCheckpoint: this.windowSettings.canCheckpoint, stickyId: this.stickyWindowApp });
     return ranked.map((r) => ({ item: r.item.item, note: r.reason }));
@@ -416,6 +416,12 @@ export class Router {
     if (this.decisions.length > 50) this.decisions.splice(0, this.decisions.length - 50);
     this.current = d;
     return d;
+  }
+
+  /** The decision the next notes belong to: several agents may be at work at the same time, each on its own. */
+  forDecision(decision: Decision | undefined): this {
+    if (decision !== undefined) this.current = decision;
+    return this;
   }
 
   /** Records the prompt an attempt was really sent (also in the decision notes, so the launch record shows it). */

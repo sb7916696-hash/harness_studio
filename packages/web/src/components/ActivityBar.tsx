@@ -190,7 +190,7 @@ export function ActivityBar() {
   const tokens = base.at === turnStartedAt && base.session === sessionId ? Math.max(0, total - base.tokens) : 0;
 
   return (
-    <div className="mx-auto w-full max-w-[860px] px-4 pt-1.5 font-mono text-[11px]">
+    <div className="mx-auto w-full max-w-[892px] px-4 pt-1.5 font-mono text-[11px]">
       <button
         type="button"
         onClick={() => setOpen(!open)}

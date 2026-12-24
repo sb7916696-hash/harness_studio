@@ -11,16 +11,15 @@
  * Finding an app doesn't make it connected. "Connected" needs proof from this session: a
  * CLI that streamed a reply to a test prompt, or a local server that answered.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import registryJson from "./app-registry.json" with { type: "json" };
-import { killTree } from "@harness-studio/harness";
 import type { RegistryDesktop } from "./router/desktop/desktop-agent.js";
 import { isWindowProgram } from "./router/desktop/program-kind.js";
-import { agentEnv, CLI_AGENTS, findCliAgents, type FoundCliAgent } from "./agents.js";
+import { CLI_AGENTS, findCliAgents, type FoundCliAgent } from "./agents.js";
 
 const run = promisify(execFile);
 
@@ -37,6 +36,7 @@ export type ReasonCode =
   | "QUOTA_REACHED"
   | "MODEL_NOT_AVAILABLE"
   | "PORT_UNREACHABLE"
+  | "PROVIDER_NOT_RUNNING"
   | "TIMEOUT"
   | "UNRECOGNIZED_CANDIDATE";
 
@@ -204,7 +204,7 @@ export async function startMenuPrograms(env: NodeJS.ProcessEnv = process.env): P
 
 async function fromNpm(): Promise<Found[]> {
   try {
-    const { stdout } = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["ls", "-g", "--depth=0", "--json"], { encoding: "utf-8", windowsHide: true, timeout: 30_000, shell: process.platform === "win32" });
+    const { stdout } = await (process.platform === "win32" ? run("npm.cmd ls -g --depth=0 --json", { encoding: "utf-8", windowsHide: true, timeout: 30_000, shell: process.env.ComSpec ?? "cmd.exe" }) : run("npm", ["ls", "-g", "--depth=0", "--json"], { encoding: "utf-8", timeout: 30_000 }));
     const deps = (JSON.parse(stdout) as { dependencies?: Record<string, { version?: string }> }).dependencies ?? {};
     return Object.entries(deps).map(([name, info]) => ({ where: "npm global", text: name + "@" + (info.version ?? "?"), file: null }));
   } catch {
@@ -534,55 +534,6 @@ function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], hand
     return { ...base, transport: "MCP-WORKER", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: "A desktop app with no prompt interface. It can work for Harness-Studio by calling its MCP server, using the app's own model." + cliNote, fixHint: "Use Connect all (MCP) below, restart " + app.name + ", and tell it to pull tasks from Harness-Studio." };
   }
   return { ...base, transport: "ASSISTED", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: (agent !== undefined ? "The desktop app itself has no prompt interface." : "A desktop app with no command line, local server or MCP settings that Harness-Studio could find" + (app.verified !== undefined ? " (checked: " + app.verified + ")" : "") + ".") + cliNote, fixHint: "Only assisted use works: copy a task into " + app.name + " and paste its answer back." };
-}
-
-/**
- * Proves a CLI agent answers: one short prompt through its own login, in an empty folder,
- * read-only. Uses the agent's model quota, so it only runs when the user asks.
- */
-export async function testCliAgent(agentId: string, timeoutMs = 240_000): Promise<Handshake> {
-  const def = CLI_AGENTS.find((d) => d.id === agentId);
-  const started = Date.now();
-  const fail = (error: string, pid: number | null = null): Handshake => ({ ok: false, at: Date.now(), ms: Date.now() - started, pid, model: null, excerpt: "", error });
-  if (def === undefined || def.acpOnly === true) return fail("No one-shot mode to test with");
-  const agent = (await findCliAgents()).find((a) => a.id === agentId);
-  if (agent === undefined) return fail("Not installed");
-  if (!agent.ready) return fail(agent.problem ?? "Not ready");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "thevel-test-"));
-  const args = def.args("Reply with exactly the word PONG and nothing else.", "read", "");
-  const shim = /\.(cmd|bat)$/i.test(agent.path);
-  return await new Promise<Handshake>((resolve) => {
-    const child = shim
-      ? spawn([agent.path, ...args].map((a) => (/[\s"]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)).join(" "), { cwd: dir, env: agentEnv(), windowsHide: true, shell: true, stdio: ["ignore", "pipe", "pipe"] })
-      : spawn(agent.path, args, { cwd: dir, env: agentEnv(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    // Agents read stdin when it isn't a terminal and would wait on it forever, so it is closed above.
-    const cleanup = () => {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 });
-      } catch { /* an agent still holding the folder: the OS temp cleaner gets it */ }
-    };
-    let out = "";
-    const timer = setTimeout(() => {
-      // The whole tree: on Windows a .cmd agent runs under a shell that kill() alone would leave.
-      if (child.pid !== undefined) void Promise.resolve(killTree(child.pid)).finally(cleanup);
-      else child.kill();
-      resolve(fail("Timed out after " + Math.round(timeoutMs / 1000) + "s", child.pid ?? null));
-    }, timeoutMs);
-    child.stdout?.on("data", (d: Buffer) => (out += d.toString()));
-    child.stderr?.on("data", (d: Buffer) => (out += d.toString()));
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      resolve(fail(e.message, child.pid ?? null));
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      cleanup();
-      const ok = /\bPONG\b/.test(out);
-      const model = /"model"\s*:\s*"([^"]+)"/.exec(out)?.[1] ?? null;
-      const excerpt = out.replace(/\s+/g, " ").trim().slice(-300);
-      resolve(ok ? { ok, at: Date.now(), ms: Date.now() - started, pid: child.pid ?? null, model, excerpt } : { ...fail("Exit code " + code + ": " + excerpt, child.pid ?? null) });
-    });
-  });
 }
 
 /** Proves a local runtime's server is up. */

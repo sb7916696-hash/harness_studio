@@ -20,7 +20,7 @@ import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/provide
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { AcpClient, inside } from "../acp.js";
 import { acpCommand, agentEnv, OPENCODE_BRAIN_AGENT } from "../agents.js";
-import { parseReply, parseStructured, textModePrompt, isExample } from "./cli-text.js";
+import { LIVE_INPUT_CHARS, LIVE_RESULT_MAX, parseReply, parseStructured, textModePrompt, isExample, withoutWrapping } from "./cli-text.js";
 import { createRunSandbox } from "./run-sandbox.js";
 
 /** Kinds of the agent's own tool requests that change nothing, so they are allowed. */
@@ -104,6 +104,8 @@ interface Brain {
   offered: Set<string>;
   proposed: ProposedCommand[];
   wake: (() => void) | null;
+  /** A step is in progress: it is never closed to make room for another. */
+  busy: boolean;
 }
 
 /** How often a long reply says it is still arriving. */
@@ -196,7 +198,7 @@ async function brainFor(key: string, agentId: string, cwd: string): Promise<{ br
   brain ??= await openBrain(agentId, cwd);
   // Too many live sessions: the one unused longest is closed.
   if (brains.size >= MAX_LIVE) {
-    const oldest = brains.keys().next().value;
+    const oldest = [...brains].find(([, b]) => !b.busy)?.[0];
     if (oldest !== undefined) {
       const b = brains.get(oldest);
       brains.delete(oldest);
@@ -208,7 +210,7 @@ async function brainFor(key: string, agentId: string, cwd: string): Promise<{ br
 }
 
 async function openBrain(agentId: string, cwd: string): Promise<Brain> {
-  const brain: Brain = { client: null as unknown as AcpClient, cwd, sent: 0, model: null, idle: null, progress: [], written: 0, offered: new Set(), proposed: [], wake: null };
+  const brain: Brain = { client: null as unknown as AcpClient, cwd, sent: 0, model: null, idle: null, progress: [], written: 0, offered: new Set(), proposed: [], wake: null, busy: false };
   const push = (p: { kind: "thought" | "note"; text: string }) => {
     brain.progress.push(p);
     brain.wake?.();
@@ -269,7 +271,7 @@ function newPart(messages: CanonicalMessage[], from: number): string {
       else if (b.kind === "tool_use") lines.push("YOU: <tool_call>" + JSON.stringify({ name: b.toolName, arguments: b.input }) + "</tool_call>");
       else if (b.kind === "tool_result") {
         const text = b.content.map((c) => (c.kind === "text" ? c.text : "[" + c.kind + "]")).join("\n");
-        let formatted = "RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > 4_000 ? text.slice(0, 4_000) + "\n[cut]" : text);
+        let formatted = "RESULT (" + (b.isError ? "error" : "ok") + "): " + (text.length > LIVE_RESULT_MAX ? text.slice(0, LIVE_RESULT_MAX) + "\n[cut]" : text);
         if (b.isError && /not been Read this turn\. Use the Read tool first/i.test(text)) {
           const m = /Cannot edit ([^:]+):/i.exec(text);
           const file = m?.[1]?.trim() ?? "the file";
@@ -299,11 +301,12 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   if (brain.idle !== null) clearTimeout(brain.idle);
   // A conversation that went back (compaction, /clear) or a first step: the whole picture again.
   const whole = fresh || brain.sent === 0 || brain.sent > req.messages.length;
-  const text = whole ? textModePrompt(req) : newPart(req.messages, brain.sent);
+  const text = whole ? textModePrompt(req, false, false, LIVE_INPUT_CHARS) : newPart(req.messages, brain.sent);
   if (model !== null && model !== brain.model) {
     if (await brain.client.setModel(model)) brain.model = model;
   }
   yield { type: "answered-by", appId: agentId, modelId: brain.client.currentModelId ?? model, transport: "CLI-ACP", modelSource: brain.client.currentModelId !== null ? "reported" : "requested" };
+  brain.busy = true;
   brain.progress = [];
   brain.written = 0;
   brain.offered = new Set((req.tools ?? []).map((t) => t.name));
@@ -314,11 +317,13 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   const prompt = brain.client.prompt(text, signal).then(
     (r) => {
       done = true;
+      brain.busy = false;
       if (r.stopReason === "refusal") failure = "the agent refused the turn";
       brain.wake?.();
     },
     (e: unknown) => {
       done = true;
+      brain.busy = false;
       failure = (e as Error).message;
       brain.wake?.();
     },
@@ -359,7 +364,7 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   if (notices.length > 0) yield { type: "thinking-delta", text: "\n" + notices.join("\n") + "\n" };
   const reply = raw.split("\n").filter((l) => !/^\s*⚠\s*API error/i.test(l)).join("\n");
   const parsed = parseStructured(reply) ?? parseReply(reply);
-  const said = parsed.text;
+  const said = withoutWrapping(parsed.text);
   // The changes it asked to make itself, for files its own commands don't already name.
   const named = new Set(parsed.calls.map((c) => path.resolve(cwd, String((c.args as { file_path?: unknown } | null)?.file_path ?? ""))));
   // An agent that retries a refused change asks twice: the last whole write of a file counts, an identical edit once.
@@ -374,6 +379,11 @@ export async function* acpBrainStream(sessionKey: string, agentId: string, model
   if (said !== "") yield { type: "text-delta", text: said };
   for (const call of calls) yield { type: "tool-call", id: "acp_" + crypto.randomUUID().slice(0, 12), name: call.name, argsDelta: JSON.stringify(call.args) };
   yield { type: "finish", reason: calls.length > 0 ? "tool_use" : "stop" };
+}
+
+/** Ends every live session of one chat or subagent. */
+export async function closeBrainsOf(sessionKey: string): Promise<void> {
+  await Promise.all([...brains.keys()].filter((k) => k.startsWith(sessionKey + "|")).map((k) => closeBrain(sessionKey, k.slice(sessionKey.length + 1))));
 }
 
 /** Ends one live session (a connection probe's, once it has answered). */

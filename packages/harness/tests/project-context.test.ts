@@ -205,3 +205,33 @@ describe("reading facts from the transcript", () => {
     expect(lastUserRequest([{ id: "c", role: "user", blocks: [{ kind: "text", text: "[Context compaction summary — history collapsed]\n## Goal\nx" }] }])).toBe("");
   });
 });
+
+describe("what is kept stays true", () => {
+  const user = (text: string) => ({ id: text.slice(0, 8), role: "user" as const, blocks: [{ kind: "text" as const, text }] });
+  const ran = (id: string, command: string, failed: boolean, text: string) => [
+    { id: "a" + id, role: "assistant" as const, blocks: [{ kind: "tool_use" as const, toolUseId: id, toolName: "Bash", input: { command } }] },
+    { id: "r" + id, role: "user" as const, blocks: [{ kind: "tool_result" as const, toolUseId: id, isError: failed, content: [{ kind: "text" as const, text }] }] },
+  ];
+
+  it("a note the harness adds is never taken for the user's request", () => {
+    expect(lastUserRequest([user("review the store module"), user("<harness_reminder>\nSkills that fit\n</harness_reminder>")] as never)).toBe("review the store module");
+  });
+
+  it("small talk does not become the objective, and does not stay it", () => {
+    let ctx = recordTurn(emptyContext("C:/x"), { request: "hi, what can you do in one short sentence?" });
+    ctx = recordTurn(ctx, { request: "Build a kanban board web app with plain Node.js" });
+    expect(ctx.objective).toMatch(/^Build a kanban board/);
+    ctx = recordTurn(ctx, { request: "Add a dark theme to the board" });
+    expect(ctx.objective).toMatch(/^Build a kanban board/);
+  });
+
+  it("a failing command is forgotten once its program passes, in the same turn or a later one", () => {
+    const failing = "node --check src/a.js && node --test";
+    const broken = [user("fix it"), ...ran("1", failing, true, "▶ API\n✖ returns 404 (3ms)")];
+    expect(notesFromTurn(readTurnFacts(broken as never))).toEqual(["`" + failing + "` fails: ✖ returns 404 (3ms)"]);
+    const fixed = readTurnFacts([...broken, ...ran("2", "node --test tests/*.test.js", false, "ok")] as never);
+    expect(notesFromTurn(fixed)).toEqual([]);
+    const old = { ...emptyContext("C:/x"), notes: ["`" + failing + "` fails: ▶ API", "`npm run lint` fails: x", "port 5177"] };
+    expect(recordTurn(old, { request: "go on with it", passed: ["node --test"] }).notes).toEqual(["`npm run lint` fails: x", "port 5177"]);
+  });
+});

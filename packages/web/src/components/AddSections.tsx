@@ -413,22 +413,16 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
         </button>
       </div>
       {apps === null && <div className="text-[11px] text-faint">Reading the agents on this computer…</div>}
-      {(apps?.scan.agents ?? []).map((agent) => (
-        <div key={agent.id} className={ROW} data-testid={"agent-row-" + agent.id}>
-          <div className="flex items-center gap-1.5">
-            <span className="min-w-0 truncate text-[12px] text-fg">{agent.name}</span>
-            <Badge tone={agent.ready ? "ok" : agent.acp ? "warn" : "neutral"}>
-              {agent.ready ? "ready" : agent.acp ? "live only" : "needs setup"}
-            </Badge>
-            {agent.offPath === true && <span className="font-mono text-[10px] text-faint">installed</span>}
-            {agent.problem !== undefined && (
-              <span className="ml-auto min-w-0 truncate font-mono text-[10px] text-faint" title={agent.problem}>
-                help
-              </span>
-            )}
-          </div>
+      {/* Each agent, its real state and its test button are on the Routing page: here only how many there are. */}
+      {apps !== null && apps.scan.agents.length > 0 && (
+        <div className="text-[11px] text-muted" data-testid="agents-summary">
+          {apps.scan.agents.length} found
+          {(() => {
+            const on = apps.scan.apps.filter((a) => a.status === "connected" || a.status === "ready (desktop)");
+            return on.length > 0 ? " · working now: " + on.map((a) => a.name).join(", ") : "";
+          })()}
         </div>
-      ))}
+      )}
       {apps !== null && apps.scan.agents.length === 0 && (
         <button type="button" className={"self-start " + LINK} onClick={scanApps} data-testid="connectors-scan">
           Scan this computer for coding agents

@@ -9,7 +9,7 @@ import { agentEnv, discoverFromPath } from "../src/agents.js";
 
 const KEYS = { ANTHROPIC_API_KEY: "a-key", OPENAI_API_KEY: "o-key", GITHUB_TOKEN: "g-token", AWS_SECRET_ACCESS_KEY: "aws", HARNESS_AUTH: "h", npm_config_x: "n" };
 const saved: Record<string, string | undefined> = {};
-for (const k of Object.keys(KEYS)) saved[k] = process.env[k];
+for (const k of [...Object.keys(KEYS), "CLAUDECODE"]) saved[k] = process.env[k];
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) delete process.env[k];
@@ -28,6 +28,7 @@ describe("F10: agentEnv allowlist", () => {
 
   it("claude-code gets ANTHROPIC_* only; an auto-found agent and a plain call get neither", () => {
     Object.assign(process.env, KEYS);
+    delete process.env.CLAUDECODE; // set when these tests are run from inside that app (app-truth.test.ts covers that case)
     expect(agentEnv("claude-code").ANTHROPIC_API_KEY).toBe("a-key");
     expect(agentEnv("claude-code").OPENAI_API_KEY).toBeUndefined();
     for (const e of [agentEnv("auto-foo"), agentEnv("cat-bar"), agentEnv()]) {

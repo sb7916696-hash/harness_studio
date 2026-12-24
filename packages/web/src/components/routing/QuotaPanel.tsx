@@ -35,6 +35,9 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
   if (q === null) return <Skeleton label="Reading quota and limits…" rows={2} testId="quota-skeleton" error={error === null ? null : "Quota unavailable: " + error} />;
   const now = Date.now();
   const lim = q.limits;
+  // An app with neither a daily window nor a rest has nothing to report: said once, not on a line each.
+  const worthALine = q.apps.filter((a) => a.window !== null || a.rest !== null);
+  const quiet = q.apps.length - worthALine.length;
 
   return (
     <section className="flex flex-col gap-1" data-testid="quota-panel">
@@ -50,7 +53,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
         </span>
       </div>
       {q.apps.length === 0 && <div className="text-[11px] text-faint">No apps are connected yet. Connect an app in Routing → Apps and its window and rests will show here.</div>}
-      {q.apps.map((a) => (
+      {worthALine.map((a) => (
         <div key={a.appId} className="flex flex-wrap items-center gap-1.5 border-t border-line/60 py-0.5 text-[10px]" data-testid={"quota-app-" + a.appId}>
           <span className="w-28 shrink-0 truncate text-fg" title={a.name}>{a.name}</span>
           {a.window === null ? (
@@ -78,6 +81,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
           )}
         </div>
       ))}
+      {quiet > 0 && <div className="text-[10px] text-faint" data-testid="quota-quiet">{worthALine.length > 0 ? "The other " : ""}{quiet} app{quiet === 1 ? "" : "s"}: no daily time limit known, not resting.</div>}
       {q.otherRests.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="quota-other-rests">
           <div className="text-[10px] text-muted">Other models resting</div>

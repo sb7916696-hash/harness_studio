@@ -14,7 +14,7 @@ export interface InventoryContext {
   /** The OpenClaw service (optional): the Gateway is read only when the user enabled it. */
   openclaw?: { settings(): { enabled: boolean; useProvider: boolean }; client(timeoutMs?: number): { models(call?: { timeoutMs?: number }): Promise<Array<{ id: string }>> } };
   /** The connections (optional): CLIs the user added by command are listed as candidates (Connections.userAdded()). */
-  connections?: { userAdded(): Array<{ id: string; name: string; state: string; transport: string | null }> };
+  connections?: { userAdded(): Array<{ id: string; name: string; state: string; transport: string | null }>; view?(): Array<{ agentId: string; state: string }> };
   /** The desktop manager (optional): allowed and connected apps become candidates. */
   desktop?: { readyApps(): Array<{ id: string; name: string }> };
   /** The model router (optional): told which way each candidate chose and why, so its ranking explains it. */
@@ -57,7 +57,7 @@ export function registerInventoryRoutes(app: FastifyInstance, ctx: InventoryCont
     if (ctx.router === undefined) return reply.code(404).send({ error: "The router is not available here." });
     const report = await service.get(false);
     const r = ctx.router; // methods live on the prototype, so each is bound, not spread
-    const candidates = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), userAdded: () => ctx.connections?.userAdded() ?? [], ...(ctx.desktop !== undefined ? { desktop: () => ctx.desktop!.readyApps() } : {}) });
+    const candidates = await buildCandidates(report, { installed: () => r.installed(), resting: () => r.resting(), windowState: (id) => r.windowState(id), poolAgents: () => r.poolAgents(), poolModels: (id) => r.poolModels(id), userAdded: () => ctx.connections?.userAdded() ?? [], connection: (id) => ctx.connections?.view?.().find((c) => c.agentId === id)?.state, ...(ctx.desktop !== undefined ? { desktop: () => ctx.desktop!.readyApps() } : {}) });
     ctx.modelRouter?.noteCandidateWays(candidates);
     return redactDeep({ generatedAt: report.generatedAt, candidates, wire: toWireCandidates(candidates) });
   });

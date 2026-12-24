@@ -249,7 +249,7 @@ export function SettingsDrawer() {
 
 const SECTIONS: Section[] = ["appearance", "providers", "router", "schedules", "import", "extensions"];
 const NAV: Array<{ id: Section; label: string; icon: "sparkle" | "target" | "brain" | "clock" | "download" | "plug" }> = [
-  { id: "appearance", label: "Appearance", icon: "sparkle" },
+  { id: "appearance", label: "General", icon: "sparkle" },
   { id: "providers", label: "Providers", icon: "brain" },
   { id: "router", label: "Routing", icon: "target" },
   { id: "schedules", label: "Schedules", icon: "clock" },
@@ -258,7 +258,7 @@ const NAV: Array<{ id: Section; label: string; icon: "sparkle" | "target" | "bra
 ];
 
 const HINT_OF: Record<Section, string> = {
-  appearance: "Themes, density and where your data lives",
+  appearance: "Looks, writing style, notes, shortcuts and where your data lives",
   router: "Which model answers, and when it moves on",
   providers: "Keys for the model providers you use",
   schedules: "Recurring jobs",
@@ -321,7 +321,7 @@ function ProviderRow({
 }: {
   id: string;
   displayName: string;
-  status: "connected" | "error" | "unconfigured";
+  status: "connected" | "error" | "unconfigured" | "offline";
   keyHint: string | null;
   onChanged: () => void;
   onToast: (text: string, tone?: "info" | "warn" | "error") => void;
@@ -371,8 +371,8 @@ function ProviderRow({
     <div className="rounded-sm border border-line bg-surface-2/50 p-1.5" data-testid={"provider-row-" + id}>
       <div className="flex items-center gap-1.5">
         <span className="font-mono text-[12px] text-fg">{displayName}</span>
-        <Badge tone={status === "connected" ? "ok" : status === "error" ? "danger" : "warn"}>
-          {status}
+        <Badge tone={status === "connected" ? "ok" : status === "error" ? "danger" : status === "offline" ? "neutral" : "warn"}>
+          {status === "unconfigured" ? "no key" : status === "offline" ? "not running" : status}
         </Badge>
         {keyHint !== null && <span className="font-mono text-[10px] text-faint">{keyHint}</span>}
         <button

@@ -8,6 +8,7 @@ import { BUTTON } from "./shared";
 
 const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"> = {
   unsupported: "neutral",
+  "off-limits": "neutral",
   "not-installed": "neutral",
   ungranted: "neutral",
   granted: "warn",
@@ -20,6 +21,7 @@ const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"
 };
 const LABEL: Record<DesktopState, string> = {
   unsupported: "unsupported on this platform",
+  "off-limits": "through MCP only",
   "not-installed": "not installed",
   ungranted: "switched off",
   granted: "allowed, not connected",
@@ -60,9 +62,10 @@ export function DesktopPanel() {
         </span>
       </label>
       {view.apps.length === 0 && <div className="text-[11px] text-faint">No desktop apps are known.</div>}
-      {view.apps.map((app) => (
+      {view.apps.filter((a) => a.state !== "not-installed").map((app) => (
         <DesktopCard key={app.id} app={app} disabled={unsupported} act={act} />
       ))}
+      {view.apps.some((a) => a.state === "not-installed") && <div className="text-[10px] text-faint" data-testid="desktop-not-installed">Also known, not installed here: {view.apps.filter((a) => a.state === "not-installed").map((a) => a.name).join(", ")}</div>}
     </section>
   );
 }
@@ -78,15 +81,14 @@ function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: bo
         <Badge tone={TONE[app.state]}>{LABEL[app.state]}</Badge>
         {app.running && <Badge tone="ok">running</Badge>}
         <label className="ml-auto flex items-center gap-1 text-[11px] text-muted">
-          <input type="checkbox" checked={app.allowed} disabled={disabled || app.state === "not-installed"} onChange={(e) => act(api.setDesktopAllowed(app.id, e.target.checked))} data-testid={"desktop-allow-" + app.id} aria-label={"Allow " + app.name} />
+          <input type="checkbox" checked={app.allowed} disabled={disabled || app.state === "not-installed" || app.state === "off-limits"} onChange={(e) => act(api.setDesktopAllowed(app.id, e.target.checked))} data-testid={"desktop-allow-" + app.id} aria-label={"Allow " + app.name} />
           Allow
         </label>
-        <button type="button" className={BUTTON} disabled={!app.allowed || working || disabled} onClick={() => act(api.connectDesktop(app.id))} data-testid={"desktop-connect-" + app.id} title="Brings the app to the front and sends one harmless test message">
+        <button type="button" className={BUTTON} disabled={!app.allowed || working || disabled || app.state === "off-limits"} onClick={() => act(api.connectDesktop(app.id))} data-testid={"desktop-connect-" + app.id} title="Brings the app to the front and sends one harmless test message">
           {app.state === "calibrating" ? "Connecting…" : "Connect"}
         </button>
         <button type="button" className={BUTTON} disabled={!working} onClick={() => act(api.stopDesktop(app.id))} data-testid={"desktop-stop-" + app.id}>Stop</button>
       </div>
-      <div className="mt-0.5 text-[10px] text-faint">{app.grantText}</div>
       <div className="mt-0.5 text-[11px] text-muted" data-testid={"desktop-status-" + app.id}>{app.statusText}</div>
       {app.profile !== null && (
         <div className="mt-0.5 font-mono text-[10px] text-faint" data-testid={"desktop-profile-" + app.id}>

@@ -10,7 +10,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   modelPicker: "Choose a model",
   settings: "Open settings",
   terminal: "Show or hide terminal",
-  backgroundCommand: "Move a running command to the background",
+  backgroundCommand: "While a command runs: move it to the background",
   sendNow: "Send queued messages now",
 };
 

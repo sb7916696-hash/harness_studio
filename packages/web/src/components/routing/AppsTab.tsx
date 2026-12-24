@@ -10,6 +10,9 @@ import { DesktopPanel } from "./DesktopPanel";
 
 type ScannedApp = RouterView["scan"]["apps"][number];
 
+/** How it is reached, in words (the short name is in the details). */
+const TRANSPORT_TEXT: Record<string, string> = { "CLI-ACP": "command line", "CLI-HEADLESS": "command line", PTY: "hidden terminal", "LOCAL-HTTP": "local server", "MCP-SERVER": "MCP", "MCP-WORKER": "MCP worker", DESKTOP: "its window", ASSISTED: "copy and paste" };
+
 const STATUS_TONE: Record<ScannedApp["status"], "ok" | "accent" | "warn" | "neutral" | "danger"> = {
   connected: "ok",
   ready: "accent",
@@ -100,8 +103,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-[12px] text-fg">{app.name}</span>
         <Badge tone={STATUS_TONE[app.status]}>{app.status}</Badge>
-        {app.transport !== null && <Badge tone="neutral">{app.transport}</Badge>}
-        <Badge tone="neutral">{app.kind}</Badge>
+        {app.transport !== null && <span className="text-[10px] text-faint" title={app.transport}>{TRANSPORT_TEXT[app.transport] ?? app.transport}</span>}
         {app.running && <Badge tone="ok">running</Badge>}
         {app.bridge && <Badge tone="ok">MCP worker connected</Badge>}
         <span className="ml-auto flex items-center gap-1">
@@ -114,7 +116,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
         </span>
       </div>
       <div className="mt-0.5 text-[11px] text-muted">
-        <span className="font-mono text-[10px] text-faint">{app.reasonCode}</span> {app.humanReason}
+        {app.humanReason}
       </div>
       {/* Fix hints are not shown: Harness-Studio retries by itself instead of handing the user a to-do.
       {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
@@ -125,7 +127,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       )}
       {open && (
         <div className="mt-1 flex flex-col gap-0.5 border-t border-line pt-1">
-          <div className="break-all font-mono text-[10px] text-faint">{app.path ?? "(no program file)"}</div>
+          <div className="break-all font-mono text-[10px] text-faint">{app.path ?? "(no program file)"} · {app.kind} · {app.reasonCode}</div>
           {app.ways.map((w) => (
             <div key={w.way} className="font-mono text-[10px]">
               <span className="text-muted">{w.way}</span> <span className={WAY_TONE[w.result]}>{w.result}</span> <span className="text-faint">{w.detail}</span>

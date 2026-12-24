@@ -25,7 +25,7 @@ import { imagesAsText, type DescribeImage } from "../context/image-text.js";
 import { buildHandoff, hasWorkSoFar, renderHandoff } from "../context/handoff.js";
 import { compactHistory } from "../context/compaction.js";
 import { readProjectContext, recordTurn, writeProjectContext } from "../context/project-context.js";
-import { notesFromTurn, readTurnFacts } from "../context/turn-facts.js";
+import { notesFromTurn, passedCommands, readTurnFacts } from "../context/turn-facts.js";
 import { classifyFault, type FaultKind } from "../routing/faults.js";
 import type { PermissionEngine, PermissionRequest } from "../permissions/engine.js";
 import { QuestionEngine, PlanApprovalEngine } from "./questions.js";
@@ -527,8 +527,9 @@ export class AgentLoop {
             error: "No such model for a subagent: \"" + input.model + "\". Use provider/model as listed in the model picker.",
           };
         }
+        const childProvider = own?.provider ?? this.opts.provider.forChild?.() ?? this.opts.provider;
         const child = new AgentLoop({
-          provider: own?.provider ?? this.opts.provider,
+          provider: childProvider,
           auth: own?.auth ?? this.opts.auth,
           model: own?.model ?? this.opts.model,
           ...(this.opts.effort !== undefined ? { effort: this.opts.effort } : {}),
@@ -583,6 +584,7 @@ export class AgentLoop {
           return { text, turnsUsed: res.turns, aborted, error: res.error };
         } finally {
           signal.removeEventListener("abort", onAbort);
+          if (childProvider !== this.opts.provider) childProvider.release?.();
           await child.cancelProcesses();
         }
       },
@@ -833,6 +835,7 @@ export class AgentLoop {
       const next = recordTurn(existing, {
         request: facts.request,
         notes: notesFromTurn(facts),
+        passed: passedCommands(facts),
         touched: facts.touched,
         ...(todos !== undefined && todos.length > 0 ? { todos } : {}),
         ...(this.opts.sessionId !== undefined ? { sessionId: this.opts.sessionId } : {}),

@@ -310,7 +310,7 @@ export function ExtensionsMenu() {
         }
         data-testid="extensions-button"
       >
-        <Icon name="settings" size={11} />
+        <Icon name="puzzle" size={13} />
       </button>
 
       {open && (

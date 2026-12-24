@@ -22,8 +22,10 @@ export function formatDuration(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return "";
   if (ms < 1_000) return Math.max(1, Math.round(ms)) + "ms";
   if (ms < 60_000) return (ms / 1_000).toFixed(1) + "s";
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.round((ms % 60_000) / 1_000);
+  // Rounded once, as a whole, so that it never reads "1m 60s".
+  const total = Math.round(ms / 1_000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
   return minutes + "m " + String(seconds).padStart(2, "0") + "s";
 }
 

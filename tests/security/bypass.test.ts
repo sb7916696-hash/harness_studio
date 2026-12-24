@@ -144,22 +144,20 @@ describe("S9 bypass mode", () => {
     expect(await pill.getAttribute("data-mode")).toBe("default");
 
     // Dismissing the confirmation must leave the mode untouched.
-    let asked = "";
-    page.once("dialog", async (dialog) => {
-      asked = dialog.message();
-      await dialog.dismiss();
-    });
+    const question = page.locator('[data-testid="confirm-dialog"]');
     await chooseBypass(page, pill);
-    expect(asked).toMatch(/Bypass permissions/);
+    await question.waitFor({ state: "visible", timeout: 10_000 });
+    expect(await question.innerText()).toMatch(/Bypass permissions/);
+    expect(await question.innerText()).toMatch(/without asking/);
+    expect(await pill.getAttribute("data-mode")).toBe("default");
+    await page.locator('[data-testid="confirm-cancel"]').click();
+    await question.waitFor({ state: "detached", timeout: 10_000 });
     expect(await pill.getAttribute("data-mode")).toBe("default");
     expect(await page.locator('[data-testid="bypass-banner"]').count()).toBe(0);
 
     // Accepting it switches the session and shows a persistent banner.
-    page.once("dialog", async (dialog) => {
-      asked = dialog.message();
-      await dialog.accept();
-    });
     await chooseBypass(page, pill);
+    await page.locator('[data-testid="confirm-accept"]').click();
     await page.locator('[data-testid="mode-pill"][data-mode="bypass"]').waitFor({ timeout: 10_000 });
     const banner = page.locator('[data-testid="bypass-banner"]');
     await banner.waitFor({ state: "visible", timeout: 10_000 });

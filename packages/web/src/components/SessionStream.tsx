@@ -53,7 +53,7 @@ export function SessionStream() {
     <div
       ref={scroller}
       onScroll={onScroll}
-      className="hs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto"
+      className="hs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       data-testid="session-stream"
       aria-live="polite"
       aria-relevant="additions text"
@@ -65,7 +65,7 @@ export function SessionStream() {
       ) : (
         <div
           className={
-            "mx-auto flex w-full max-w-[860px] flex-col gap-2 px-4 " +
+            "mx-auto flex w-full max-w-[892px] flex-col gap-2 px-4 " +
             (density === "comfortable" ? "py-4" : "py-3")
           }
         >

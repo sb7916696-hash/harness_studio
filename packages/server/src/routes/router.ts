@@ -12,7 +12,8 @@ import { z } from "zod";
 import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBodySchema, RouterViewSchema, type RouterView } from "@harness-studio/shared";
 import { automaticConnections, loadCustomProfiles, rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
-import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
+import { verdictOf } from "../router/app-state.js";
+import { APP_REGISTRY, lastAgents, scanDesktopApps, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource, VERDICTS_FILE } from "../router/desktop/index.js";
 import { brainPick } from "../router/desktop/brain-choice.js";
 import { mirageEyes } from "../router/desktop/vlm-eyes.js";
@@ -192,19 +193,38 @@ function desktopConnectabilityOf(ctx: ServerContext, app: { id: string }): { con
   return { connectability: v.connectability, connectabilityNote: v.inspection?.reason ?? v.statusText };
 }
 
+/** A command-line agent's card says what its real connection says (one record for the page and the router). */
+function agentStateOf(ctx: ServerContext, app: DiscoveredApp): Partial<DiscoveredApp> {
+  const agentId = app.cli?.id;
+  if (agentId === undefined || app.kind !== "cli") return {};
+  const c = ctx.connections.view().find((x) => x.agentId === agentId);
+  if (c === undefined) return {};
+  const verdict = verdictOf(c, path.basename(app.path ?? "").replace(/\.(?:exe|cmd|bat)$/i, "") || null);
+  if (verdict === null) return {};
+  const answered = c.state === "connected";
+  const last = c.tried.at(-1);
+  return {
+    ...verdict,
+    ...(c.transport !== null ? { transport: c.transport as DiscoveredApp["transport"] } : {}),
+    ways: c.tried.length > 0 ? c.tried.map((t) => ({ way: t.transport as DiscoveredApp["ways"][number]["way"], result: t.ok ? "ok" as const : "failed" as const, detail: t.way + (t.error !== undefined && t.error !== "" ? ": " + t.error.replace(/\s+/g, " ").slice(0, 200) : "") })) : app.ways,
+    ...(last !== undefined && c.state !== "testing" ? { handshake: { ok: answered, at: c.at, ms: last.ms, pid: null, model: c.answeredModel, excerpt: "" } } : {}),
+  };
+}
+
 function view(ctx: ServerContext): RouterView {
   return {
     thinking: ctx.routerSettings.thinking,
     brainProvider: ctx.routerSettings.brainProvider,
     brainLocked: ctx.routerSettings.brainProvider === null,
     desktopOnly: ctx.routerSettings.desktopOnly,
+    blockedModels: ctx.routerSettings.blockedModels,
     harnessOwnedWrites: ctx.routerSettings.harnessOwnedWrites,
     directAccess: ctx.routerSettings.directAccess,
     consentHighRiskApproval: ctx.routerSettings.highRiskApprovalConsent,
     scan: {
       ...scan,
       // An app the user allowed and connected as a desktop chat is "ready (desktop)": a way in beyond the assisted note.
-      apps: scan.apps.map((app) => ({ ...app, ...(ctx.desktop.isReady(app.id) ? { status: "ready (desktop)" as const, transport: "DESKTOP", humanReason: "Allowed and connected as a desktop chat: the router can send it prompts through its window.", connectability: "CONNECTED" as const, connectabilityNote: "Connected over the desktop (UI Automation) transport." } : desktopConnectabilityOf(ctx, app)), testing: testing.has(app.cli?.id ?? app.id), bridge: (ctx.bridge.lastSeen.get(app.id) ?? 0) > Date.now() - 90_000 })),
+      apps: scan.apps.map((app) => ({ ...app, ...agentStateOf(ctx, app), ...(ctx.desktop.isReady(app.id) ? { status: "ready (desktop)" as const, reasonCode: "CONNECTED" as const, handshake: undefined, transport: "DESKTOP", humanReason: "Allowed and connected as a desktop chat: the router can send it prompts through its window.", connectability: "CONNECTED" as const, connectabilityNote: "Connected over the desktop (UI Automation) transport." } : desktopConnectabilityOf(ctx, app)), testing: testing.has(app.cli?.id ?? app.id) || (app.cli !== undefined && ctx.connections.stateOf(app.cli.id) === "testing"), bridge: (ctx.bridge.lastSeen.get(app.id) ?? 0) > Date.now() - 90_000 })),
       agents: scan.agents.map((a) => ({ ...a, inRouter: a.ready })),
       mcpApps: MCP_APPS.map((m) => ({ id: m.id, name: m.name, file: m.file(), present: mcpAppPresent(m), connected: mcpAppConnected(m) })),
       added: [],
@@ -404,6 +424,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (body.thinking !== undefined) ctx.routerSettings.setThinking(body.thinking);
     if (body.brainProvider !== undefined) ctx.routerSettings.setBrainProvider(body.brainProvider);
     if (body.desktopOnly !== undefined) ctx.routerSettings.setDesktopOnly(body.desktopOnly);
+    if (body.blockedModels !== undefined) ctx.routerSettings.setBlockedModels(body.blockedModels);
     if (body.harnessOwnedWrites !== undefined) ctx.routerSettings.setHarnessOwnedWrites(body.harnessOwnedWrites);
     if (body.directAccess !== undefined) ctx.routerSettings.setDirectAccess(body.directAccess.agentId, body.directAccess.allowed);
     if (body.consentHighRiskApproval !== undefined) ctx.routerSettings.setHighRiskApprovalConsent(body.consentHighRiskApproval);
@@ -441,7 +462,19 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     const key = agentId ?? id;
     if (testing.has(key)) return sendParsed(reply, OkResponseSchema, { ok: true });
     testing.add(key);
-    void (agentId !== undefined ? testCliAgent(agentId) : testLocalHttp(id))
+    // A command-line agent is tested by the connection procedure the router itself relies on, so a pass here is a pass there.
+    if (agentId !== undefined) {
+      const agent = scan.agents.find((a) => a.id === agentId);
+      const version = ctx.modelPool.view().agents.find((a) => a.agentId === agentId)?.version ?? "?";
+      const job = ctx.connections.testConnection(agentId, agent === undefined ? undefined : { id: agent.id, name: agent.name, ready: agent.ready, version });
+      if (job === null) {
+        testing.delete(key);
+        throw badRequest("Scan again first: " + agentId + " was not in the last scan.");
+      }
+      void job.catch((e: unknown) => ctx.log("warn", "connection test of " + agentId + " failed: " + (e as Error).message)).finally(() => testing.delete(key));
+      return sendParsed(reply, OkResponseSchema, { ok: true });
+    }
+    void testLocalHttp(id)
       .then((shake) => {
         handshakes.set(key, shake);
         startScan(ctx);

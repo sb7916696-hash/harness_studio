@@ -45,6 +45,7 @@ import { openCodeHandshake, openCodeServerStream } from "./opencode-server.js";
 import { runHeadless, type Runner } from "./transports.js";
 import { findWslCli, profileKey, realDeps, targetKey, validateUserCommand, type Target } from "../connectors/index.js";
 import { discoverUnknown, explainPlan, notRunnable, recordProof, registerAgentDef, type UnknownCliHooks, type UnknownCliResult } from "./connector-bridge.js";
+import type { LocalRelay } from "./local-relay.js";
 import { describeTestSpend, notTestedNote, type ProbeConsent } from "./probe-consent.js";
 
 /**
@@ -110,6 +111,8 @@ export interface Connection {
   explain?: string[];
   /** Set when the CLI is waiting for the user's account, not broken: a state, never a failure. */
   blocked?: "needs-login" | "needs-payment";
+  /** Its own settings send every prompt to a program on this computer that is not running (router/local-relay.ts). */
+  relayDown?: boolean;
   /** The cookbook approval flags its help listed (names only): kept so the approval gate still has them after a restart. */
   approvalFlags?: string[];
   /**
@@ -345,6 +348,8 @@ export interface ConnectHooks {
   openCodeHandshake?: () => Promise<{ ok: boolean; version: string | null; error?: string }>;
   /** A way was proved with a real answer: the model pool keeps it as that model's test (no second prompt). */
   onProved?: (agentId: string, modelId: string | null, ms: number) => void;
+  /** The local program an agent's own settings depend on, when it is not running (absent: not looked for). */
+  deadRelay?: (def: CliAgentDef) => Promise<LocalRelay | null>;
   /** Codex and the like: what really answers behind them (tests replace it). */
   apiKeyBacking?: (agentId: string) => string | null;
   /**
@@ -626,6 +631,12 @@ export class Connections {
 
   private async work(agent: ConnectAgent, opts: { force?: boolean; allowPrompt?: boolean }): Promise<Connection> {
     const known = this.data.agents[agent.id];
+    // A record made under an older name of the agent takes its present one.
+    if (known !== undefined && known.name !== agent.name) {
+      known.note = known.note.replaceAll(known.name, agent.name);
+      known.name = agent.name;
+      this.save();
+    }
     if (!opts.force && known?.state === "connected" && known.hasUsableQuota && known.agentVersion === agent.version && this.provedThisRun.has(agent.id)) return known;
     // An agent that was tried and could not be used stays as it was for a while: each try starts its program again (and some of
     // those open windows or web pages of their own). "Connect" and "Test" try at once; so does a new version of the agent.
@@ -759,6 +770,11 @@ export class Connections {
       if (!verdict.allowed) {
         return record({ state: "not tested", transport: order[0]?.transport ?? null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: notTestedNote(agent.name, verdict.basis), tried: [], explain: [...(explainNow.v ?? []), "would try: " + order.map((w) => w.id).join(" | ")] });
       }
+    }
+    // Every way would wait minutes for the same missing program, so none is tried and no prompt is sent.
+    const relay = (await this.hooks.deadRelay?.(def).catch(() => null)) ?? null;
+    if (relay !== null) {
+      return record({ state: "busy", relayDown: true, transport: order[0]?.transport ?? null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its own settings (" + relay.key + " in " + relay.file + ") send every prompt to " + relay.url + ", and nothing is running there. Start that program, or remove the setting and sign in to " + agent.name + " itself, then press Test connection.", tried: [] });
     }
     record({ state: "testing", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Trying " + (order.length === 1 ? "the one way" : order.length + " ways") + " its help allows, with a real small task", tried: [] });
     const tried: Connection["tried"] = [];

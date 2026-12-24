@@ -247,13 +247,14 @@ export class OpenClawService {
                 this.warmGiveUps += 1;
                 const wait = Math.min(WARM_RETRY_CAP_MS, WARM_RETRY_BASE_MS * 2 ** Math.min(4, this.warmGiveUps - 1));
                 this.nextWarmAt = this.now() + wait;
-                this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message + " (the Gateway at " + s.baseUrl + " is not answering; rules and your provider key route meanwhile, next try in " + Math.round(wait / 60_000) + " min)");
+                this.deps.log?.("warn", "OpenClaw warm-up gave up: nothing is running at " + s.baseUrl + ". That Gateway is optional: your provider key and the rules choose the models without it (next look in " + Math.round(wait / 60_000) + " min)");
               } else {
                 this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message);
               }
               return;
             }
-            if (this.warm?.state !== "starting") this.deps.log?.("warn", cold ? "OpenClaw brain is warming up (the model did not answer in time); polling." : "OpenClaw brain is still starting (the Gateway has not finished its startup inspection); polling.");
+            // Nothing listening at all is said once, when the tries end: most people run without the Gateway.
+            if (this.warm?.state !== "starting" && !nothingListening) this.deps.log?.("warn", cold ? "OpenClaw brain is warming up (the model did not answer in time); polling." : "OpenClaw brain is still starting (the Gateway has not finished its startup inspection); polling.");
             this.warm = { state: "starting", at: this.now(), since: started, attempts, error: message };
             await new Promise<void>((resolve) => { const t = setTimeout(resolve, Math.min(pause, Math.max(1, maxMs - waited))); t.unref?.(); });
             pause = Math.min(pause * 2, STARTING_BACKOFF_CAP_MS);
@@ -339,7 +340,8 @@ export class OpenClawService {
       return n - 1;
     } catch (err) {
       this.judgeOffUntil = this.now() + JUDGE_RETRY_MS;
-      this.deps.log?.("warn", "OpenClaw could not judge (the local model is asked directly): " + String((err as Error)?.message ?? err).slice(0, 200));
+      // A Gateway that is not running is no news here: the warm-up already said so.
+      if (!(err instanceof OpenClawError && err.kind === "network")) this.deps.log?.("warn", "OpenClaw could not judge (the local model is asked directly): " + String((err as Error)?.message ?? err).slice(0, 200));
       return undefined;
     }
   }
@@ -361,7 +363,8 @@ export class OpenClawService {
     const c = cause ?? causeOfError(err);
     this.lastError = { at: this.now(), kind, message: String((err as Error)?.message ?? err).slice(0, 300), ...(c !== null ? { cause: c } : {}) };
     if (c !== null) this.failureCauses[c] = (this.failureCauses[c] ?? 0) + 1;
-    this.deps.log?.("warn", "OpenClaw: " + this.lastError.kind + (c !== null ? " [" + c + "]" : "") + ": " + this.lastError.message);
+    // A Gateway that is not running is optional, not a problem: the Brain page and the end of the warm-up say so.
+    if (kind !== "network") this.deps.log?.("warn", "OpenClaw: " + this.lastError.kind + (c !== null ? " [" + c + "]" : "") + ": " + this.lastError.message);
   }
 
   /** Health, model list and a decision probe, on the user's request. Never throws. */

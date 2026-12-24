@@ -114,9 +114,18 @@ export function pickDefaultProvider(providers: ProviderView[]): ProviderView | n
   );
 }
 
-/** The provider's first free model when it lists any, so a new key works without credits. */
+/** Models listed beside chat models that cannot do an agent's work: speech, pictures, safety filters, embeddings. */
+const NOT_FOR_CHAT = /whisper|orpheus|(?:^|[-/_])(?:tts|stt|asr|audio|speech|embed\w*|rerank\w*|moderation|guard|safeguard|image|imagen|video|ocr|translate)(?:[-/_.:]|$)/i;
+/** The agent's instructions and tools alone take more than a smaller context holds. */
+const MIN_CONTEXT = 32_000;
+
+const doesWork = (m: { id: string; contextWindow: number }): boolean => !NOT_FOR_CHAT.test(m.id) && (m.contextWindow <= 0 || m.contextWindow >= MIN_CONTEXT);
+
+/** The provider's first free model when it lists any, so a new key works without credits; only models that can do an agent's work. */
 export function pickDefaultModel(provider: ProviderView): string | null {
-  const usable = provider.models.filter((m) => !m.id.endsWith("/*") && m.supportsTools !== false);
+  const listed = provider.models.filter((m) => !m.id.endsWith("/*") && m.supportsTools !== false);
+  const able = listed.filter(doesWork);
+  const usable = able.length > 0 ? able : listed;
   const free = usable.find((m) => /\(free\)\s*$/i.test(m.displayName ?? ""));
   return free?.id ?? usable[0]?.id ?? provider.models[0]?.id ?? null;
 }
@@ -130,13 +139,15 @@ export function rememberModel(providerId: string, modelId: string): void {
   } catch { /* private window: the default is used */ }
 }
 
-/** What a new session starts on: the user's own last pick while it is still offered, else the default above. */
-export function newSessionModel(providers: ProviderView[]): { providerId?: string; modelId?: string } {
+/** What a new session starts on: the user's own last pick while it is still offered, else what their latest chat runs on, else the default above. */
+export function newSessionModel(providers: ProviderView[], sessions: ReadonlyArray<{ providerId: string | null; modelId: string | null; updatedAt: number }> = []): { providerId?: string; modelId?: string } {
   try {
     const last = JSON.parse(localStorage.getItem(LAST_MODEL_KEY) ?? "null") as { providerId?: unknown; modelId?: unknown } | null;
     const provider = providers.find((p) => p.id === last?.providerId);
     if (provider !== undefined && typeof last?.modelId === "string" && provider.models.some((m) => m.id === last.modelId)) return { providerId: provider.id, modelId: last.modelId };
   } catch { /* nothing kept */ }
+  const latest = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  if (latest?.providerId != null && latest.modelId != null && providers.some((p) => p.id === latest.providerId && p.status !== "unconfigured" && p.models.some((m) => m.id === latest.modelId && doesWork(m)))) return { providerId: latest.providerId, modelId: latest.modelId };
   const provider = pickDefaultProvider(providers);
   const modelId = provider !== null ? pickDefaultModel(provider) : null;
   return { ...(provider !== null ? { providerId: provider.id } : {}), ...(modelId !== null ? { modelId } : {}) };
@@ -454,7 +465,7 @@ export const useApp = create<AppState>()((set, get) => ({
     try {
       const created = await api.createSession({
         workspacePath: workspace.path,
-        ...newSessionModel(get().providers),
+        ...newSessionModel(get().providers, get().sessions),
         ...(worktree !== undefined ? { worktree } : {}),
       });
       await get().refreshSessions();

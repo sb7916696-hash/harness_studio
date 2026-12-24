@@ -307,8 +307,27 @@ describe("providers", () => {
     expect(anthropic?.keyHint).not.toContain("abcdefghijklmnop");
     expect(anthropic?.models.length).toBeGreaterThan(0);
 
-    // Runs on the user's own machine, so it needs no key.
-    expect(providers.find((p) => p.id === "ollama")?.status).toBe("connected");
+    // Runs on the user's own machine, so it needs no key: connected while its program runs, else "offline".
+    expect(["connected", "offline"]).toContain(providers.find((p) => p.id === "ollama")?.status);
+  });
+
+  it("shows a program on this computer as connected only while it runs", async () => {
+    const { createServer } = await import("node:net");
+    const local = createServer();
+    await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    const port = (local.address() as { port: number }).port;
+    const before = process.env.OLLAMA_HOST;
+    const status = async () => ((await app.app.inject({ method: "GET", url: "/api/providers" })).json() as { providers: Array<{ id: string; status: string }> }).providers.find((p) => p.id === "ollama")?.status;
+    try {
+      process.env.OLLAMA_HOST = "http://127.0.0.1:" + port;
+      expect(await status()).toBe("connected");
+      await new Promise<void>((resolve) => local.close(() => resolve()));
+      process.env.OLLAMA_HOST = "http://127.0.0.1:1"; // another port: the last answer is kept for a few seconds
+      expect(await status()).toBe("offline");
+    } finally {
+      if (before === undefined) delete process.env.OLLAMA_HOST;
+      else process.env.OLLAMA_HOST = before;
+    }
   });
 
   it("pings a provider and records the result", async () => {

@@ -33,12 +33,15 @@ import { badRequest, conflict, notFound, parseBody, parseParams, sendParsed } fr
 import { assertConfirmed } from "../middleware/auth.js";
 import { isLoopbackHost } from "../openclaw/config.js";
 import { isRecord } from "../settings.js";
-import { RouterAdapter } from "../router/index.js";
+import { appModelId, RouterAdapter } from "../router/index.js";
+import { localServerUp } from "../router/local-relay.js";
 import { hasProviderKey, providerKeyIds } from "../vault/vault.js";
 
 const ProviderParams = z.object({ id: z.string().min(1) });
 
 /** Providers that can run without a stored credential. */
+/** Where the built-in providers that people also save by hand live. */
+const NATIVE_HOSTS = new Set(["generativelanguage.googleapis.com", "api.anthropic.com", "api.openai.com", "openrouter.ai"]);
 const KEYLESS = new Set(["ollama"]);
 
 /** A key must not travel in the clear beyond this machine or the local network. */
@@ -151,7 +154,7 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
     const providers: Array<{
       id: string;
       displayName: string;
-      status: "connected" | "error" | "unconfigured";
+      status: "connected" | "error" | "unconfigured" | "offline";
       keyHint: string | null;
       models: Array<{
         id: string;
@@ -173,7 +176,9 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
       const hint = hintFor(keyId);
       const last = testResults.get(adapter.id);
       const configured = KEYLESS.has(adapter.id) || hint !== null;
-      const status: "connected" | "error" | "unconfigured" = last !== undefined && !last.ok
+      const status: "connected" | "error" | "unconfigured" | "offline" = KEYLESS.has(adapter.id) && !(await localServerUp(process.env.OLLAMA_HOST !== undefined && /^https?:/.test(process.env.OLLAMA_HOST) ? process.env.OLLAMA_HOST : "http://127.0.0.1:11434"))
+        ? "offline"
+        : last !== undefined && !last.ok
         ? "error"
         : configured
           ? "connected"
@@ -229,7 +234,9 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
       return {
         id,
         displayName: profile.displayName ?? id,
-        status: (last !== undefined && !last.ok ? "error" : hint !== null || isLocal ? "connected" : "unconfigured") as
+        // A program on this computer is connected only while it runs.
+        status: (isLocal && !(await localServerUp(profile.baseUrl)) ? "offline" : last !== undefined && !last.ok ? "error" : hint !== null || isLocal ? "connected" : "unconfigured") as
+          | "offline"
           | "connected"
           | "error"
           | "unconfigured",
@@ -239,10 +246,22 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
     }));
 
     // The router itself: "Universal Router · Auto" is one entry that is not a provider's model. A session on it picks a model per prompt.
+    // Apps that work right now can be picked by hand as well; one that is both a program and a window is listed once.
+    const connectedApps = (): Array<{ id: string; name: string }> => {
+      const agents = ctx.connections.view().filter((c) => c.state === "connected").map((c) => ({ id: c.agentId, name: c.name }));
+      const taken = new Set(agents.map((a) => a.id));
+      return [...agents, ...ctx.desktop.readyApps().filter((a) => !taken.has(a.id)).map((a) => ({ id: a.id, name: a.name + " (its window)" }))];
+    };
     const routerModel = RouterAdapter.model();
-    const routerRow = { id: String(routerModel.provider), displayName: "Universal Router", status: "connected" as const, keyHint: null, models: [toModelView({ ...routerModel, displayName: "Auto" })] };
+    const routerRow = { id: String(routerModel.provider), displayName: "Universal Router", status: "connected" as const, keyHint: null, models: [toModelView({ ...routerModel, displayName: "Auto" }), ...connectedApps().map((a) => toModelView({ ...RouterAdapter.model(appModelId(a.id)), displayName: a.name }))] };
 
-    providers.push(...nativeRows, ...customRows, routerRow);
+    // The same provider under two ids (its own adapter and a saved OpenAI-style address of the same host): the one without a key says
+    // nothing new. Another address under a built-in provider's name is shown with that address, so that it is never taken for it.
+    const named = new Set(nativeRows.map((r) => r.displayName.toLowerCase()));
+    providers.push(...nativeRows, ...customRows
+      .map((r) => ({ r, host: new URL(customs[r.id]!.baseUrl).hostname, same: named.has(r.displayName.toLowerCase()) }))
+      .filter(({ r, host, same }) => !(same && r.status === "unconfigured" && NATIVE_HOSTS.has(host)))
+      .map(({ r, host, same }) => (same && !NATIVE_HOSTS.has(host) ? { ...r, displayName: r.displayName + " (" + host + ")" } : r)), routerRow);
     providers.sort((a, b) => a.id.localeCompare(b.id));
     return sendParsed(reply, ProviderListResponseSchema, { providers });
   });

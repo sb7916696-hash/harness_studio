@@ -70,6 +70,24 @@ describe("background shells", () => {
     await shutdownBackgroundShells();
   }, 30_000);
 
+  it("a command ended with & goes to the background, and its first words are in the answer", async () => {
+    const script = path.join(dir, "amp.cjs");
+    fs.writeFileSync(script, "console.log('listening on 5177');setInterval(()=>{},1000)");
+    const before = Date.now();
+    const started = await bashTool.execute({ command: 'node "' + script + '" &' }, ctx());
+    expect(Date.now() - before).toBeLessThan(15_000);
+    expect(started.text).toContain("Started in the background");
+    expect(started.text).toContain("listening on 5177");
+    const id = /bash_\w+/.exec(started.text)?.[0] as string;
+    expect((await killShellTool.execute({ shell_id: id }, ctx())).text).toContain("Stopped");
+    // One that ends at once says why, instead of looking started.
+    const failed = await bashTool.execute({ command: 'node -e "console.error(String.fromCharCode(66,85,83,89));process.exit(3)" &' }, ctx());
+    expect(failed.text).toMatch(/exit code [1-9]/);
+    expect(failed.isError).toBe(true);
+    // "&&" is not "&".
+    expect((await bashTool.execute({ command: "echo one" }, ctx())).text).toContain("one");
+  }, 30_000);
+
   it("rejects an unknown shell", async () => {
     expect((await bashOutputTool.execute({ shell_id: "nope" }, ctx())).isError).toBe(true);
   });

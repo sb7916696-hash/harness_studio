@@ -56,7 +56,7 @@ export function ApprovalStack() {
 
   return (
     <div
-      className="hs-scroll mx-auto max-h-[70vh] w-full max-w-[860px] shrink-0 overflow-y-auto px-4 pb-1"
+      className="hs-scroll mx-auto max-h-[70vh] w-full max-w-[892px] shrink-0 overflow-y-auto px-4 pb-1"
       data-testid="approval-stack"
       aria-live="assertive"
     >

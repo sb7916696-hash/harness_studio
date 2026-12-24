@@ -128,6 +128,24 @@ export function classifyUnavailable(error: ErrorFacts, now = Date.now(), provide
   return null;
 }
 
+/** How an app begins when it reports trouble of its own in the place of an answer ("⚠️ There was a network issue…"). */
+const NOTICE_START = /^\s*(?:[\u26a0\u274c\u{1f6ab}\u{1f534}]\ufe0f?|(?:network |connection |server |internal |api |request )?error\b|(?:sorry, )?(?:there was|we had|we're having|we are having) (?:a|an|some) (?:network|connection|server|temporary|internal)\b|request (?:failed|timed out)\b|(?:unable|failed) to (?:connect|reach)\b)/iu;
+const NOTICE_TROUBLE = /\b(?:network|connect(?:ion|ing)?|server|overloaded|unavailable|high demand|time[ds]?[ -]?out|rate limit|quota|too many requests)\b/i;
+const NOTICE_LATER = /\b(?:try(?:ing)? again|retry|later|reconnect|check your (?:internet|network|connection)|(?:could not|couldn't|unable to|failed to) (?:connect|reach))\b/i;
+/** Marked as a warning and nothing else than one line saying what failed: a report whatever it is about. */
+const NOTICE_FAILED = /^\s*(?:[\u26a0\u274c\u{1f6ab}\u{1f534}]\ufe0f?)\s*(?:error\b|failed to\b|unable to\b|could not\b|couldn't\b|cannot\b|invalid\b|internal\b|unexpected\b|there was an? (?:error|issue|problem)\b|(?:request|connection|agent|model|session)\b[^.]{0,60}\b(?:failed|error|ended|closed|refused|not (?:found|available|specified)))[^\n]*$/iu;
+const NOTICE_MAX = 320;
+
+/** A reply that has only begun and could still turn out to be such a notice. */
+export function mayBeErrorNotice(text: string): boolean {
+  return text.trim().length <= NOTICE_MAX && (text.trim().length < 3 || NOTICE_START.test(text));
+}
+
+/** The whole reply is an app's own trouble report and no answer: short, begins like one, names the trouble and asks to try again. */
+export function isErrorNotice(text: string): boolean {
+  return text.trim() !== "" && text.trim().length <= NOTICE_MAX && (NOTICE_FAILED.test(text.trim()) || (NOTICE_START.test(text) && NOTICE_TROUBLE.test(text) && NOTICE_LATER.test(text)));
+}
+
 /** How each state reads in the app. */
 export function describeUnavailable(who: string, u: Unavailable): string {
   const at = new Date(u.until).toLocaleTimeString();

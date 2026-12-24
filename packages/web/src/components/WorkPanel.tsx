@@ -396,6 +396,11 @@ function BrowserView({ visible }: { visible: boolean }) {
   const [drawTool, setDrawTool] = useState<DrawTool | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [note, setNote] = useState("");
+  /** The agent's own cursor on the page, and a question the page is asking. */
+  const [agent, setAgent] = useState<Awaited<ReturnType<typeof api.browserStatus>>["agent"]>(undefined);
+  const [question, setQuestion] = useState<Awaited<ReturnType<typeof api.browserStatus>>["question"]>(undefined);
+  const [answerText, setAnswerText] = useState<string | null>(null);
+  const [surface, setSurface] = useState({ width: 0, height: 0 });
   const [imgBox, setImgBox] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const image = useRef<HTMLImageElement | null>(null);
   const drawing = drawTool !== null || marks.length > 0;
@@ -410,7 +415,10 @@ function BrowserView({ visible }: { visible: boolean }) {
     setIsOpen(status.open);
     setLoading(status.loading);
     setTabs(status.tabs);
-    setTitle(status.title ?? "");
+    if (status.question === undefined) setTitle(status.title ?? "");
+    setAgent((prev) => (prev?.at === status.agent?.at ? prev : status.agent));
+    setQuestion((prev) => (JSON.stringify(prev) === JSON.stringify(status.question) ? prev : status.question));
+    if (status.question === undefined) setAnswerText(null);
     setSize((prev) => (prev.width === status.width && prev.height === status.height ? prev : { width: status.width, height: status.height }));
     // The screenshot only changes when the page did, so the image is not re-fetched on every poll.
     setFrame(status.revision);
@@ -440,7 +448,10 @@ function BrowserView({ visible }: { visible: boolean }) {
         .then(applyStatus)
         .catch(() => undefined);
     };
+    const look = (): void => setSurface({ width: node.clientWidth, height: node.clientHeight });
+    look();
     const observer = new ResizeObserver(() => {
+      look();
       window.clearTimeout(timer);
       timer = window.setTimeout(push, 180);
     });
@@ -466,7 +477,7 @@ function BrowserView({ visible }: { visible: boolean }) {
           // Fast while the page is moving, calmer while it sits still (the frame itself is cached: this only
           // reads state). A panel the user cannot see polls slowly so it costs nothing in the background.
           const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
-          timer = window.setTimeout(tick, hidden ? 1500 : status.loading ? 150 : 450);
+          timer = window.setTimeout(tick, hidden ? 1500 : status.loading || (status.agent !== undefined && status.serverNow - status.agent.at < 5000) ? 150 : 450);
         })
         .catch(() => {
           if (cancelled) return;
@@ -582,6 +593,11 @@ function BrowserView({ visible }: { visible: boolean }) {
       .finally(() => setInspecting(false));
   };
 
+  // The page fills the panel; a page shown in another size (the agent looks at it as on a phone) keeps its shape, centred.
+  const wide = size.width / Math.max(1, size.height);
+  const fits = surface.height === 0 || Math.abs(wide / (surface.width / surface.height) - 1) < 0.04;
+  const shape = fits ? undefined : { width: Math.min(surface.width, surface.height * wide), height: Math.min(surface.height, surface.width / wide) };
+
   return (
     <div
       className={"absolute inset-0 flex-col overflow-hidden " + (visible ? "flex" : "hidden")}
@@ -672,7 +688,7 @@ function BrowserView({ visible }: { visible: boolean }) {
       )}
       <div
         ref={surfaceBox}
-        className="relative flex min-h-0 flex-1 items-stretch justify-stretch overflow-hidden bg-canvas outline-none focus:ring-1 focus:ring-accent/50"
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-canvas outline-none focus:ring-1 focus:ring-accent/50"
         tabIndex={0}
         data-testid="browser-surface"
         onWheel={(event) => {
@@ -707,8 +723,9 @@ function BrowserView({ visible }: { visible: boolean }) {
             src={"/api/browser/screenshot?f=" + frame}
             alt={title !== "" ? "Page: " + title : "Browser page"}
             draggable={false}
+            style={shape}
             className={
-              "h-full w-full object-fill select-none " +
+              (fits ? "h-full w-full " : "border border-line ") + "object-fill select-none " +
               (picking ? "cursor-crosshair" : "cursor-pointer")
             }
             data-testid="browser-frame"
@@ -731,6 +748,49 @@ function BrowserView({ visible }: { visible: boolean }) {
             <div className="max-w-md text-center text-[11px] leading-5 text-faint" data-testid="browser-empty">
               Type an address or words to search for above, then press Enter. The agent uses this same browser, and you can watch and take over at any time. It is
               Harness-Studio's own browser: your browser and its sign-ins are never used.
+            </div>
+          </div>
+        )}
+
+        {isOpen && agent !== undefined && imgBox.width > 0 && !drawing && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute z-10 transition-[left,top] duration-200 ease-out motion-reduce:transition-none"
+            style={{ left: imgBox.left + (agent.x / size.width) * imgBox.width, top: imgBox.top + (agent.y / size.height) * imgBox.height }}
+            data-testid="browser-agent-cursor"
+            data-action={agent.action}
+          >
+            <span key={agent.at} className="absolute -left-3 -top-3 h-6 w-6 animate-[ping_0.6s_ease-out_1] rounded-full border-2 border-accent opacity-0 motion-reduce:animate-none" />
+            <svg width="18" height="20" viewBox="0 0 18 20" className="drop-shadow-md">
+              <path d="M1 1l6 16 2.4-6.6L16 8z" className="fill-accent stroke-white" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+            <span className={"absolute whitespace-nowrap rounded-sm " + (agent.x > size.width * 0.8 ? "right-1 " : "left-4 ") + (agent.y > size.height * 0.92 ? "bottom-1 " : "top-4 ") + "bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-fg shadow-md"}>Agent: {agent.action}</span>
+          </div>
+        )}
+
+        {question !== undefined && (
+          <div className="absolute inset-x-2 top-2 z-30 rounded-md border border-line-strong bg-surface p-2 shadow-xl" role="alertdialog" aria-label="The page asks" data-testid="browser-question">
+            <div className="text-[10px] text-faint">This page asks</div>
+            <div className="hs-scroll mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-[12px] text-fg">{question.message}</div>
+            {question.type === "prompt" && (
+              <input
+                value={answerText ?? question.value}
+                onChange={(event) => setAnswerText(event.target.value)}
+                onKeyDown={(event) => event.stopPropagation()}
+                aria-label="Your answer"
+                className="mt-1 h-6 w-full rounded-sm border border-line bg-surface-2 px-1.5 text-[11px] text-fg outline-none focus:border-accent"
+                data-testid="browser-question-text"
+              />
+            )}
+            <div className="mt-1.5 flex justify-end gap-1">
+              {question.type !== "alert" && (
+                <button type="button" className="rounded-sm border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted hover:text-fg" onClick={() => run(api.browserAction({ action: "answer", accept: false }))} data-testid="browser-question-cancel">
+                  Cancel
+                </button>
+              )}
+              <button type="button" className="rounded-sm border border-accent/50 bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-fg hover:opacity-90" onClick={() => run(api.browserAction({ action: "answer", accept: true, ...(question.type === "prompt" ? { text: answerText ?? question.value } : {}) }))} data-testid="browser-question-ok">
+                OK
+              </button>
             </div>
           </div>
         )}

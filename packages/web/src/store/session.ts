@@ -110,6 +110,10 @@ let closeEvents: (() => void) | null = null;
 let thinkingSeq = 0;
 let mergeTimer: ReturnType<typeof setTimeout> | null = null;
 let noticeSeq = 0;
+/** What the status line showed before the turn in progress. */
+let turnBefore: { ms: number | null; tokens: number | null } = { ms: null, tokens: null };
+/** The chat the browser panel was opened for by itself (once each). */
+let browserShownFor: string | null = null;
 
 const EMPTY_USAGE: UsageView = { inputTokens: 0, outputTokens: 0, costUsd: null };
 
@@ -252,6 +256,10 @@ export const useSession = create<SessionState>()((set, get) => {
         contextBudget: null,
         liveThinkingId: null,
         queued: [],
+        // The last chat's times are not this one's.
+        turnStartedAt: null,
+        lastTurnMs: null,
+        lastTurnTokens: null,
       });
 
       try {
@@ -318,6 +326,7 @@ export const useSession = create<SessionState>()((set, get) => {
       switch (event) {
         case "turn.started": {
           closeThinkingNow();
+          turnBefore = { ms: get().lastTurnMs, tokens: get().lastTurnTokens };
           set((state) => ({ busy: true, error: null, turnStartedAt: state.turnStartedAt ?? Date.now(), lastTurnMs: null }));
           return;
         }
@@ -369,6 +378,11 @@ export const useSession = create<SessionState>()((set, get) => {
           closeThinkingNow();
           const toolCallId = str(data.toolCallId);
           if (toolCallId === "") return;
+          // The agent starts using the browser: its panel opens once per chat, so that its work can be watched; closing it is respected.
+          if (str(data.toolName) === "Browser" && browserShownFor !== get().id) {
+            browserShownFor = get().id;
+            if (useApp.getState().workPanel === null && window.matchMedia?.("(max-width: 720px)").matches !== true) useApp.getState().setWorkPanel("browser");
+          }
           set((state) => {
             if (state.parts.some((p) => p.kind === "tool" && p.toolCallId === toolCallId)) {
               return state;
@@ -709,11 +723,14 @@ export const useSession = create<SessionState>()((set, get) => {
           const startedAt = get().turnStartedAt;
           const report = record(data.usage);
           const outputTokens = num(report.outputTokens) ?? 0;
+          const took = startedAt === null ? get().lastTurnMs : Math.max(1, Date.now() - startedAt);
+          // The harness adds its report after the work as a turn of its own, with no model in it: the time shown stays the work's.
+          const added = event === "turn.completed" && outputTokens === 0 && took !== null && took < 1_000 && turnBefore.ms !== null;
           set({
             busy: false,
             turnStartedAt: null,
-            lastTurnMs: startedAt === null ? get().lastTurnMs : Math.max(1, Date.now() - startedAt),
-            lastTurnTokens: outputTokens > 0 ? outputTokens : null,
+            lastTurnMs: added ? turnBefore.ms : took,
+            lastTurnTokens: added ? turnBefore.tokens : outputTokens > 0 ? outputTokens : null,
           });
           if (event === "turn.error") {
             const message = str(data.message);

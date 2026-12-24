@@ -71,6 +71,9 @@ describe("a reminder from the harness", () => {
   it("is not a new request: nothing is rated or questioned again", () => {
     expect(isNewPrompt([user("build it"), acted, note])).toBe(false);
     expect(isNewPrompt([user("build it")])).toBe(true);
+    // The same kind of note right behind the user's own words (skills that fit the task) does not hide them.
+    expect(isNewPrompt([user("build it"), acted, user("now add a login"), note])).toBe(true);
+    expect(isNewPrompt([note])).toBe(false);
   });
 
   it("does not set the task's difficulty", () => {
@@ -97,5 +100,23 @@ describe("an app with slow steps", () => {
     expect(slowPoints(30_000)).toBe(0);
     expect(slowPoints(80_000)).toBe(10);
     expect(slowPoints(3_600_000)).toBe(30);
+  });
+});
+
+describe("how hard a message is", () => {
+  it("does not take words inside a request for a small question", () => {
+    expect(ratePrompt("Test the site and fix what does not work.").level).not.toBe("easy");
+    expect(ratePrompt("Build a todo list app with an API and tests").level).not.toBe("easy");
+    expect(ratePrompt("Use two subagents: one reviews src/store.js, the other reviews public/app.js").level).toBe("medium");
+    expect(ratePrompt("Use two subagents to review src/store.js and src/server.js. Then list both findings.").level).toBe("medium");
+    expect(ratePrompt("What does this function do?").level).toBe("easy");
+    expect(ratePrompt("Please explain the code in main.ts").level).toBe("easy");
+    expect(ratePrompt("hi. list the files here").level).toBe("easy");
+  });
+
+  it("keeps the task's difficulty for a long message that says it goes on", () => {
+    const long = "Continue with the last step: " + "start the server, open the site and look at each part of it, ".repeat(6);
+    const messages = [user("build the whole project from scratch with authentication"), acted, user(long)];
+    expect(carriedRating(messages, ratePrompt(long)).level).toBe("hard");
   });
 });

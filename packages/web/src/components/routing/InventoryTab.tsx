@@ -70,7 +70,7 @@ export function InventoryTab() {
             {c.local === true && <Badge tone="neutral">local</Badge>}
             {c.paid === true && <Badge tone="warn">paid</Badge>}
             {c.source !== "app" && <Badge tone="neutral">{c.source === "openclaw-gateway" ? "via OpenClaw" : "local runtime"}</Badge>}
-            <span className="text-[10px] text-faint">{c.usableModels}/{c.modelCount} models usable{c.effortLevels.length > 0 ? " · effort " + c.effortLevels.join(", ") : ""}</span>
+            <span className="text-[10px] text-faint">{c.usableModels > 0 ? c.usableModels + " model" + (c.usableModels === 1 ? "" : "s") + " the router can use" : c.modelCount > 0 ? c.modelCount + " model" + (c.modelCount === 1 ? "" : "s") + " listed, none usable now" : "no models listed"}{c.effortLevels.length > 0 ? " · effort " + c.effortLevels.join(", ") : ""}</span>
             {!c.routable && <span className="ml-auto text-[10px] text-faint">not routable now</span>}
             {c.restReason !== undefined && <span className="w-full pl-32 text-[10px] text-warn">{c.restReason}</span>}
           </div>
@@ -112,7 +112,7 @@ function AppCard({ app }: { app: AppProfileView }) {
         <span className="text-[12px] text-fg">{app.appName}</span>
         {app.version !== null && <span className="font-mono text-[10px] text-faint">{app.version}</span>}
         <Badge tone={app.installed ? "ok" : "neutral"}>{app.installed ? "installed" : "config only"}</Badge>
-        <span className="text-[10px] text-faint">{app.modelCount} model{app.modelCount === 1 ? "" : "s"}{app.providers.length > 0 ? " · " + app.providers.length + " provider" + (app.providers.length === 1 ? "" : "s") : ""}</span>
+        <span className="text-[10px] text-faint">{app.modelCount === 0 ? "it does not list its models" : app.modelCount + " model" + (app.modelCount === 1 ? "" : "s")}{app.providers.length > 0 ? " · " + app.providers.length + " provider" + (app.providers.length === 1 ? "" : "s") : ""}</span>
         <button type="button" className={BUTTON + " ml-auto"} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Less" : "Details"}</button>
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">

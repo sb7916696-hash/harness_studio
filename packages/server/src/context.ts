@@ -7,6 +7,7 @@
  * real OS keyring, a real workspace, or a live provider.
  */
 import { blockedModels, isBlocked } from "./router/blocked-models.js";
+import { deadLocalRelay } from "./router/local-relay.js";
 import { relocateSessions } from "./session/relocate.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -98,7 +99,7 @@ export interface ServerContext {
   catalog: ModelInfo[];
   dataDir: string;
   userHome: string;
-  log: (level: "warn" | "error", message: string) => void;
+  log: (level: "info" | "warn" | "error", message: string) => void;
 }
 
 export interface ContextOptions {
@@ -117,7 +118,7 @@ export interface ContextOptions {
   heartbeatMs?: number;
   ripgrep?: boolean;
   extraRoots?: string[];
-  log?: (level: "warn" | "error", message: string) => void;
+  log?: (level: "info" | "warn" | "error", message: string) => void;
   /** Opt-in redacted log file (spec 15 §S3). Omitted = stderr only. */
   logFile?: string;
   /**
@@ -137,13 +138,13 @@ export function automaticConnections(settings: { readonly autoConnect: boolean }
  * agent, the user's own "yes" and the free-local rule are ProbeConsent's, unchanged.
  */
 export class SwitchedConsent extends ProbeConsent {
-  constructor(file: string | null, private readonly automaticNow: () => boolean, private readonly blocked: RegExp | null = null) {
+  constructor(file: string | null, private readonly automaticNow: () => boolean, private readonly blocked: RegExp | null | (() => RegExp | null) = null) {
     super(file, false);
   }
 
   override verdict(agentId: string, opts: { freeLocal?: boolean } = {}): ProbeVerdict {
     // A blocked app (Claude Code) gets no prompt at all, whatever else says.
-    if (isBlocked(this.blocked, agentId)) return { allowed: false, basis: "denied" };
+    if (isBlocked(typeof this.blocked === "function" ? this.blocked() : this.blocked, agentId)) return { allowed: false, basis: "blocked" };
     const own = super.verdict(agentId, opts);
     return !own.allowed && own.basis === "not-allowed" && this.automaticNow() ? { allowed: true, basis: "automatic" } : own;
   }
@@ -171,7 +172,7 @@ export function buildRouterBrain(deps: {
   routerSettings: RouterSettings;
   router: Router;
   openclaw: OpenClawService;
-  log: (level: "warn" | "error", message: string) => void;
+  log: (level: "info" | "warn" | "error", message: string) => void;
 }): NonNullable<Parameters<ModelRouter["setBrain"]>[0]> {
   const keyBrain = createKeyBrain({
     providers: () => brainProviderOrder(deps.settings, deps.routerSettings.brainProvider),
@@ -371,9 +372,13 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // Both go back to "only agents the user allowed".
   const testing = process.env.VITEST !== undefined;
   const autoConnect = (): boolean => !testing && automaticConnections(routerSettings);
-  const blocked = testing ? null : blockedModels();
-  modelRouter.blocked = blocked;
-  modelPool.blocked = blocked;
+  const blocked = (): RegExp | null => (testing ? null : blockedModels(process.env, routerSettings.blockedModels));
+  const applyBlocked = () => {
+    modelRouter.blocked = blocked();
+    modelPool.blocked = blocked();
+  };
+  applyBlocked();
+  routerSettings.onBlockedChange = applyBlocked;
   const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect, blocked);
   // The pool's own automatic model tests follow the same permission.
   modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
@@ -398,6 +403,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     // A CLI the table does not know (a user-added command), or a known one whose help shows no way: read-only probes, and its learned profile under <data>/connectors.
     // Tests start none of this: nothing is probed unless a test passes its own hook.
     // Ladder step "local endpoint": the harness's own llama-server (stack config / brain-models.json), checked only when a CLI's other ways failed. Never started from here.
+    ...(process.env.VITEST === undefined ? { deadRelay: (d: { commands: string[] }) => deadLocalRelay(d.commands) } : {}),
     ...(process.env.VITEST === undefined ? { localEndpoint: () => resolveLocalEndpoint({ configText: () => stackConfigText() }) } : {}),
     ...(process.env.VITEST === undefined ? { unknownCli: { target: (a: { id: string; command?: string }, d: { commands: string[] } | undefined) => (a.command !== undefined ? { command: a.command } : d?.commands[0] !== undefined ? { command: d.commands[0] } : null), profiles: profileStoreAt(dataDir) } } : {}),
   });

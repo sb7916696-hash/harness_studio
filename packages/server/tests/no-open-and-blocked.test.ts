@@ -45,6 +45,13 @@ describe("blocked models", () => {
     expect(isBlocked(blockedModels({ HARNESS_BLOCKED_MODELS: "gemini" }), "x/gemini-4")).toBe(true);
   });
 
+  it("uses the user's own list instead of the built-in one, unless the environment sets it", () => {
+    expect(isBlocked(blockedModels({}, ["gemini"]), "claude-code")).toBe(false);
+    expect(isBlocked(blockedModels({}, ["gemini"]), "x/gemini-4")).toBe(true);
+    expect(blockedModels({}, [])).toBeNull();
+    expect(isBlocked(blockedModels({ HARNESS_BLOCKED_MODELS: "beam" }, ["gemini"]), "x/gemini-4")).toBe(false);
+  });
+
   it("sends a blocked app no test prompt", () => {
     const consent = new SwitchedConsent(null, () => true, blocked);
     expect(consent.mayPrompt("claude-code")).toBe(false);

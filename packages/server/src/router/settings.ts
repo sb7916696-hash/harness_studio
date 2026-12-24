@@ -9,6 +9,7 @@ import { BENCHMARK_SCHEMA, ModelProfileRegistry, validateBenchmarkFile, type Ben
 import type { SettingsController } from "../settings.js";
 import { isRecord } from "../settings.js";
 import registry from "../app-registry.json" with { type: "json" };
+import { DEFAULT_BLOCKED_WORDS } from "./blocked-models.js";
 import { isLevel, type Level } from "./levels.js";
 
 /** The apps desktop control covers by default: registry entries that carry a `desktop` block. */
@@ -34,6 +35,9 @@ export interface RouterLimits {
 }
 
 export const DEFAULT_LIMITS: RouterLimits = { allowPaid: false, localOnly: false, maxTokensPerTask: null, maxTokensPerDay: null };
+
+/** Words the user typed for the never-use list: trimmed, lower case, each once. */
+const cleanWords = (words: unknown[]): string[] => [...new Set(words.filter((w): w is string => typeof w === "string").map((w) => w.trim().toLowerCase()).filter((w) => w !== ""))].slice(0, 50);
 
 function limitsFrom(value: unknown): RouterLimits {
   const v = isRecord(value) ? value : {};
@@ -81,6 +85,8 @@ export class RouterSettings {
    * desktop path.
    */
   private desktopOnlyValue = false;
+  /** Words of models that are never used (router/blocked-models.ts); null: the default list. */
+  private blockedValue: string[] | null = null;
 
   /** @param files where the benchmark file and measured stats live; left out, memory only (tests). */
   constructor(private readonly settings: SettingsController, private readonly files?: { benchmarks: string; schema: string; stats: string }) {
@@ -97,6 +103,7 @@ export class RouterSettings {
     this.levelOverridesValue = isRecord(saved.levelOverrides) ? Object.fromEntries(Object.entries(saved.levelOverrides).filter(([, v]) => isLevel(v)) as Array<[string, Level]>) : {};
     this.brainProviderValue = typeof saved.brainProvider === "string" && saved.brainProvider.length > 0 ? saved.brainProvider : null;
     this.desktopOnlyValue = saved.desktopOnly === true;
+    this.blockedValue = Array.isArray(saved.blockedModels) ? cleanWords(saved.blockedModels) : null;
     this.profiles = new ModelProfileRegistry((snapshot) => this.saveStats(snapshot));
     if (files === undefined) return;
     try {
@@ -254,10 +261,24 @@ export class RouterSettings {
     this.save();
   }
 
+  /** The words of models that are never used, wherever they are offered. */
+  get blockedModels(): string[] {
+    return this.blockedValue ?? [...DEFAULT_BLOCKED_WORDS];
+  }
+
+  setBlockedModels(words: string[]): void {
+    this.blockedValue = cleanWords(words);
+    this.save();
+    this.onBlockedChange?.();
+  }
+
+  /** Called when the never-use list changes (wired by context.ts). */
+  onBlockedChange?: () => void;
+
   private save(): void {
     const doc = this.settings.read("user");
     // Only the router's own keys are kept; the old role settings are dropped on the next save.
-    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, brainProvider: this.brainProviderValue, desktopOnly: this.desktopOnlyValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue } });
+    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, brainProvider: this.brainProviderValue, desktopOnly: this.desktopOnlyValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue, ...(this.blockedValue !== null ? { blockedModels: this.blockedValue } : {}) } });
   }
 
   importBenchmarks(doc: unknown): BenchmarkFile {

@@ -483,7 +483,7 @@ export function defFromHelp(command: string, help: string): CliAgentDef | null {
   const model = has(/(?:^|[\s,])--model\b/) ? (m: string) => ["--model", m] : has(/(?:^|\s)-m[,\s]/) ? (m: string) => ["-m", m] : undefined;
   return {
     id: "auto-" + command.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    name: command + " (found by its --help)",
+    name: command.charAt(0).toUpperCase() + command.slice(1),
     commands: [command],
     helpArgs: ["--help"],
     requires: [],
@@ -596,6 +596,8 @@ async function addCatalogAgents(): Promise<void> {
     if (known !== undefined) {
       if (c.mcpServer !== undefined && known.mcpServer === undefined) known.mcpServer = c.mcpServer;
       known.catalog ??= { repo: c.repo, install: c.install };
+      // Found by its --help under its command's name only: the catalog knows what it is called.
+      if (known.id.startsWith("auto-")) known.name = c.name;
       continue;
     }
     const file = await which(c.binary);
@@ -632,10 +634,13 @@ async function addRegistryAgents(): Promise<void> {
   }
   for (const a of local) {
     const targetId = ADAPTER_FOR[a.registryId];
-    const known = CLI_AGENTS.find((d) => (targetId !== undefined ? d.id === targetId : d.commands.some((c) => c.toLowerCase() === a.command.toLowerCase())));
+    // `vibe-acp` is the ACP door of `vibe`: one agent, not two.
+    const names = [a.command.toLowerCase(), a.command.toLowerCase().replace(/-acp$/, "")];
+    const known = CLI_AGENTS.find((d) => (targetId !== undefined ? d.id === targetId : d.commands.some((c) => names.includes(c.toLowerCase()))));
     const acp = { args: a.args, helpArgs: [], requires: [], file: a.file };
     if (known !== undefined) {
       if (known.acp === undefined) known.acp = acp;
+      if (known.id.startsWith("auto-")) known.name = a.name;
       continue;
     }
     if (targetId !== undefined) continue; // an adapter for an agent that isn't installed

@@ -47,7 +47,7 @@ export function ChatStatusLine() {
 
   return (
     <div
-      className="mx-auto flex w-full max-w-[860px] items-center gap-2 px-4 pb-1 font-mono text-[11px] text-faint"
+      className="mx-auto flex w-full max-w-[892px] items-center gap-2 px-4 pb-1 font-mono text-[11px] text-faint"
       data-testid="chat-status-line"
       data-provider={detail.providerId ?? ""}
       data-model={detail.modelId ?? ""}
@@ -84,6 +84,14 @@ export function ChatStatusLine() {
           <span className="break-words text-fg">{modelLabel}</span>
         </span>
       </button>
+      {/* Bypass stays visible for as long as it is on, in this row and at its size: never a bar across the window. */}
+      {detail.mode === "bypass" && (
+        <span role="alert" className="inline-flex shrink-0 items-center gap-1 text-danger" title="Bypass is on: tools run without asking in this session. Change it with the mode button below." data-testid="bypass-banner">
+          <span aria-hidden className="text-line-strong">{"\u00b7"}</span>
+          <span aria-hidden>permissions off</span>
+          <span className="sr-only">Bypass permissions is on: permission prompts are disabled for this session.</span>
+        </span>
+      )}
       {detail.providerId === "router" && routed !== null && (
         <span className="inline-flex min-w-0 items-center gap-1.5 break-all text-accent" data-testid="chat-status-routed" title={"Connection: " + routed.transport}>
           {busy ? "running on" : "last ran on"} {routed.appId}
@@ -96,15 +104,10 @@ export function ChatStatusLine() {
         </span>
       ) : (
         <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 tabular-nums" data-testid="chat-status-elapsed">
-          {elapsed > 0 && (
-            <>
-              <span className="text-line-strong">{"\u00b7"}</span>
-              <span>{formatDuration(elapsed)}</span>
-            </>
-          )}
+          {elapsed > 0 && <span>{formatDuration(elapsed)}</span>}
           {tokensPerSecond !== null && (
             <>
-              <span className="text-line-strong">{"\u00b7"}</span>
+              {elapsed > 0 && <span className="text-line-strong">{"\u00b7"}</span>}
               <span data-testid="chat-status-rate">{tokensPerSecond.toFixed(1)} tok/s</span>
             </>
           )}

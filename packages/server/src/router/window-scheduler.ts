@@ -138,6 +138,8 @@ export interface WindowCandidate {
   score: number;
   /** Absent for an app without a time window: its ranking is left exactly as it was. */
   window?: WindowState | undefined;
+  /** False: its open window is no reason to go first for this task (it is ranked by score like the rest). Default true. */
+  worthFirst?: boolean;
 }
 
 export interface RankOptions {
@@ -198,6 +200,10 @@ export function rankWithWindows<T extends WindowCandidate>(candidates: T[], now:
     }
     if (s.phase === "exhausted") {
       skipped.push({ item, reason: "its time window is used up" + (s.reopensAt !== null ? ", renews " + new Date(s.reopensAt).toLocaleString() : "") });
+      continue;
+    }
+    if (item.worthFirst === false) {
+      normal.push({ item, priority: "normal", reason: "", startsWindow: s.phase === "unstarted" });
       continue;
     }
     const remaining = s.remainingMs!;

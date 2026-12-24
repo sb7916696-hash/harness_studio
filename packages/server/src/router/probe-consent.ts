@@ -18,7 +18,7 @@ interface ConsentFile {
 }
 
 /** Why a prompt may or may not be sent (shown to the user and recorded in the connection's note). */
-export type ProbeVerdict = { allowed: true; basis: "user-allowed" | "free-local" | "explicit-test" | "automatic" } | { allowed: false; basis: "not-allowed" | "denied" };
+export type ProbeVerdict = { allowed: true; basis: "user-allowed" | "free-local" | "explicit-test" | "automatic" } | { allowed: false; basis: "not-allowed" | "denied" | "blocked" };
 
 export class ProbeConsent {
   private data: ConsentFile = { version: 1, allowed: [], denied: [] };
@@ -90,7 +90,8 @@ export function describeTestSpend(name: string): string {
 }
 
 /** The note a connection carries while it has not been tested for lack of permission. */
-export function notTestedNote(name: string, basis: "not-allowed" | "denied"): string {
+export function notTestedNote(name: string, basis: "not-allowed" | "denied" | "blocked"): string {
+  if (basis === "blocked") return name + " is on your never-use list, so no prompt is sent to it. Change the list in Settings > Routing > Rules, or press Test connection to check it once.";
   return basis === "denied"
     ? "Not tested: you turned testing off for " + name + ". Read-only discovery only (its help and listings); no prompt was sent."
     : "Not tested: " + name + " may need a login or a paid plan, so Harness-Studio sent no prompt (read-only discovery only: its help and listings). Press Test connection to allow one small test; it will use " + name + "'s own quota.";

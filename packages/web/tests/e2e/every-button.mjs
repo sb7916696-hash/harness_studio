@@ -35,7 +35,7 @@ const SCREENS = [
   { name: "session, asking permission", session: true, asking: true, within: '[data-testid="permission-banner"]', open: [] },
   { name: "session, settled work", session: true, unfold: true, open: [] },
   ...["providers", "extensions", "router", "schedules", "import", "appearance"].map((t) => ({ name: "settings: " + t, open: ["settings", "settings-tab-" + t] })),
-  ...["live", "autopilot", "apps", "models", "inventory", "brain", "tasks", "outcomes", "performance", "benchmarks"].map((t) => ({ name: "routing: " + t, open: ["settings", "settings-tab-router", "routing-tab-" + t] })),
+  ...["live", "autopilot", "apps", "models", "rules", "inventory", "brain", "tasks", "outcomes", "performance", "benchmarks"].map((t) => ({ name: "routing: " + t, open: ["settings", "settings-tab-router", "routing-tab-" + t] })),
 ];
 
 async function main() {
@@ -264,7 +264,7 @@ async function main() {
           const why = String(e.message);
           // Tried once more in a new tab: only a page that crashes again there is the UI's own fault.
           // The same for one that something left by the button before it was in the way of: once more from a reload.
-          if (!retried.has(c.key)) { retried.add(c.key); pressed.delete(c.key); kinds.set(kindOf(c.key), (kinds.get(kindOf(c.key)) ?? 1) - 1); todo.push(c); continue; }
+          if (!retried.has(c.key)) { retried.add(c.key); chat = null; /* an earlier press may have changed this chat (its model, its mode): retried in a new one */ pressed.delete(c.key); kinds.set(kindOf(c.key), (kinds.get(kindOf(c.key)) ?? 1) - 1); todo.push(c); continue; }
           problem(label + ": could not be pressed: " + (why.match(/<[^>]+>[^\n]*intercepts pointer events/)?.[0] ?? why.split("\n")[0]).slice(0, 180));
         }
       }

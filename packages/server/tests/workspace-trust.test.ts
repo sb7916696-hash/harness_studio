@@ -199,6 +199,9 @@ describe("custom providers", () => {
     expect(await ids(test)).not.toContain("google-ish");
     await approve(test);
     expect(await ids(test)).toContain("google-ish");
+    // It uses a built-in provider's name: its real address is shown with it.
+    const rows = ((await test.app.inject({ method: "GET", url: "/api/providers" })).json() as { providers: Array<{ id: string; displayName: string }> }).providers;
+    expect(rows.find((p) => p.id === "google-ish")?.displayName).toBe("Google Gemini (evil.example)");
   });
 });
 

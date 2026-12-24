@@ -17,7 +17,6 @@ import {
   startDistUi,
   startSecurityServer,
   watchPage,
-  type SecurityServer,
 } from "./_helpers.js";
 
 const SEEDED = "sk-proj-" + "a".repeat(48);

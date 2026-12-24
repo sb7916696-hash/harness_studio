@@ -92,7 +92,7 @@ import { removeUploads } from "../uploads.js";
 import type { BridgeHub } from "../bridge.js";
 import type { ModelPool } from "../model-pool.js";
 import { pictureWords } from "../router/desktop/picture-words.js";
-import { ROUTER_PROVIDER, RouterAdapter, type ModelRouter, type Router, type RouterSettings } from "../router/index.js";
+import { appOfModelId, ROUTER_PROVIDER, RouterAdapter, type ModelRouter, type Router, type RouterSettings } from "../router/index.js";
 import type { Vault } from "../vault/vault.js";
 import { purposeTitle } from "../router/purpose.js";
 import { harnessExec } from "../router/verify.js";
@@ -1487,7 +1487,7 @@ export class SessionRuntime {
     if (providerId === ROUTER_PROVIDER) {
       const router = this.deps.modelRouter;
       if (router === undefined) throw badRequest("The router isn't available in this server.");
-      return { adapter: new RouterAdapter(router, this.workspaceRoot, (p, m) => this.resolveProvider(p, m) as never, (h) => { try { this.deps.store.saveHandoff({ ...h, sessionId: this.sessionId }); } catch { /* the record is a convenience */ } }, () => this.activeLive ?? undefined), model: RouterAdapter.model(), auth: this.deps.vault.authContext() };
+      return { adapter: new RouterAdapter(router, this.workspaceRoot, (p, m) => this.resolveProvider(p, m) as never, (h) => { try { this.deps.store.saveHandoff({ ...h, sessionId: this.sessionId }); } catch { /* the record is a convenience */ } }, () => this.activeLive ?? undefined, appOfModelId(wantedModel)), model: RouterAdapter.model(appOfModelId(wantedModel) !== null ? wantedModel! : undefined), auth: this.deps.vault.authContext() };
     }
     const baseAuth = this.deps.vault.authContext();
     const custom = this.deps.customProviders?.[providerId];
