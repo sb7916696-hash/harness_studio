@@ -16,7 +16,7 @@ protocol, adapter or autopilot was added: everything extends `desktop-scan.ts`, 
    version, pid), tree readability and control count, message box, send control, model and effort pickers, sign-in state,
    can-receive-prompt and can-return-output, and a verdict. It never focuses, types, clicks or invokes, requires the per-app
    consent (`allowed`, returns null otherwise without listing windows), and applies every existing refusal (host app, terminals,
-   browsers, THE-VEL's own process chain). `DesktopAppView` gained `connectability` and `inspection`.
+   browsers, Harness-Studio's own process chain). `DesktopAppView` gained `connectability` and `inspection`.
 3. **Applications, providers and models tracked separately** (`inventory/exposure.ts`, pure). Three record types joined only there.
    A model row is one model as one application exposes it, with provider, id, version/variant (only what the id spells out),
    reasoning levels, context, output limit, tool calling, coding (true only for coding-agent apps), browser (from the control

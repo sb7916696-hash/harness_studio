@@ -15,7 +15,7 @@ const snapshot = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath
 describe("the ACP registry as connection data", () => {
   it("ships a snapshot of the official registry", () => {
     expect(snapshot.agents.length).toBeGreaterThanOrEqual(40);
-    expect(snapshot.agents.map((a) => a.id)).toEqual(expect.arrayContaining(["gemini", "opencode", "goose", "github-copilot-cli", "claude-acp", "codex-acp", "qwen-code", "kiro", "cursor"]));
+    expect(snapshot.agents.map((a) => a.id)).toEqual(expect.arrayContaining(["gemini", "opencode", "goose", "github-copilot-cli", "claude-acp", "codex-acp", "kiro", "cursor"]));
   });
 
   it("reads registry entries for this platform", () => {

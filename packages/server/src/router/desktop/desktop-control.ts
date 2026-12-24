@@ -41,12 +41,24 @@ const LOCK_TEXT = /upgrade|locked|subscri|\b(pro|plus|max|team|enterprise|premiu
 const LOOKS_LIKE_MODEL = /\/|\b[a-z]+-?\d|\d\.\d|\b(auto|fast|mini|nano|pro|flash|turbo|sonnet|opus|haiku|gpt|claude|gemini|llama|qwen|grok|deepseek|mistral|free|low|medium|high|max|extra|minimal|thinking|reasoning)\b/i;
 const EFFORT_CONTROL = /effort|thinking|reasoning|think longer|think harder|model variant/i;
 
+/** How often, and how many times, an opened popup is looked at until its options are there. */
+const POPUP_LOOK_MS = 200;
+const POPUP_LOOKS = 14;
+
+/** A row can hold a button of its own ("Add to favorites"): that is not an option, it only acts on the row. */
+export function withoutRowButtons(items: UiaNode[]): UiaNode[] {
+  return items.filter((n) => !items.some((row) => row !== n && !sameBox(row, n) && inside(n, row) && norm(n.name) !== norm(row.name) && norm(row.name).endsWith(norm(n.name))));
+}
+
 interface Open {
   /** The popup's own controls (new since the picker was opened), in order. */
   items: UiaNode[];
   snap: WindowSnapshot;
   picker: UiaNode;
 }
+
+/** Dropdowns beside a message box that are never the model list ("More actions", "Default Permission", "Add files"). */
+const OTHER_MENU = /\b(more (actions|options)|actions?|add|attach|upload|permissions?|approval|branch|folder|project|workspace|language|history|share|export|account|profile|voice|dictate)\b/i;
 
 /** The picker control in a snapshot: the stored hint, else a control whose name mentions "model", else a combo box or dropdown button near the input or the window top. */
 export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win: DesktopWindow, kind: "model" | "effort"): UiaNode | null {
@@ -64,6 +76,7 @@ export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win:
       if (EFFORT_CONTROL.test(n.name) && !/model/i.test(text)) score -= 200;
       // "Choose model variant" sets how the chosen model works; the model itself is another control.
       if (/\bvariants?\b/i.test(text)) score -= 200;
+      if (OTHER_MENU.test(n.name) && !/model/i.test(text) && !LOOKS_LIKE_MODEL.test(n.name)) score -= 200;
     } else {
       if (EFFORT_CONTROL.test(text)) score += 100;
       else return { n, score: -1 };
@@ -83,7 +96,7 @@ export function findPicker(nodes: UiaNode[], hint: ControlHint | undefined, win:
 const hintOf = (n: UiaNode): ControlHint => ({ type: n.type, name: n.name, automationId: n.automationId });
 
 /** Reads one option row into a model: name verbatim, its description, whether it is usable and which is selected. */
-function modelOf(item: UiaNode, rowText: UiaNode[]): AppModel & { descr: string } {
+function modelOf(item: UiaNode, rowText: UiaNode[], buttons: UiaNode[] = []): AppModel & { descr: string } {
   const own = rowText.filter((t) => inside(t, item) && norm(t.name) !== norm(item.name) && t.name.trim() !== "");
   const descr = own.map((t) => norm(t.name)).join(" · ");
   const badge = own.find((t) => LOCK_BADGE.test(norm(t.name)));
@@ -94,10 +107,27 @@ function modelOf(item: UiaNode, rowText: UiaNode[]): AppModel & { descr: string 
   else if (!item.enabled) lockedReason = "shown disabled by the app";
   const usable = lockedReason === undefined && item.enabled;
   const selected = item.selected === true || item.toggled === true || own.some((t) => /^(selected|current|checked|✓|✔)$/i.test(norm(t.name)));
-  return { id: item.name, label: item.name, usable, ...(lockedReason !== undefined ? { lockedReason } : {}), ...(selected ? { selected: true } : {}), descr };
+  // A row's name repeats the words of the buttons in it ("GPT-5 Add to favorites").
+  const label = buttons.reduce((name, b) => (inside(b, item) && !sameBox(b, item) && norm(b.name) !== "" && name.length > norm(b.name).length && name.endsWith(norm(b.name)) ? name.slice(0, -norm(b.name).length).trim() : name), norm(item.name));
+  return { id: item.name, label: label === norm(item.name) ? item.name : label, usable, ...(lockedReason !== undefined ? { lockedReason } : {}), ...(selected ? { selected: true } : {}), descr };
 }
 
-export type DesktopControl = AppControl & { selectIn(win: DesktopWindow, signal: AbortSignal, opts: { model?: string; effort?: string }): Promise<SelectResult> };
+/**
+ * The model to switch to when the app says it cannot use the chosen one: only one that costs nothing as far as the app shows. A model
+ * marked free first, then the app's own automatic choice; where the list shows prices or plans and none is free, nothing is chosen.
+ */
+export function replacementModel(models: Array<AppModel & { descr?: string }>, refused: ReadonlySet<string>): string | null {
+  const text = (m: AppModel & { descr?: string }) => m.label + " " + (m.descr ?? "");
+  const open = models.filter((m) => m.usable && !refused.has(m.id) && m.selected !== true && !/\b(paid|pro|plus|premium|upgrade|credits?|api key|byok)\b|[$€₹£]/i.test(text(m)));
+  // The very large ones keep a prompt waiting: the others first.
+  const slow = (m: AppModel) => Number(/\b(ultra|max|xhigh|thinking|reasoning|\d{3}b)\b/i.test(m.label));
+  const free = open.filter((m) => /\bfree\b/i.test(text(m))).sort((a, b) => slow(a) - slow(b));
+  return (free[0] ?? open.find((m) => /^(auto|automatic|default)\b/i.test(norm(m.label))))?.id ?? null;
+}
+
+export type DesktopControl = AppControl & { modelsIn(win: DesktopWindow, signal: AbortSignal): Promise<Array<AppModel & { descr: string }>>; selectIn(win: DesktopWindow, signal: AbortSignal, opts: SelectIn): Promise<SelectResult> };
+/** `known`: the list as it was just read, so it is not opened again only to be read. */
+export interface SelectIn { model?: string; effort?: string; known?: Array<AppModel & { descr: string }> }
 
 export function makeControl(manager: DesktopManager, appId: string): DesktopControl {
   const info = () => manager.app(appId);
@@ -106,9 +136,17 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
   async function openPicker(driver: DesktopDriver, win: DesktopWindow, picker: UiaNode, before: WindowSnapshot): Promise<Open> {
     const beforeKeys = new Set(before.nodes.filter(visible).map(key));
     await driven(driver.expand(win, before.seq, picker.id));
-    await sleep(700);
-    const after = await driven(driver.snapshot(win));
-    const items = after.nodes.filter((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name.trim() !== "" && !beforeKeys.has(key(n)) && !sameBox(n, picker) && !CTA.test(n.name.trim()));
+    const optionsOf = (s: WindowSnapshot) => withoutRowButtons(s.nodes.filter((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name.trim() !== "" && !beforeKeys.has(key(n)) && !sameBox(n, picker) && !CTA.test(n.name.trim())));
+    // Read as soon as the options are there and no more are being added; a busy computer can need seconds to draw them.
+    let after = before;
+    let items: UiaNode[] = [];
+    for (let i = 0, count = -1; i < POPUP_LOOKS; i++) {
+      await sleep(POPUP_LOOK_MS);
+      after = await driven(driver.snapshot(win));
+      items = optionsOf(after);
+      if (items.length > 0 && items.length === count) break;
+      count = items.length;
+    }
     // A popup that is its own window (some toolkits): read it too.
     if (items.length === 0) {
       const others = (await driven(driver.listWindows({ pids: [win.pid] }))).filter((w) => w.hwnd !== win.hwnd && w.visible);
@@ -116,6 +154,8 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
         const s = await driven(driver.snapshot(w));
         items.push(...s.nodes.filter((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name.trim() !== ""));
       }
+      // Only the last window read can be acted on: the app's own again.
+      if (others.length > 0) after = await driven(driver.snapshot(win));
     }
     return { items, snap: after, picker };
   }
@@ -162,6 +202,12 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
     for (let i = 0; i < 3; i++) {
       // Escape goes to the focused control: the picker is focused first so the page, not another control, gets it.
       const pickerNow = snap.nodes.find((n) => visible(n) && key(n) === key(opened.picker));
+      if (i === 0 && pickerNow !== undefined && (await driver.collapse?.(win, snap.seq, pickerNow.id).catch(() => false)) === true) {
+        await sleep(250);
+        snap = await driven(driver.snapshot(win));
+        if (gone(snap)) return;
+        continue;
+      }
       await driven(driver.press(win, "ESCAPE", pickerNow !== undefined ? { snapshot: snap.seq, id: pickerNow.id } : undefined));
       await sleep(500);
       snap = await driven(driver.snapshot(win));
@@ -202,7 +248,10 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
       const pool = menu.subs.length === 0 ? options : modelSubs.length > 0 ? [...top, ...modelSubs.flatMap((s) => s.items)] : options.filter((o) => !effortSubs.has(o));
       for (const o of effortSubs) if (!effortItems.includes(o)) effortItems.push(o);
       const modelItems = pool.filter((o) => !effortItems.includes(o) && !EFFORT_CONTROL.test(o.name));
-      const models = modelItems.map((i) => modelOf(i, rowText));
+      const buttons = opened.snap.nodes.filter((n) => n.type === "Button" && visible(n));
+      // The same model can stand in the list twice ("Recent", and under its provider).
+      const models = [...new Map(modelItems.map((i) => modelOf(i, rowText, buttons)).sort((a, b) => Number(a.selected === true) - Number(b.selected === true)).map((x) => [x.id, x])).values()];
+      models.sort((a, b) => modelItems.findIndex((i) => i.name === a.id) - modelItems.findIndex((i) => i.name === b.id));
       if (models.length === 0) {
         await closePicker(driver, win, opened);
         opened = null;
@@ -313,13 +362,14 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
     },
 
     selectIn,
+    modelsIn: async (win, signal) => (await readPicker(manager.driver, win, signal))?.models ?? [],
   };
 
   /** select() on a window the caller already holds (a routed prompt picks its model under its own lock). */
-  async function selectIn(win: DesktopWindow, signal: AbortSignal, opts: { model?: string; effort?: string }): Promise<SelectResult> {
+  async function selectIn(win: DesktopWindow, signal: AbortSignal, opts: SelectIn): Promise<SelectResult> {
         const driver = manager.driver;
         const profile = manager.profile(appId);
-        const before = await readPicker(driver, win, signal);
+        const before = opts.known !== undefined ? { models: opts.known, effort: [], effortCurrent: null, pickerHint: undefined } : await readPicker(driver, win, signal);
         if (before === null) return { ok: false, selected: null, effort: null, note: "this app has no model picker" };
         const previous = before.models.find((m) => m.selected === true)?.id ?? null;
         let note = "";
@@ -350,13 +400,36 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
                 throw new DesktopRunError("NO_OPTION", "the option " + JSON.stringify(id) + " is not in the open picker");
               }
               await driven(driver.invoke(win, at.seq, item.id));
-              await sleep(700);
+              await sleep(500);
               // A picker that stays open is closed; one that closed itself needs nothing.
-              const s = await driven(driver.snapshot(win));
-              const stillOpen = opened.items.some((i) => s.nodes.some((n) => visible(n) && key(n) === key(i)));
-              if (stillOpen) await closePicker(driver, win, opened);
+              let s = await driven(driver.snapshot(win));
+              const isOpen = () => opened.items.some((i) => s.nodes.some((n) => visible(n) && key(n) === key(i)));
+              // A row that was only marked is chosen by Enter: in a list with a search box after searching for it, and only while it is
+              // the first match (Enter takes that one); in a list without one with the key on the row itself.
+              if (isOpen() && item.type === "ListItem") {
+                const search = s.nodes.find((n) => visible(n) && n.type === "Edit" && n.enabled && /search|filter|find/i.test(n.name) && !snap.nodes.some((o) => visible(o) && key(o) === key(n)));
+                if (search !== undefined) {
+                  const words = norm(before!.models.find((m) => m.id === id)?.label ?? id).replace(/(\s+\(?(free|none|minimal|low|medium|high|x?high|max)\)?)+$/i, "");
+                  await driven(driver.insert(win, s.seq, search.id, words, "value"));
+                  await sleep(400);
+                  s = await driven(driver.snapshot(win));
+                  const box = s.nodes.find((n) => key(n) === key(search));
+                  const rows = s.nodes.filter((n) => visible(n) && n.type === "ListItem" && n.name.trim() !== "").sort((a, b) => a.rect[1] - b.rect[1]);
+                  if (rows[0]?.name === id) await driven(driver.press(win, "ENTER", box !== undefined ? { snapshot: s.seq, id: box.id } : undefined));
+                } else {
+                  const row = s.nodes.find((n) => visible(n) && n.type === "ListItem" && n.name === id);
+                  if (row !== undefined) await driven(driver.press(win, "ENTER", { snapshot: s.seq, id: row.id })).catch(() => undefined);
+                }
+                await sleep(500);
+                s = await driven(driver.snapshot(win));
+              }
+              const stillOpen = isOpen();
+              if (stillOpen) await closePicker(driver, win, { ...opened, snap: s });
             };
             await choose(want.id);
+            // An app that marks no row as chosen still shows the choice on the control itself.
+            const shown = findPicker((await driven(driver.snapshot(win))).nodes, undefined, win, "model");
+            if (opts.effort === undefined && shown !== null && norm(shown.name).toLowerCase().includes(norm(want.label).toLowerCase())) return { ok: true, selected: want.id, effort: null };
             const after = await readPicker(driver, win, signal);
             const now = after?.models.find((m) => m.selected === true)?.id ?? null;
             if (now !== want.id) {

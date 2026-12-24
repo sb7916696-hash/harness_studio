@@ -18,7 +18,7 @@
  * that read the reply is recorded in `readVia`. "unreadable" is only reported when all three fail.
  * A message box that already holds text is refused without bringing the window forward.
  * Distinct failure causes: no-input-found, send-not-confirmed, no-reply, unreadable (+ refused, stopped, foreground-failed, error).
- * Guards stay with the caller (`assertDrivable`: terminals, browsers, the app that hosts THE-VEL are refused). Nothing here ever closes
+ * Guards stay with the caller (`assertDrivable`: terminals, browsers, the app that hosts Harness-Studio are refused). Nothing here ever closes
  * a window, and nothing here kills a process.
  */
 import { converse, DesktopRunError, type ConverseOptions, type Stage } from "./calibrate.js";
@@ -26,6 +26,7 @@ import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type Foregr
 import { norm } from "./heuristics.js";
 import { isCdpWindow } from "./cdp-driver.js";
 import { makeAltReader, type ReadVia } from "./reply-readers.js";
+import { mirageEyes } from "./vlm-eyes.js";
 
 export type HumanLikeMode = "background" | "brief-foreground";
 export type HumanLikeFailure = "no-input-found" | "send-not-confirmed" | "no-reply" | "unreadable" | "refused" | "stopped" | "foreground-failed" | "limit-reached" | "error";
@@ -53,6 +54,8 @@ export interface HumanLikeOptions extends Pick<ConverseOptions, "signal" | "timi
   assertDrivable?: (win: DesktopWindow) => Promise<void>;
   /** Try the no-focus way first (default true). */
   preferBackground?: boolean;
+  /** The window comes to the front invisibly and only until the message is out: the user's screen is never covered. */
+  unseen?: boolean;
 }
 
 const FAILURE_OF: Record<string, HumanLikeFailure> = {
@@ -73,7 +76,7 @@ const FAILURE_OF: Record<string, HumanLikeFailure> = {
 export const failureOf = (code: string): HumanLikeFailure => FAILURE_OF[code] ?? "error";
 
 /** Puts the window that was in front back in front (best effort; never forces a window that has gone). */
-async function restoreForeground(driver: DesktopDriver, prev: ForegroundInfo | null, target: DesktopWindow): Promise<boolean | null> {
+export async function restoreForeground(driver: DesktopDriver, prev: ForegroundInfo | null, target: DesktopWindow): Promise<boolean | null> {
   if (prev === null || prev.hwnd === 0) return null;
   if (prev.hwnd === target.hwnd) return null;
   try {
@@ -133,13 +136,18 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
     if (!verified(reply)) return fail("NO_REPLY", "the window showed no new text after the prompt (only the prompt itself, or nothing)", mode, { clipboardRestored, foregroundRestored });
     // A DevTools window is read from its DOM and clicked there: never report that as UI Automation.
     if (readVia === "uia" && isCdpWindow(win)) readVia = "cdp";
-    const via = readVia === "uia" || readVia === "cdp" ? "" : "; reply read by " + (readVia === "clipboard" ? "clipboard copy" : "OCR (text may have misread characters)");
+    const via = readVia === "uia" || readVia === "cdp" ? "" : "; reply read by " + (readVia === "clipboard" ? "clipboard copy" : readVia === "vlm" ? "a small local vision model (text may be approximate)" : "OCR (text may have misread characters)");
     return done({ ok: true, reply, mode, readVia, detail: (mode === "background" ? "no key pressed, foreground unchanged (" + (isCdpWindow(win) ? "DevTools value + click" : "UIA value + invoke") + ")" : "window brought forward briefly" + (foregroundRestored === true ? ", previous window restored" : foregroundRestored === false ? ", previous window NOT restored" : "")) + via, clipboardRestored, foregroundRestored, verifiedNew: true });
   };
 
   /** One attempt's readers: asking the window for its tree, clipboard copy and OCR. Keys (select-all + copy) only once the window is in front. */
   const readers = (allowKeys: boolean) => {
-    const alt = driver.copyText !== undefined || driver.ocrWindow !== undefined ? makeAltReader(driver, win, { allowKeys }) : null;
+    // The local vision model is the eyes of last resort: only asked when the tree,
+    // the clipboard and OCR all came back empty, and only if an interpreter with
+    // cactus-compute exists (a missing one is not an error, it just cannot look).
+    const eyes = driver.captureWindow !== undefined ? mirageEyes() : null;
+    const vlm = eyes === null ? undefined : { describe: async () => (await eyes.describeWindow(driver, win)).lines };
+    const alt = driver.copyText !== undefined || driver.ocrWindow !== undefined || vlm !== undefined ? makeAltReader(driver, win, { allowKeys, ...(vlm !== undefined ? { vlm } : {}) }) : null;
     const wakeUp = driver.wakeAccessibility !== undefined ? () => driver.wakeAccessibility!(win) : undefined;
     return { alt, opts: { ...(alt !== null ? { altReader: alt } : {}), ...(wakeUp !== undefined ? { wake: wakeUp } : {}) } as Pick<ConverseOptions, "altReader" | "wake"> };
   };
@@ -153,13 +161,24 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
 
   /** An empty tree after the wake-up: say whether OCR sees anything, so "unreadable" is never a guess. */
   const withOcrNote = async (code: string, message: string): Promise<string> => {
-    if (code !== "NOT_INSPECTABLE" || driver.ocrWindow === undefined || isCdpWindow(win)) return message;
-    try {
-      const o = await driver.ocrWindow(win);
-      return message + " Asked the window for its accessibility tree first; OCR " + (o.lines.length > 0 ? "reads " + o.lines.length + " lines of text, but without a message box in the tree nothing can be typed safely" : "reads no text either") + ".";
-    } catch (e) {
-      return message + " Asked the window for its accessibility tree first; OCR is unavailable (" + (e as Error).message.slice(0, 100) + ").";
+    if (code !== "NOT_INSPECTABLE" || isCdpWindow(win)) return message;
+    if (driver.ocrWindow !== undefined) {
+      try {
+        const o = await driver.ocrWindow(win);
+        if (o.lines.length > 0) return message + " Asked the window for its accessibility tree first; OCR reads " + o.lines.length + " lines of text, but without a message box in the tree nothing can be typed safely.";
+        // Pixels are left: the local vision model is the only other pair of eyes.
+        if (driver.captureWindow !== undefined) {
+          const seen = await mirageEyes().describeWindow(driver, win, ["text"]).catch(() => null);
+          if (seen !== null && seen.lines.length > 0) {
+            return message + " Asked the window for its accessibility tree first; OCR reads no text, and the local vision model sees " + JSON.stringify(seen.lines.slice(0, 3).join(" / ").slice(0, 160)) + (seen.lines.length > 3 ? " (and more)" : "") + ", but without a message box in the tree nothing can be typed safely.";
+          }
+        }
+        return message + " Asked the window for its accessibility tree first; OCR reads no text either.";
+      } catch (e) {
+        return message + " Asked the window for its accessibility tree first; OCR is unavailable (" + (e as Error).message.slice(0, 100) + ").";
+      }
     }
+    return message;
   };
 
   let backgroundNote = "";
@@ -181,9 +200,17 @@ export async function humanLikeAsk(driver: DesktopDriver, win: DesktopWindow, pr
       backgroundNote = "background try failed (" + code + ": " + (e as Error).message.slice(0, 100) + "); ";
     }
   }
+  const unseen = opts.unseen === true && driver.holdUnseen !== undefined && before?.hwnd !== win.hwnd && (await driver.holdUnseen(win).catch(() => ({ ok: false }))).ok;
+  let handedBack = false;
+  /** The message is out (or could not be sent): the user's window has the focus again at once, while the answer is read from behind. */
+  const handBack = async (): Promise<void> => {
+    if (!unseen || handedBack) return;
+    handedBack = true;
+    await driver.letBack?.(win, before?.hwnd).catch(() => undefined);
+  };
   try {
-    const rd = readers(true);
-    const r = await converse(driver, win, prompt, { ...base, ...rd.opts });
+    const rd = readers(!unseen);
+    const r = await converse(driver, win, prompt, { ...base, ...rd.opts, onSent: handBack }).finally(handBack);
     const res = await finish(r.reply, true, r.clipboardRestored && (rd.alt?.clipboardRestored ?? true), r.readVia);
     return backgroundNote === "" ? res : { ...res, detail: backgroundNote + res.detail };
   } catch (e) {

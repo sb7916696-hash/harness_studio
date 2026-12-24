@@ -4,7 +4,7 @@
  * - ACP: a live session over stdin/stdout (Agent Client Protocol). Streams its messages,
  *   thoughts and tool calls, and takes a chosen model. OpenCode, Gemini CLI, Goose…
  * - Headless: one prompt in, the answer out (`-p` / `exec` / `run`). agy, Codex, Claude Code…
- * - MCP worker: the agent is open and pulls tasks from THE-VEL's MCP server, for agents with
+ * - MCP worker: the agent is open and pulls tasks from Harness-Studio's MCP server, for agents with
  *   neither of the above (Freebuff).
  *
  * Each yields the same stream of chunks, so the router treats them alike.
@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { killTree } from "@harness-studio/harness";
 import { acpPermissionChecker, runAcpAgent } from "../acp.js";
-import { acpCommand, agentEnv, agentFile, cachedHelp, CLI_AGENTS, findCliAgents, unwrapShim, type AgentAccess, type FoundCliAgent } from "../agents.js";
+import { acpCommand, agentEnv, agentFile, cachedHelp, CLI_AGENTS, findCliAgents, leanArgs, unwrapShim, type AgentAccess, type FoundCliAgent } from "../agents.js";
 import { cmdJoin } from "../connectors/cmd-args.js";
 
 /** Arguments that switch an agent's approvals off, or let it run shell commands unasked (security plan F7). */
@@ -62,7 +62,7 @@ export interface RunRequest {
   access: AgentAccess;
   signal: AbortSignal;
   /**
-   * A command line THE-VEL worked out for this agent itself (connect.ts), used instead of the
+   * A command line Harness-Studio worked out for this agent itself (connect.ts), used instead of the
    * agent's default one: `{prompt}`, `{schema}` and `{schemaJson}` are filled in here. `inline`
    * passes the task itself rather than a pointer to a file with it; only for a program started
    * without a shell.
@@ -145,20 +145,23 @@ export const runHeadless: Runner = async function* ({ agentId, model, task, cwd,
   // An npm wrapper is started as the program it wraps, so no cmd reads the arguments.
   const unwrapped = unwrapShim(file);
   const shell = unwrapped === null && /\.(cmd|bat)$/i.test(file);
-  // Windows caps a command line at 32k characters; a longer task goes in the file.
-  const direct = way?.inline === true && !shell && task.length <= 28_000;
+  // Windows caps a command line at 32k characters, and control characters / newlines go in a task file instead of argv.
+  const direct = way?.inline === true && !shell && task.length <= 28_000 && !/[\r\n\0]/.test(task);
   const prompt = direct ? task : POINTER("PENDING");
   const fill = (a: string, p: string) => (a === "{prompt}" ? p : a === "{schema}" ? (schema?.file ?? "") : a === "{schemaJson}" ? (schema?.json ?? "") : a);
   // The command line is built and checked BEFORE the task file is written, so a refusal leaves nothing behind.
   const build = (p: string): string[] => {
     const own = way !== undefined ? way.args.map((a) => fill(a, p)) : def.args(p, access, cachedHelp(def.id));
-    return [...own, ...(extraArgs ?? []), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : []), ...(def.dirArgs?.(cwd) ?? [])];
+    return [...own, ...leanArgs(def.id, cachedHelp(def.id)), ...(extraArgs ?? []), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : []), ...(def.dirArgs?.(cwd) ?? [])];
   };
   assertNoDangerousFlag(build(prompt), access, fullConsent === true, approvedArgs);
   const { file: taskFile, relative } = taskFileFor(cwd, direct ? "" : task);
   const args = build(direct ? task : POINTER(relative));
-  // Through cmd, quotes and the like would be read as shell syntax; spawned directly they are not.
-  if ((shell || !direct) && args.some((a) => /["%&|<>^!\r\n\0]/.test(a))) {
+  // Through cmd, quotes and the like would be read as shell syntax; spawned directly they are not. Control characters
+  // are refused either way (a NUL or a line break cannot be passed to a program in an argument). A long prompt goes in
+  // a file, but the way's own flags (a reply schema, a model name) stay on the command line: for a direct program that
+  // is still not a shell, so the prompt's length must not turn a working way into a refusal.
+  if (args.some((a) => /[\r\n\0]/.test(a)) || (shell && args.some((a) => /["%&|<>^!]/.test(a)))) {
     fs.rmSync(taskFile, { force: true });
     throw new Error("Refusing to pass shell characters to " + def.name);
   }
@@ -231,7 +234,7 @@ export const runAcp: Runner = async function* ({ agentId, model, task, cwd, acce
   await done;
 };
 
-/** MCP worker: the task goes on THE-VEL's queue and the open agent picks it up. */
+/** MCP worker: the task goes on Harness-Studio's queue and the open agent picks it up. */
 export function workerRunner(run: (agentId: string, task: string, signal: AbortSignal) => Promise<{ output: string; limitReached: boolean } | null>): Runner {
   return async function* ({ agentId, task, signal }) {
     yield { type: "note", text: "Waiting for " + agentId + " to pick up the task over MCP…" };

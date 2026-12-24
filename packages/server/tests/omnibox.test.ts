@@ -52,6 +52,8 @@ describe("the browser's address entry", () => {
   function fakeController(goto: (url: string) => Promise<void>) {
     const visited: string[] = [];
     const controller = new BrowserController();
+    // Pin the engine so the address-decision test does not depend on the live engine order.
+    controller.setSearchConfig({ preferred: "duckduckgo", disabled: [] });
     (controller as unknown as { page: unknown }).page = {
       goto: async (url: string) => {
         visited.push(url);
@@ -66,11 +68,11 @@ describe("the browser's address entry", () => {
 
   it("falls back to a search when a domain does not resolve", async () => {
     const { controller, visited } = fakeController(async (url) => {
-      if (!url.startsWith("https://duckduckgo.com/")) throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at " + url);
+      if (!url.includes("duckduckgo.com")) throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at " + url);
     });
     const result = await controller.open("nosuchsite.example");
     expect(result).toMatchObject({ kind: "search", fellBack: true, query: "nosuchsite.example" });
-    expect(visited).toEqual(["https://nosuchsite.example/", "https://duckduckgo.com/?q=nosuchsite.example"]);
+    expect(visited).toEqual(["https://nosuchsite.example/", "https://html.duckduckgo.com/html/?q=nosuchsite.example"]);
   });
 
   it("does not search after other failures, and does not search after a typed address fails", async () => {
@@ -89,7 +91,7 @@ describe("the browser's address entry", () => {
   it("opens a search phrase directly", async () => {
     const { controller, visited } = fakeController(async () => undefined);
     expect(await controller.open("best python documentation")).toMatchObject({ kind: "search", fellBack: false });
-    expect(visited).toEqual(["https://duckduckgo.com/?q=best+python+documentation"]);
+    expect(visited).toEqual(["https://html.duckduckgo.com/html/?q=best+python+documentation"]);
   });
 });
 
@@ -142,7 +144,7 @@ describe("the address entry reports what it did", () => {
       };
       const post = async (url: string) => (await test.app.inject({ method: "POST", url: "/api/browser/navigate", payload: { url } })).json() as { navigation?: { kind: string; fellBack: boolean; notice?: string; query?: string } };
       expect((await post("nosuchsite.example")).navigation).toMatchObject({ kind: "search", fellBack: true, query: "nosuchsite.example" });
-      expect((await post("nosuchsite.example")).navigation?.notice).toMatch(/DuckDuckGo/);
+      expect((await post("nosuchsite.example")).navigation?.notice).toMatch(/web search/);
       expect((await post("GitHub")).navigation).toMatchObject({ kind: "search", fellBack: false, query: "GitHub" });
       expect((await post("github.com")).navigation).toMatchObject({ kind: "domain", fellBack: false });
       expect((await post("github.com")).navigation?.notice).toBeUndefined();

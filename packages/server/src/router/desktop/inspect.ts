@@ -60,7 +60,7 @@ export function inspectSnapshot(appId: string, win: DesktopWindow, snap: WindowS
     authState, canReceivePrompt: messageBox, canReturnOutput: lines.length > 0,
   };
   if (!inspectable) return { ...base, connectability: "UNCONNECTABLE", reason: (win.className === "Chrome_CDP" ? "The DevTools page" : "UI Automation") + " shows no text and no message box in this window (" + snap.nodes.length + " controls): it draws its own interface or hides it from accessibility tools, so nothing could be typed or read." };
-  if (authState === "sign-in-required") return { ...base, connectability: "NEEDS_ATTENTION", reason: "The window asks for a sign-in instead of showing a message box; THE-VEL does not sign in for you." };
+  if (authState === "sign-in-required") return { ...base, connectability: "NEEDS_ATTENTION", reason: "The window asks for a sign-in instead of showing a message box; Harness-Studio does not sign in for you." };
   if (!messageBox) return { ...base, connectability: "UNCONNECTABLE", reason: "The window is readable but no writable message box was found, so no prompt could be typed into it." };
   return { ...base, connectability: "CONNECTABLE", reason: "A message box" + (sendControl ? " and a send control are" : " is") + " visible and the window text is readable; press Connect to prove it with one test message." };
 }

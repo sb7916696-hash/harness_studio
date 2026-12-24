@@ -97,11 +97,16 @@ The existing `deriveLevel`/`resolve` (overall level, `basis`, `unmeasured`) is u
 
 ## 5. Level thresholds: evidence
 
-LOW/MEDIUM/HIGH/MAX/EXTRA and 0/34/56/71/82 are **unchanged**. `scripts/calibrate_levels.ts` was re-run on the live data: sample of 53 real model ids matched in at
-least two overall sources (the 2026-11-16 run had 28): min 13.4, P25 38.9, median 48.7, P75 61.5, max 87. Proposed minScores 0/38/51/65/78. A 2000-draw bootstrap of
-that sample gives 95% intervals MEDIUM [30,43], HIGH [43,58], MAX [56,73], EXTRA [70,83]; each current threshold (34, 56, 71, 82) lies inside its interval, so the
-data does not prove a correction and the hard rule keeps them. The proposal does differ in point value (4-6 points), so a re-run after the leaderboards stabilise or
-more overall sources are added is reasonable; `scripts/calibrate_levels.ts` prints the numbers and changes no file.
+**Recalibrated 2026-12-10: 0 / 34 / 56 / 71 / 82 → 0 / 57 / 76 / 89 / 97.** `scripts/calibrate_levels.ts` now samples every model id the running harness lists
+for its providers (533 ids), keeps those matched confidently in at least two overall sources and collapses aliases of one model, so the sample is
+the catalog a user can actually route to: 115 distinct models. Every source answered, lmarena included (427 entries). Distribution: min 16.3, P25 57.5,
+median 74.1, P75 86.7, P80 89.5, P95 97.1, max 99.6 → proposed minScores 0/57/76/89/97, which puts 29 / 34 / 28 / 17 / 7 models in LOW / MEDIUM / HIGH /
+MAX / EXTRA (25% / 30% / 24% / 15% / 6%). Under the old thresholds 37 of those 115 models were EXTRA (32%), against the top-5% band the levels describe,
+so keeping them was no longer defensible.
+
+The earlier decision kept 0/34/56/71/82: a 53-id sample gave 95% bootstrap intervals MEDIUM [30,43], HIGH [43,58], MAX [56,73], EXTRA [70,83] that each
+contained the current threshold. That sample was dominated by older hand-picked ids and lmarena was missing, which biased it low. The script prints the
+numbers and changes no file; apply them in `LEVEL_TABLE` only when the sample reaches `MIN_CALIBRATION_SAMPLE`.
 
 ## 6. Internal application benchmark
 

@@ -7,9 +7,9 @@
  * DevTools driver uses a range no real window handle or UI-Automation snapshot uses), so DesktopManager, calibrate.ts and
  * desktop-control.ts work unchanged over either. `wayOf(window)` says which one a window came from, for the record of the choice.
  */
-import { CDP_HWND_BASE, isCdpSeq, isCdpWindow, type CdpDriver } from "./cdp-driver.js";
+import { CDP_HWND_BASE, isCdpSeq, isCdpWindow, LOADING_PAGE, type CdpDriver } from "./cdp-driver.js";
 import { checkAccessibilityWake, type WakeCheck } from "./a11y-wake.js";
-import { DesktopDriverError, type CopyResult, type DesktopDriver, type OcrResult, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
+import { DesktopDriverError, type CopyResult, type DesktopDriver, type OcrResult, type WindowCapture, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
 
 export type DesktopWay = "electron-cdp" | "uia";
 
@@ -95,6 +95,14 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.cdp.attachable(target);
   }
 
+  listAll(): Promise<DesktopWindow[]> {
+    return this.uia.listAll?.() ?? Promise.resolve([]);
+  }
+
+  scroll(window: DesktopWindow, snapshot: number, id: string | undefined, direction: "up" | "down"): Promise<boolean> {
+    return this.forWindow(window).scroll?.(window, snapshot, id, direction) ?? Promise.resolve(false);
+  }
+
   async listWindows(target: { exe?: string; pids?: number[] }): Promise<DesktopWindow[]> {
     await this.ensurePlan(target.exe);
     const order = this.orderFor(target);
@@ -103,6 +111,8 @@ export class HybridDesktopDriver implements DesktopDriver {
       let found: DesktopWindow[] = [];
       if (way === "electron-cdp") {
         if (this.cdp.supported().ok) found = await this.cdp.listWindows(target).catch(() => [] as DesktopWindow[]);
+        // Its port answers but only its loading picture is there: it has no window to work with yet.
+        if (found.length > 0 && found.every((w) => w.className === LOADING_PAGE)) return [];
       } else if (this.uia.supported().ok) {
         found = await this.uia.listWindows(target).catch(() => [] as DesktopWindow[]);
       }
@@ -147,6 +157,10 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.forWindow(window).insert(window, snapshot, id, text, mode);
   }
 
+  async nudge(window: DesktopWindow, snapshot: number, id: string): Promise<boolean> {
+    return (await this.forSeq(snapshot).nudge?.(window, snapshot, id)) ?? false;
+  }
+
   clear(snapshot: number, id: string): Promise<boolean> {
     return this.forSeq(snapshot).clear(snapshot, id);
   }
@@ -158,6 +172,10 @@ export class HybridDesktopDriver implements DesktopDriver {
 
   invoke(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
     return this.forWindow(window).invoke(window, snapshot, id, opts);
+  }
+
+  collapse(window: DesktopWindow, snapshot: number, id: string): Promise<boolean> {
+    return this.forWindow(window).collapse?.(window, snapshot, id) ?? Promise.resolve(false);
   }
 
   expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
@@ -175,12 +193,28 @@ export class HybridDesktopDriver implements DesktopDriver {
   }
 
   /** A folder box is a Windows dialog whichever way the app itself is driven. */
+  startedPrograms(pid: number): Promise<{ taken: boolean; programs: Array<{ pid: number; name: string }> }> {
+    return this.uia.startedPrograms?.(pid) ?? Promise.resolve({ taken: false, programs: [] });
+  }
+
   chooseFolder(window: DesktopWindow, folder: string): Promise<{ chosen: boolean; title?: string }> {
     return this.uia.chooseFolder?.(window, folder) ?? Promise.resolve({ chosen: false });
   }
 
   hideWindows(pids: number[], restore?: number, opts?: { behind?: boolean }): Promise<{ hidden: number }> {
     return this.uia.hideWindows?.(pids, restore, opts) ?? Promise.resolve({ hidden: 0 });
+  }
+
+  veilWindows(pids: number[], restore: number | undefined, ms: number): Promise<{ hidden: number }> {
+    return this.uia.veilWindows?.(pids, restore, ms) ?? Promise.resolve({ hidden: 0 });
+  }
+
+  holdUnseen(window: DesktopWindow): Promise<{ ok: boolean }> {
+    return isCdpWindow(window) ? Promise.resolve({ ok: false }) : this.uia.holdUnseen?.(window) ?? Promise.resolve({ ok: false });
+  }
+
+  letBack(window: DesktopWindow, restore?: number): Promise<{ ok: boolean }> {
+    return isCdpWindow(window) ? Promise.resolve({ ok: false }) : this.uia.letBack?.(window, restore) ?? Promise.resolve({ ok: false });
   }
 
   wakeAccessibility(window: DesktopWindow): Promise<{ asked: number }> {
@@ -193,6 +227,19 @@ export class HybridDesktopDriver implements DesktopDriver {
 
   ocrWindow(window: DesktopWindow): Promise<OcrResult> {
     return isCdpWindow(window) || this.uia.ocrWindow === undefined ? this.noReader() : this.uia.ocrWindow(window);
+  }
+
+  captureWindow(window: DesktopWindow): Promise<WindowCapture> {
+    // Pixels are pixels: a DevTools window is captured the same way as any other.
+    return this.uia.captureWindow === undefined ? Promise.reject(new DesktopDriverError("UNSUPPORTED", "this driver cannot capture pixels")) : this.uia.captureWindow(window);
+  }
+
+  clickPoint(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return this.forWindow(window).clickPoint?.(window, snapshot, id, opts) ?? Promise.reject(new DesktopDriverError("UNSUPPORTED", "this window cannot be clicked by point"));
+  }
+
+  clickAt(window: DesktopWindow, point: [number, number]): Promise<void> {
+    return this.forWindow(window).clickAt?.(window, point) ?? Promise.reject(new DesktopDriverError("UNSUPPORTED", "this window cannot be clicked by point"));
   }
 
   abort(): void {

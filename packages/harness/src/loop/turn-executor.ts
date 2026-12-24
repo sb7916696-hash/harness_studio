@@ -7,8 +7,10 @@
  * Results come back in tool-call order. Failures never throw — they become
  * isError tool_results the model can self-correct from.
  */
+import path from "node:path";
 import type { ToolResultBlock, ToolUseBlock } from "@harness-studio/shared";
 import type { BuiltinTool, ToolContext, ToolOut } from "../tools/registry.js";
+import { expectedInput, knownToolName, repairInput } from "../tools/repair.js";
 import type { EmitFn } from "./runtime-events.js";
 import type { PermissionEngine } from "../permissions/engine.js";
 import type { HookRunner } from "../hooks/runner.js";
@@ -32,6 +34,8 @@ export interface ToolPipeline {
   review?: (toolName: string, input: unknown) => Promise<string | null>;
   permissions?: PermissionEngine;
   hooks?: HookRunner;
+  /** What a language server finds wrong with a file the moment it was written; null when nothing is. */
+  checkEdit?: (file: string) => Promise<string | null>;
   checkpointer?: TurnCheckpointer;
   spill?: SpillStore;
   store?: SessionStore;
@@ -64,6 +68,9 @@ function truncate(text: string): string {
   if (text.length <= EXECUTED_RESULT_MAX_CHARS) return text;
   return text.slice(0, 15_000) + "\n\n[... " + (text.length - 22_000) + " chars truncated ...]\n" + text.slice(-7_000);
 }
+
+const FILE_WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+const HOOK_CONTEXT_MAX_CHARS = 8_000;
 
 /** Workspace file/directory target of a call's input (checkpoint + guards). */
 function targetPathOf(input: unknown): string | undefined {
@@ -134,7 +141,12 @@ export async function executeToolCalls(
     }
     first.set(call.toolUseId, call);
   }
-  const orderedCalls = [...first.values()];
+  // Small mistakes in a call are put right first, so hooks, permissions and the tool all see the call that runs (tools/repair.ts).
+  const orderedCalls = [...first.values()].map((call): ToolUseBlock => {
+    const toolName = knownToolName(call.toolName, byName.keys()) ?? call.toolName;
+    const tool = byName.get(toolName);
+    return tool === undefined ? call : { ...call, toolName, input: repairInput(tool, call.input) as typeof call.input };
+  });
   const batches = partitionBatches(orderedCalls, tools, parallelReads);
 
   const assignments = new Map<string, ToolResultBlock>();
@@ -154,7 +166,7 @@ export async function executeToolCalls(
         assignments.set(call.toolUseId, {
           kind: "tool_result",
           toolUseId: call.toolUseId,
-          content: [{ kind: "text", text: "Unknown tool \"" + call.toolName + "\". Available: " + tools.map((t) => t.name).join(", ") }],
+          content: [{ kind: "text", text: "Unknown tool \"" + call.toolName + "\". Available: " + tools.filter((t) => t.deferred !== true).map((t) => t.name).join(", ") + (tools.some((t) => t.deferred === true) ? ". Tools of the MCP servers are listed in LoadTools." : "") }],
           isError: true,
           meta: { unknown_tool: true },
         });
@@ -162,7 +174,38 @@ export async function executeToolCalls(
       }
       let effectiveInput: unknown = call.input;
 
-      /* 1. permission stage (deny rules / suspend-on-ask, spec 3) */
+      /* 1. PreToolUse hooks first: they may rewrite the input, and their answer settles whether
+            the user is asked. A deny stops here, before anything is evaluated against the old
+            input or the user is interrupted for a call a hook already answered. */
+      let hookContext: string[] = [];
+      let hookDecision: "allow" | "ask" | undefined;
+      if (pl?.hooks !== undefined) {
+        try {
+          const pre = await pl.hooks.fire("PreToolUse", {
+            toolName: call.toolName,
+            toolCallId: call.toolUseId,
+            tool_input: effectiveInput,
+          });
+          if (pre.blocked) {
+            assignments.set(call.toolUseId, {
+              kind: "tool_result",
+              toolUseId: call.toolUseId,
+              content: [{ kind: "text", text: "Denied by PreToolUse hook: " + (pre.reason ?? "blocked") }],
+              isError: true,
+              meta: { denied_by_hook: true, hook_reason: pre.reason },
+            });
+            return;
+          }
+          if (pre.updatedInput !== undefined) effectiveInput = pre.updatedInput;
+          hookDecision = pre.permissionDecision;
+          hookContext = pre.additionalContext;
+        } catch (e) {
+          hookContext = ["[PreToolUse hook crashed: " + (e as Error).message + "]"];
+        }
+      }
+
+      /* 2. permission stage (deny rules / suspend-on-ask, spec 3). A hook's allow/ask is passed
+            in: allow means the question is already answered, ask means the user must be asked. */
       if (pl?.permissions !== undefined) {
         let decision: { allowed: boolean; feedback?: string; updatedInput?: unknown; requestId?: string };
         try {
@@ -171,7 +214,7 @@ export async function executeToolCalls(
             toolName: call.toolName,
             isReadOnly: tool.isReadOnly,
             input: effectiveInput,
-          });
+          }, hookDecision !== undefined ? { hookDecision } : {});
         } catch (e) {
           decision = { allowed: false, feedback: "permission engine crashed: " + (e as Error).message };
         }
@@ -212,7 +255,7 @@ export async function executeToolCalls(
         });
       }
 
-      /* 2. legacy HookStages deny hook */
+      /* 3b. legacy HookStages deny hook */
       if (hooks?.preToolUse) {
         let deny: string | null | undefined;
         try {
@@ -232,33 +275,7 @@ export async function executeToolCalls(
         }
       }
 
-      /* 2b. PreToolUse hooks (runner): may block or mutate input */
-      let hookContext: string[] = [];
-      if (pl?.hooks !== undefined) {
-        try {
-          const pre = await pl.hooks.fire("PreToolUse", {
-            toolName: call.toolName,
-            toolCallId: call.toolUseId,
-            tool_input: effectiveInput,
-          });
-          if (pre.blocked) {
-            assignments.set(call.toolUseId, {
-              kind: "tool_result",
-              toolUseId: call.toolUseId,
-              content: [{ kind: "text", text: "Denied by PreToolUse hook: " + (pre.reason ?? "blocked") }],
-              isError: true,
-              meta: { denied_by_hook: true, hook_reason: pre.reason },
-            });
-            return;
-          }
-          if (pre.updatedInput !== undefined) effectiveInput = pre.updatedInput;
-          hookContext = pre.additionalContext;
-        } catch (e) {
-          hookContext = ["[PreToolUse hook crashed: " + (e as Error).message + "]"];
-        }
-      }
-
-      /* 2c. the Reviewer's approval for risky calls */
+      /* 3c. the Reviewer's approval for risky calls */
       if (pl?.review !== undefined) {
         let refusal: string | null = null;
         try {
@@ -282,7 +299,7 @@ export async function executeToolCalls(
         assignments.set(call.toolUseId, {
           kind: "tool_result",
           toolUseId: call.toolUseId,
-          content: [{ kind: "text", text: "Invalid input for " + tool.name + ": " + parsed.message }],
+          content: [{ kind: "text", text: "Invalid input for " + tool.name + ": " + parsed.message + (expectedInput(tool) !== "" ? "\n" + tool.name + " takes: " + expectedInput(tool) : "") }],
           isError: true,
           meta: { validation_error: true },
         });
@@ -383,7 +400,7 @@ export async function executeToolCalls(
             tool_input: effectiveInput,
             output: { text: out.text.slice(0, 2000), isError: out.isError === true },
           });
-          hookContext = hookContext.concat(post.additionalContext);
+          hookContext = hookContext.concat(post.additionalContext, post.blocked && post.reason !== undefined ? [post.reason] : []);
           if (out.isError === true) {
             const failed = await pl.hooks.fire("PostToolUseFailure", {
               toolName: call.toolName,
@@ -403,7 +420,16 @@ export async function executeToolCalls(
           if (extra) out.meta = { ...(out.meta ?? {}), ...extra };
         } catch { /* hook failures never break the tool result */ }
       }
-      out.meta = hookContext.length > 0 ? { ...(out.meta ?? {}), hook_context: hookContext } : out.meta;
+      if (out.isError !== true && pl?.checkEdit !== undefined && FILE_WRITES.has(call.toolName)) {
+        const file = targetPathOf(effectiveInput);
+        const wrong = file === undefined ? null : await pl.checkEdit(path.resolve(baseCtx.workspaceRoot, file)).catch(() => null);
+        if (wrong !== null) text += "\n\n" + wrong;
+      }
+      // The model reads the text of a result, not its meta: what a hook has to say belongs there.
+      if (hookContext.length > 0) {
+        text += "\n\n<hook_context>\n" + hookContext.join("\n").slice(0, HOOK_CONTEXT_MAX_CHARS) + "\n</hook_context>";
+        out.meta = { ...(out.meta ?? {}), hook_context: hookContext };
+      }
 
       const content: ToolResultBlock["content"] = [{ kind: "text", text }];
       if (out.image) content.push({ kind: "image", mediaType: out.image.mediaType, data64: out.image.data64 });

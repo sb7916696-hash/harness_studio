@@ -12,6 +12,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { unwrapShim } from "../agents.js";
+import { readCli } from "../cli-reads.js";
 import { parseJsonc, readText, rec, str } from "./configs.js";
 import { safeUrl, scrubString } from "./redact.js";
 import type { AppModelEntry, AppProfile, InstalledApp } from "./types.js";
@@ -36,7 +37,12 @@ export const APP_COMMAND_TIMEOUT_MS = 25_000;
 export const MAX_APP_MODELS = 400;
 
 /** The default runner: execFile with no shell; npm `.cmd` shims are resolved to what they start. */
-export const realAppExec: AppExec = (file, args, timeoutMs) =>
+export const realAppExec: AppExec = async (file, args, timeoutMs) => {
+  // Kept until the program changes, a model list for a day: the report is made at every start.
+  const text = await readCli(file, args, async () => (await startApp(file, args, timeoutMs)) ?? "", { listing: args[0] === "models" });
+  return text === "" ? null : text;
+};
+const startApp: AppExec = (file, args, timeoutMs) =>
   new Promise((resolve) => {
     try {
       const shim = unwrapShim(file);

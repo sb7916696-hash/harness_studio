@@ -2,7 +2,7 @@
  * Which language servers exist and where their configuration comes from.
  *
  * Sources, lowest priority first:
- *   1. the built-in directory below (only for languages THE-VEL ships a
+ *   1. the built-in directory below (only for languages Harness-Studio ships a
  *      server entry for; a server that is not installed is reported, not
  *      pretended to work)
  *   2. `.lsp.json` in an installed plugin

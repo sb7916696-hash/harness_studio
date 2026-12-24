@@ -8,7 +8,7 @@ process.stdin.on("data", (d) => {
   buf += d;
   if (!buf.includes("\r") && !buf.includes("\n")) return;
   const msg = buf.replace(/\x1b\[20[01]~/g, "");
-  if (!msg.includes("THE-VEL")) return; // wait for the whole pasted prompt
+  if (!msg.includes("Harness-Studio")) return; // wait for the whole pasted prompt
   if (process.env.FAKE_TUI_LOG) fs.appendFileSync(process.env.FAKE_TUI_LOG, msg);
   buf = "";
   setTimeout(() => {

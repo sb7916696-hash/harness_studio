@@ -9,8 +9,12 @@
 import { z } from "zod";
 import { defineTool, errorOut, textOut, type BuiltinTool } from "./registry.js";
 import type { SkillBody } from "../skills/skills.js";
+import { skillsForTask } from "../skills/skill-router.js";
 
-const SkillInput = z.object({ id: z.string().min(1).max(256) });
+const SkillInput = z.object({
+  id: z.string().min(1).max(256).optional().describe("The exact id of the skill to load"),
+  query: z.string().min(1).max(400).optional().describe("What you need, in a few words: lists the installed skills that fit, without loading one"),
+});
 
 const LIST_DESCRIPTION_CHARS = 140;
 
@@ -36,13 +40,19 @@ export function skillTool(getBodies: () => Iterable<SkillBody>): BuiltinTool {
     name: "Skill",
     description:
       "Load a named skill's full instructions into context. Call with the exact id shown in the skill catalog, " +
-      "or with \"<pack>/*\" to list the skills inside a catalogued pack first. " +
+      "or with \"<pack>/*\" to list the skills inside a catalogued pack first. Not every installed skill is in the catalog: pass query instead of id to search them all. " +
       "After loading, follow the instructions if they match the user's task. Supporting files listed at the end are NOT auto-loaded — Read them only if the instructions say to.",
     isReadOnly: true,
     parameters: SkillInput,
     execute(input) {
-      const { id } = SkillInput.parse(input);
+      const { id: given, query } = SkillInput.parse(input);
       const all = [...getBodies()];
+      if (given === undefined) {
+        if (query === undefined) return Promise.resolve(errorOut("Skill needs an id (to load one) or a query (to search)."));
+        const found = skillsForTask(query, all, { most: 8 });
+        return Promise.resolve(textOut(found.length > 0 ? "Skills that fit \"" + query + "\". Load one with its exact id:\n" + found.map((f) => describe(f.skill)).join("\n") : "No installed skill fits \"" + query + "\". Carry on without one."));
+      }
+      const id = given;
       for (const body of all) {
         if (body.id !== id) continue; // exact, case-sensitive
         const hints = body.files.length > 0 ? "\n\nSupporting resources: " + body.files.join(", ") : "";

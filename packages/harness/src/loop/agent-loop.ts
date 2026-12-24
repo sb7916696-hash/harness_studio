@@ -6,6 +6,9 @@
  * tool_result (provider APIs reject that on the next request).
  */
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   ProviderRequestError,
   formatProviderError,
@@ -18,8 +21,11 @@ import {
 import type { CanonicalMessage, ToolResultBlock, ToolUseBlock } from "@harness-studio/shared";
 import { calibrationFrom, checkBudget, historyCharCount, truncateToolResultsForRequest } from "../context/budget.js";
 import { ageToolResults } from "../context/aging.js";
+import { imagesAsText, type DescribeImage } from "../context/image-text.js";
 import { buildHandoff, hasWorkSoFar, renderHandoff } from "../context/handoff.js";
 import { compactHistory } from "../context/compaction.js";
+import { readProjectContext, recordTurn, writeProjectContext } from "../context/project-context.js";
+import { notesFromTurn, readTurnFacts } from "../context/turn-facts.js";
 import { classifyFault, type FaultKind } from "../routing/faults.js";
 import type { PermissionEngine, PermissionRequest } from "../permissions/engine.js";
 import { QuestionEngine, PlanApprovalEngine } from "./questions.js";
@@ -39,7 +45,7 @@ import { executeToolCalls, resultsAsUserMessage } from "./turn-executor.js";
 import { LOAD_TOOLS, offeredTools } from "./tool-loader.js";
 import { InvocationLedger } from "./invocation-ledger.js";
 import type { HookStages, ExecutedCall } from "./turn-executor.js";
-import { announcesAction, commandsInText, holdsUnreadCommand, waitsForUser } from "./text-commands.js";
+import { announcesAction, asksUser, commandsInText, filesAskedFor, holdsUnreadCommand, waitsForUser } from "./text-commands.js";
 import { DEFAULT_TURN_CONFIG, type AnsweredBy, type EmitFn, type TurnConfig, type TurnStopReason, type TurnUsage } from "./runtime-events.js";
 
 export interface SubagentRegistryView {
@@ -83,6 +89,10 @@ export interface AgentLoopOptions {
   onModelSuccess?: (providerId: string, modelId: string, stats: { latencyMs: number; outputTokens: number }) => void;
   /** A second opinion before risky tool calls; see ToolPipeline.review. */
   reviewAction?: (toolName: string, input: unknown) => Promise<string | null>;
+  /** What is wrong with a file right after it was written (LspManager.problemsAfterEdit). */
+  checkEdit?: (file: string) => Promise<string | null>;
+  /** Reads a picture for a model that cannot see (context/image-text.ts); null for one leaves it in the request. */
+  describeImage?: DescribeImage;
   /** After each step's tools: how many failed, of how many. */
   onToolResults?: (failed: number, total: number) => void | Promise<void>;
   tools: BuiltinTool[];
@@ -106,6 +116,17 @@ export interface AgentLoopOptions {
   compactionFocus?: string;
   /** Phase 5: subagent definitions registry (Task tool) */
   subagents?: SubagentRegistryView;
+  /**
+   * A subagent that asked for its own model ("provider/model" or a model id): the host resolves it to a
+   * provider, auth and model for that child only. Null means the model does not exist, which the child
+   * reports rather than silently running somewhere else.
+   */
+  resolveSubagentModel?: (
+    spec: string,
+  ) =>
+    | { provider: ProviderAdapter; auth: ProviderAuthContext; model: ModelInfo }
+    | null
+    | Promise<{ provider: ProviderAdapter; auth: ProviderAuthContext; model: ModelInfo } | null>;
   /** Phase 5: AskUser suspension engine */
   questions?: QuestionEngine;
   /** Phase 5: ExitPlanMode approval engine */
@@ -114,6 +135,8 @@ export interface AgentLoopOptions {
   mode?: string;
   /** Task nesting depth (0 = top level; hard cap 2) */
   depth?: number;
+  /** where `~` resolves; tests point this at a temporary folder */
+  home?: string;
 }
 
 export interface TurnResult {
@@ -178,6 +201,9 @@ export class AgentLoop {
   private emptyReplies = 0;
   /** Times in a row the model stopped with work left and was asked to carry on. */
   private carriedOn = 0;
+  /** What the user asked for in this run, and the files of it that were missing when the model was last told. */
+  private asked = "";
+  private toldMissing = "";
   private shrinksThisRun = 0;
 
   constructor(private opts: AgentLoopOptions) {
@@ -203,7 +229,7 @@ export class AgentLoop {
       }
       opts.permissions.onRequest = (request: PermissionRequest) => {
         this.emit({ type: "permission.requested", request });
-        void opts.hooksRunner?.fire("Notification", { message: "THE-VEL needs your permission to use " + request.toolName }).catch(() => undefined);
+        void opts.hooksRunner?.fire("Notification", { message: "Harness-Studio needs your permission to use " + request.toolName }).catch(() => undefined);
       };
       // Allow decisions resolve inline (no tool result follows), so the engine's
       // own resolution hook is what puts `permission.resolved` on the wire.
@@ -487,15 +513,24 @@ export class AgentLoop {
         if (this.opts.checkpointer !== undefined) {
           childCheckpointer = new TurnCheckpointer({
             store: this.opts.checkpointer.storeOf(),
-            sessionId: this.childSessionId(def.name, parentToolCallId),
+            sessionId: this.childSessionId(def.name + (input.tag !== undefined ? "-" + input.tag : ""), parentToolCallId),
             workspaceRoot: this.opts.workspaceRoot,
           });
         }
 
+        // A member that named its own model runs on it; otherwise the parent's model (and its limits) applies.
+        const resolver = this.opts.resolveSubagentModel;
+        const own = input.model !== undefined && resolver !== undefined ? await resolver(input.model) : null;
+        if (input.model !== undefined && resolver !== undefined && own === null) {
+          return {
+            text: "", turnsUsed: 0, aborted: false,
+            error: "No such model for a subagent: \"" + input.model + "\". Use provider/model as listed in the model picker.",
+          };
+        }
         const child = new AgentLoop({
-          provider: this.opts.provider,
-          auth: this.opts.auth,
-          model: this.opts.model,
+          provider: own?.provider ?? this.opts.provider,
+          auth: own?.auth ?? this.opts.auth,
+          model: own?.model ?? this.opts.model,
           ...(this.opts.effort !== undefined ? { effort: this.opts.effort } : {}),
           tools: childTools,
           systemPrompt,
@@ -511,8 +546,11 @@ export class AgentLoop {
           checkpointer: childCheckpointer,
           questions: this.opts.questions,
           planEngine: this.opts.planEngine,
+          ...(this.opts.checkEdit !== undefined ? { checkEdit: this.opts.checkEdit } : {}),
+          ...(this.opts.describeImage !== undefined ? { describeImage: this.opts.describeImage } : {}),
           mode: this.opts.mode,
           subagents: reg,
+          ...(this.opts.resolveSubagentModel !== undefined ? { resolveSubagentModel: this.opts.resolveSubagentModel } : {}),
           depth: (this.opts.depth ?? 0) + 1,
           parentProcesses: this.processes,
         });
@@ -658,6 +696,17 @@ export class AgentLoop {
     return true;
   }
 
+  /** Files the request names that are nowhere: not at that path, nor in a folder made for the project. */
+  private missingFiles(): string[] {
+    const asked = filesAskedFor(this.asked);
+    if (asked.length === 0) return [];
+    let roots = [this.opts.workspaceRoot];
+    try {
+      roots = [...roots, ...fs.readdirSync(this.opts.workspaceRoot, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "node_modules" && !d.name.startsWith(".")).slice(0, 50).map((d) => path.join(this.opts.workspaceRoot, d.name))];
+    } catch { /* an unreadable folder: only the paths themselves are looked at */ }
+    return asked.filter((f) => !roots.some((r) => fs.existsSync(path.join(r, f))));
+  }
+
   private carryOn(reply: string): boolean {
     const mode = String(this.opts.mode ?? "");
     if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || mode === "plan" || mode === "explore") return false;
@@ -668,7 +717,24 @@ export class AgentLoop {
     else if (!working || waitsForUser(reply)) return false;
     else if (announcesAction(reply)) say = "You said what you would do next but called no tool. Do it now with a tool call.";
     else if (open.length > 0) say = "Your task list still has " + open.length + " unfinished item" + (open.length === 1 ? "" : "s") + " (next: " + open[0]!.content.slice(0, 160) + "). Carry on with it now. Stop only when everything is done, or say plainly what you need from the user.";
-    if (say === null) return false;
+    return say !== null && this.sendBack(say);
+  }
+
+  /** Asked to make files, and they are not there: nothing was done yet, or some were left out. A false claim is answered elsewhere. */
+  private filesLeftOut(reply: string): boolean {
+    const mode = String(this.opts.mode ?? "");
+    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || this.opts.model.supportsTools === false || mode === "plan" || mode === "explore" || this.claimChallenged || asksUser(reply)) return false;
+    const missing = this.missingFiles().join(", ").slice(0, 1200);
+    if (missing === "") return false;
+    if (this.toolCallsThisRun === 0) return this.sendBack("Nothing has been done yet: you called no tool, and these files the user asked for do not exist: " + missing + ". Create them now with tool calls.");
+    // Said once for the same files: they may be left out for a reason.
+    if (missing === this.toldMissing) return false;
+    this.toldMissing = missing;
+    return this.sendBack("These files the user asked for do not exist: " + missing + ". Create them now, or say in one sentence why they are not needed.");
+  }
+
+  /** Back to work with a word on what is open; after a few times another model takes over, or the run ends. */
+  private sendBack(say: string): boolean {
     // Asked often enough: another model takes the work, if there is one.
     if (this.carriedOn >= MAX_CARRY_ON) {
       if (!this.moveOn("it stopped with the work unfinished")) return false;
@@ -693,6 +759,8 @@ export class AgentLoop {
     this.modelSwitches = 0;
     this.emptyReplies = 0;
     this.carriedOn = 0;
+    this.asked = userText;
+    this.toldMissing = "";
     let text = userText;
     const runner = this.opts.hooksRunner;
     if (runner !== undefined) {
@@ -730,7 +798,12 @@ export class AgentLoop {
       this.pushHistory({ id: "user-" + HARNESS_REMINDER_ID + "-" + Date.now() + "-" + Math.random().toString(36).slice(2), role: "user", blocks: [{ kind: "text", text: HARNESS_REMINDER_OPEN + note + HARNESS_REMINDER_CLOSE }] });
     }
     try {
-      return await this.runTurns();
+      const result = await this.runTurns();
+      // What this turn settled is kept for the next session in this project: a fresh context
+      // starts with the thread it left off on, not with nothing. Read from the record, never
+      // from the model's own account of itself.
+      await this.rememberTurn();
+      return result;
     } catch (err) {
       const errorDetail = (err as Error).message;
       return {
@@ -745,8 +818,34 @@ export class AgentLoop {
     }
   }
 
-  private async runTurns(): Promise<TurnResult> {
-    while (true) {
+  /**
+   * Folds the turn that just finished into this project's record, so a later session starts with
+   * what was decided and what is still open rather than from nothing. A subagent's turn and a
+   * read-only question are not project history, so they are not recorded.
+   */
+  private async rememberTurn(): Promise<void> {
+    if ((this.opts.depth ?? 0) > 0) return;
+    try {
+      const facts = readTurnFacts(this.history);
+      const todos = this.opts.store !== undefined && this.opts.sessionId !== undefined ? this.opts.store.listTodos(this.opts.sessionId) : undefined;
+      const home = this.opts.home ?? os.homedir();
+      const existing = readProjectContext(this.opts.workspaceRoot, home);
+      const next = recordTurn(existing, {
+        request: facts.request,
+        notes: notesFromTurn(facts),
+        touched: facts.touched,
+        ...(todos !== undefined && todos.length > 0 ? { todos } : {}),
+        ...(this.opts.sessionId !== undefined ? { sessionId: this.opts.sessionId } : {}),
+      });
+      // Nothing changed: a greeting must not rewrite the file on every turn.
+      if (JSON.stringify({ ...next, updatedAt: 0 }) === JSON.stringify({ ...existing, updatedAt: 0 })) return;
+      writeProjectContext(next, home);
+    } catch {
+      // A record that cannot be written must never fail the user's turn.
+    }
+  }
+
+  private async runTurns(): Promise<TurnResult> {    while (true) {
       // Stopped while tools ran: another model call would only cost the user money.
       if (this.signal.aborted) {
         const turnIndex = ++this._turnCount;
@@ -885,7 +984,9 @@ export class AgentLoop {
             system: canCallTools
               ? this.opts.systemPrompt
               : this.opts.systemPrompt + "\n\nThis model cannot call tools in this session. Answer from the conversation, and say so if a task needs file or shell access.",
-            messages: this.requestMessages(),
+            messages: this.opts.model.supportsVision === false && this.opts.describeImage !== undefined
+              ? await imagesAsText(this.requestMessages(), this.opts.describeImage)
+              : this.requestMessages(),
             tools: canCallTools ? toProviderToolSchemas(requestedTools) : [],
             maxTokens: requestMaxTokens(this.opts.model.maxOutputTokens),
             metadata: { thinking: this.opts.model.supportsThinking === true, ...(this.opts.effort !== undefined ? { effort: this.opts.effort } : {}) },
@@ -1106,6 +1207,7 @@ export class AgentLoop {
         }
         if (this.carryOn(reply)) continue;
         if (this.challengeUnbackedClaim(reply)) continue;
+        if (this.filesLeftOut(reply)) continue;
         const reason = await this.stopHookReason();
         if (reason !== null) {
           // A Stop hook asked for more work: continue, but only once per run.
@@ -1155,6 +1257,7 @@ export class AgentLoop {
           store: this.opts.store,
           sessionId: this.opts.sessionId,
           ...(this.opts.reviewAction !== undefined ? { review: this.opts.reviewAction } : {}),
+          ...(this.opts.checkEdit !== undefined ? { checkEdit: this.opts.checkEdit } : {}),
         },
       });
       // Some commands ran and another stayed in the text: without being told, the model believes that one ran too.
@@ -1211,10 +1314,10 @@ export class AgentLoop {
 /** Accumulates provider deltas into canonical blocks (spec 1 step 3). */
 const PROVIDER_FAILURE_PREFIX = "Provider stream error: ";
 
-/** THE-VEL speaking to the reader, in the transcript. */
-const HARNESS_NOTE_PREFIX = "Note from THE-VEL: ";
+/** Harness-Studio speaking to the reader, in the transcript. */
+const HARNESS_NOTE_PREFIX = "Note from Harness-Studio: ";
 
-/** THE-VEL speaking to the model. The app hides these from the transcript. */
+/** Harness-Studio speaking to the model. The app hides these from the transcript. */
 const HARNESS_REMINDER_ID = "harness-reminder";
 const REQUEST_TOO_LARGE = /request too large|context[_ ]length|prompt is too long|maximum context|input is too long|too many (?:input )?tokens/i;
 const MAX_SHRINKS = 2;

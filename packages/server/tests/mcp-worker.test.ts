@@ -1,5 +1,5 @@
 /**
- * An MCP worker (Freebuff's way in): THE-VEL's real stdio bridge, driven the way an agent's MCP
+ * An MCP worker (Freebuff's way in): Harness-Studio's real stdio bridge, driven the way an agent's MCP
  * client would, takes a routed task and its answer becomes the session's reply. Only the agent
  * itself is a stand-in.
  */

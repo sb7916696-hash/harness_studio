@@ -1,7 +1,7 @@
 # Model benchmarking prompts
 
 Two versions of the same instructions: a short one to paste, and the full one with every rule.
-Both describe what THE-VEL's model pool (`packages/server/src/model-pool.ts`) does.
+Both describe what Harness-Studio's model pool (`packages/server/src/model-pool.ts`) does.
 
 ---
 

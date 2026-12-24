@@ -66,8 +66,8 @@ const STATES = {
   full: {
     ...base, report: report(), new: report().new,
     waiting: [
-      { kind: "sign-in", appId: "codex", text: "Codex CLI needs you to sign in (open it once and log in); THE-VEL cannot do that for you." },
-      { kind: "desktop-consent", text: "7 desktop apps are on this computer but desktop consent is off, so THE-VEL leaves them alone." },
+      { kind: "sign-in", appId: "codex", text: "Codex CLI needs you to sign in (open it once and log in); Harness-Studio cannot do that for you." },
+      { kind: "desktop-consent", text: "7 desktop apps are on this computer but desktop consent is off, so Harness-Studio leaves them alone." },
       { kind: "source-failing", text: "Benchmark source lmarena has failed 3 times in a row (HTTP 503); its earlier data is kept." },
     ],
   },

@@ -27,8 +27,8 @@ export interface AutopilotStatus {
 
 export function waitingFrom(facts: ReportFacts, consent: boolean): WaitingItem[] {
   const out: WaitingItem[] = [];
-  for (const a of facts.signInNeeded) out.push({ kind: "sign-in", text: a.name + " needs you to sign in (open it once and log in); THE-VEL cannot do that for you.", appId: a.id });
-  for (const a of facts.paymentNeeded ?? []) out.push({ kind: "payment", text: a.name + " needs credits or a payment in its own app (" + a.note.slice(0, 100) + "); this is a state, not a failure, and THE-VEL pays nothing.", appId: a.id });
+  for (const a of facts.signInNeeded) out.push({ kind: "sign-in", text: a.name + " needs you to sign in (open it once and log in); Harness-Studio cannot do that for you.", appId: a.id });
+  for (const a of facts.paymentNeeded ?? []) out.push({ kind: "payment", text: a.name + " needs credits or a payment in its own app (" + a.note.slice(0, 100) + "); this is a state, not a failure, and Harness-Studio pays nothing.", appId: a.id });
   // Owner-approved spec change: desktop control is allowed by default and nothing asks for it. A user who turned it off is not nagged: no waiting item.
   void consent;
   for (const s of facts.failingSources) out.push({ kind: "source-failing", text: "Benchmark source " + s.id + " has failed " + s.failures + " times in a row" + (s.error !== "" ? " (" + s.error.slice(0, 120) + ")" : "") + "; its earlier data is kept." });
@@ -46,6 +46,9 @@ export class Autopilot {
 
   constructor(private readonly deps: AutopilotDeps, private readonly opts: { intervalMs?: number; startDelayMs?: number; rerunGapMs?: number } = {}) {
     this.state = loadState(deps.stateFile);
+    // The saved scan/inventory: a restart within their freshness window does not walk the machine again.
+    if (this.state.cache?.scan !== undefined) this.cache.scan = this.state.cache.scan;
+    if (this.state.cache?.inventory !== undefined) this.cache.inventory = this.state.cache.inventory;
   }
 
   get running(): boolean { return this.current !== null; }
@@ -59,8 +62,9 @@ export class Autopilot {
     const promise = (async (): Promise<Report | null> => {
       try {
         this.lastStartAt = this.deps.now();
-        // Run Now and the periodic run look at the machine afresh (scan and inventory ignore their freshness window); benchmarks never do.
-        const { report, state } = await reconcile(this.deps, this.state, this.cache, { trigger, force: opts.force === true || trigger === "manual" || trigger === "schedule", signal: ctl.signal });
+        // Run Now ("manual") looks at the machine afresh; the scheduled run respects every step's freshness window,
+        // so the system is scanned once and then only when its results are stale (3 h) or the user asks for a new scan.
+        const { report, state } = await reconcile(this.deps, this.state, this.cache, { trigger, force: opts.force === true || trigger === "manual", signal: ctl.signal });
         this.state = state;
         if (!ctl.signal.aborted) {
           const failed = report.steps.filter((s) => s.status === "failed").map((s) => s.step);

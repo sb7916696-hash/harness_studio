@@ -1,6 +1,6 @@
 /**
  * Desktop apps in the router, with an injected fake DesktopDriver (no real window is touched): grant, Connect, candidates,
- * a routed prompt whose `<tool_call>` reply THE-VEL runs, the outcome ledger, and every safety rule.
+ * a routed prompt whose `<tool_call>` reply Harness-Studio runs, the outcome ledger, and every safety rule.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -231,15 +231,15 @@ describe("a desktop app as a routed model", () => {
     expect(cand.explain.cost).toBe("login");
     const inv = (await app.app.inject({ method: "GET", url: "/api/inventory/candidates" })).json<{ candidates: Array<{ app: string; via: string; routable: boolean }> }>();
     expect(inv.candidates.find((c) => c.app === "fakechat")).toMatchObject({ via: "desktop", routable: true });
-    // A routed prompt: the app writes a command, THE-VEL runs it.
-    fake.reply = (_m, n) => (n === 2 ? 'Writing it.\n<tool_call>{"name": "Write", "arguments": {"file_path": "from-chatbot.txt", "content": "made by THE-VEL"}}</tool_call>' : "All done: the file is there.");
+    // A routed prompt: the app writes a command, Harness-Studio runs it.
+    fake.reply = (_m, n) => (n === 2 ? 'Writing it.\n<tool_call>{"name": "Write", "arguments": {"file_path": "from-chatbot.txt", "content": "made by Harness-Studio"}}</tool_call>' : "All done: the file is there.");
     const created = await app.app.inject({ method: "POST", url: "/api/sessions", payload: { workspacePath: app.workspace, providerId: "router", modelId: "auto", mode: "bypass" } });
     const id = created.json<{ id: string }>().id;
     await app.app.inject({ method: "POST", url: "/api/sessions/" + id + "/messages", payload: { content: "create the file from-chatbot.txt for me" } });
     await waitFor(async () => (await app.app.inject({ method: "GET", url: "/api/sessions/" + id })).json<{ busy: boolean; messages: Array<{ role: string }> }>(), (d) => !d.busy && d.messages.some((m) => m.role === "assistant"), 60_000, "turn");
-    expect(fs.readFileSync(path.join(app.workspace, "from-chatbot.txt"), "utf8")).toBe("made by THE-VEL");
-    // The prompt the chat got was THE-VEL's text protocol; the second step carried the tool result.
-    expect(fake.sent[1]).toContain("You are the brain inside THE-VEL");
+    expect(fs.readFileSync(path.join(app.workspace, "from-chatbot.txt"), "utf8")).toBe("made by Harness-Studio");
+    // The prompt the chat got was Harness-Studio's text protocol; the second step carried the tool result.
+    expect(fake.sent[1]).toContain("You are the brain inside Harness-Studio");
     expect(fake.sent[2]).toMatch(/RESULT \(ok\)/);
     // Recorded as an outcome under the app and its way in.
     const outcomes = (await app.app.inject({ method: "GET", url: "/api/outcomes" })).json<{ outcomes: Array<{ app: string; via: string; result: string }> }>().outcomes;
@@ -293,7 +293,7 @@ describe("safety rules", () => {
     const c = managerFor(fake, { allowed: new Set(["claude"]), apps: claude });
     expect((await c.manager.connect("claude")).reason).toMatch(/hosts Claude Code/);
     const chain = managerFor(fake, { allowed: new Set(["fakechat"]), hostChain: async () => [{ pid: 9001, exe: "fakechat.exe" }] });
-    expect((await chain.manager.connect("fakechat")).reason).toMatch(/process chain that runs THE-VEL/);
+    expect((await chain.manager.connect("fakechat")).reason).toMatch(/process chain that runs Harness-Studio/);
     expect(fake.sent).toEqual([]);
     const other = new FakeChat();
     other.support = { ok: false, reason: "unsupported on this platform (linux)" };

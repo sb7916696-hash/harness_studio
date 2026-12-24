@@ -60,7 +60,7 @@ function refuseRemoteGatewayFromApi(
     throw new ApiError(
       403,
       "auth.owner_action_required",
-      "A remote OpenClaw Gateway can't be set through the API. Start THE-VEL with " + ALLOW_REMOTE_GATEWAY_ENV + "=1 to allow it.",
+      "A remote OpenClaw Gateway can't be set through the API. Start Harness-Studio with " + ALLOW_REMOTE_GATEWAY_ENV + "=1 to allow it.",
     );
   }
 }

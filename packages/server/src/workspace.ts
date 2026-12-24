@@ -7,12 +7,18 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { WorkspaceFilesResponse, WorkspaceGetResponse } from "@harness-studio/shared";
+import type { WorkspaceFilesResponse, WorkspaceGetResponse, WorkspaceReadResponse, WorkspaceTreeResponse } from "@harness-studio/shared";
 import { badRequest } from "./errors.js";
 
 const SKIP_DIRS = new Set([
   ".git", "node_modules", "dist", "build", "out", "target", ".next", ".nuxt",
   ".turbo", ".cache", "coverage", ".venv", "venv", "__pycache__", ".idea", ".vscode",
+]);
+
+/** Folders the Files panel never walks into: they are huge or generated, not project sources. */
+const TREE_SKIP_DIRS = new Set([
+  ".git", "node_modules", ".cache", ".turbo", "coverage", ".venv", "venv",
+  "__pycache__", ".next", ".nuxt", ".playwright-mcp", ".pytest_cache",
 ]);
 
 const SYMBOL_FILE_MAX_BYTES = 256 * 1024;
@@ -115,6 +121,109 @@ export class WorkspaceController {
       files.splice(limit);
     }
     return { files };
+  }
+
+  /**
+   * One folder of the project for the Files panel. `rel` is relative to the workspace;
+   * anything that would resolve outside it is refused. Heavy generated folders are
+   * left out, the rest (including dotfiles) is listed.
+   */
+  tree(rel: string | undefined, limit: number): WorkspaceTreeResponse {
+    const base = this.resolveInside(rel ?? "");
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(base);
+    } catch {
+      throw badRequest("Folder not found: " + (rel ?? "."));
+    }
+    if (!stat.isDirectory()) throw badRequest("Not a folder: " + (rel ?? "."));
+    const folder = this.relativeOf(base);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(base, { withFileTypes: true });
+    } catch (e) {
+      throw badRequest("This folder cannot be read: " + (e as Error).message);
+    }
+    const items: WorkspaceTreeResponse["entries"] = [];
+    for (const entry of entries) {
+      if (items.length >= limit) break;
+      if (TREE_SKIP_DIRS.has(entry.name)) continue;
+      const abs = path.join(base, entry.name);
+      let directory = entry.isDirectory();
+      if (entry.isSymbolicLink()) {
+        try {
+          directory = fs.statSync(abs).isDirectory();
+        } catch {
+          continue;
+        }
+      }
+      let size: number | undefined;
+      if (!directory) {
+        try {
+          size = fs.statSync(abs).size;
+        } catch {
+          size = undefined;
+        }
+      }
+      const item: WorkspaceTreeResponse["entries"][number] = {
+        path: folder === "" ? entry.name : folder + "/" + entry.name,
+        name: entry.name,
+        type: directory ? "directory" : "file",
+        ...(size !== undefined ? { size } : {}),
+        ...(entry.name.startsWith(".") ? { hidden: true } : {}),
+      };
+      items.push(item);
+    }
+    items.sort((a, b) =>
+      a.type === b.type ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.type === "directory" ? -1 : 1,
+    );
+    return { path: folder, entries: items };
+  }
+
+  /** A workspace-relative path as an absolute one, refused when it escapes the workspace. */
+  absolute(rel: string): string {
+    return this.resolveInside(rel);
+  }
+
+  /** A file's text for the reader pane; binary files are reported as such and never decoded. */
+  read(rel: string): WorkspaceReadResponse {
+    const abs = this.resolveInside(rel);
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(abs);
+    } catch {
+      throw badRequest("File not found: " + rel);
+    }
+    if (!stat.isFile()) throw badRequest("Not a file: " + rel);
+    const max = 512 * 1024;
+    const length = Math.min(stat.size, max);
+    const buffer = Buffer.alloc(length);
+    const fd = fs.openSync(abs, "r");
+    try {
+      fs.readSync(fd, buffer, 0, length, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const binary = buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0);
+    return {
+      path: this.relativeOf(abs),
+      size: stat.size,
+      truncated: stat.size > max,
+      binary,
+      ...(binary ? {} : { text: buffer.toString("utf-8") }),
+    };
+  }
+
+  /** Resolves a workspace-relative path and refuses anything that escapes the workspace. */
+  private resolveInside(rel: string): string {
+    const root = path.resolve(this.active);
+    const abs = path.resolve(root, rel.replace(/\\/g, "/").trim());
+    if (abs !== root && !abs.startsWith(root + path.sep)) throw badRequest("Path is outside the workspace: " + rel);
+    return abs;
+  }
+
+  private relativeOf(abs: string): string {
+    return path.relative(this.active, abs).split(path.sep).join("/");
   }
 
   private listFiles(cwd: string): string[] {

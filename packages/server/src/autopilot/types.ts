@@ -1,5 +1,5 @@
 /**
- * Autopilot: THE-VEL keeps itself wired by itself (docs/engineering/AUTOPILOT.md). Everything it needs from the rest of the
+ * Autopilot: Harness-Studio keeps itself wired by itself (docs/engineering/AUTOPILOT.md). Everything it needs from the rest of the
  * server comes in through `AutopilotDeps`, so a whole run can be driven with fakes (tests) or in dry-run (scripts/autopilot_check.ts).
  */
 import type { Level } from "../router/levels.js";
@@ -23,9 +23,9 @@ export type Trigger = "startup" | "schedule" | "manual" | "no-candidate";
 export interface ScannedApp {
   id: string;
   name: string;
-  /** The app has a command-line agent THE-VEL can wire. */
+  /** The app has a command-line agent Harness-Studio can wire. */
   cli: boolean;
-  /** The app has a window THE-VEL could drive (only ever after consent). */
+  /** The app has a window Harness-Studio could drive (only ever after consent). */
   desktop: boolean;
   installed: boolean;
   /** Whether a control interface works (desktop-scan.ts Connectability); absent from older callers. */
@@ -161,7 +161,7 @@ export interface LevelCounts {
 export interface ReportFacts {
   desktopApps: number;
   signInNeeded: Array<{ id: string; name: string }>;
-  /** CLIs that need credits or a payment in their own app: a state to show, never a failure (THE-VEL pays nothing). */
+  /** CLIs that need credits or a payment in their own app: a state to show, never a failure (Harness-Studio pays nothing). */
   paymentNeeded?: Array<{ id: string; name: string; note: string }>;
   /** Why each connection is what it is (the connector layer's explanation), for agents that have one. */
   connectionExplain?: Array<{ id: string; name: string; state: string; explain: string[] }>;
@@ -191,10 +191,17 @@ export interface Report {
 export interface KnownApp { firstSeen: number; version: string | null }
 export interface KnownModel { firstSeen: number; level: Level | null }
 
+/** The last scan and inventory, kept so a restart does not walk the machine again while they are fresh. */
+export interface StoredRunCache {
+  scan?: { at: number; out: ScanOutput };
+  inventory?: { at: number; out: InventoryApp[] };
+}
+
 export interface AutopilotState {
   version: 1;
   lastRunAt: number | null;
   lastReport: Report | null;
+  cache?: StoredRunCache;
   apps: Record<string, KnownApp>;
   models: Record<string, KnownModel>;
   /** Per step: when it last succeeded. */
@@ -205,13 +212,18 @@ export interface AutopilotState {
   desktopAttempts: Record<string, number>;
 }
 
-export const SCAN_FRESH_MS = 15 * 60_000;
-export const INVENTORY_FRESH_MS = 15 * 60_000;
+// A full device scan (registry, Start Menu, PATH, running programs, npm global) and the per-app inventory are slow:
+// they run once, are kept across restarts, and are read again only when older than this or on an explicit Run Now.
+export const SCAN_FRESH_MS = 3 * 3_600_000;
+export const INVENTORY_FRESH_MS = 3 * 3_600_000;
 export const BENCHMARK_FRESH_MS = 24 * 3_600_000;
 export const BENCHMARK_RETRY_MS = 3_600_000;
 export const DESKTOP_RETRY_MS = 3_600_000;
-export const RUN_INTERVAL_MS = 15 * 60_000;
+/** The steps' own results stay fresh for hours, so a shorter interval only started programs again for nothing. */
+export const RUN_INTERVAL_MS = 3 * 3_600_000;
 export const STARTUP_DELAY_MS = 20_000;
 export const RERUN_MIN_GAP_MS = 5 * 60_000;
 export const FAILING_SOURCE_AFTER = 3;
-export const DEFAULT_TIMEOUTS: Record<StepId, number> = { scan: 180_000, inventory: 180_000, benchmarks: 150_000, levels: 30_000, "cli-wiring": 300_000, "desktop-wiring": 300_000, brain: 60_000, report: 10_000 };
+// `report` prepares what the router needs next; on a cold start it classifies every wired CLI agent one after another
+// (each may read its --help), which took over 10 s and lost the whole report: give it room.
+export const DEFAULT_TIMEOUTS: Record<StepId, number> = { scan: 180_000, inventory: 180_000, benchmarks: 150_000, levels: 30_000, "cli-wiring": 300_000, "desktop-wiring": 300_000, brain: 60_000, report: 60_000 };

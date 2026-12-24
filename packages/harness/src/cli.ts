@@ -19,6 +19,8 @@ import { runEvalCommand } from "./plugins/eval.js";
 import { AgentLoop, type TurnResult } from "./loop/agent-loop.js";
 import type { HarnessRuntimeEvent } from "./loop/runtime-events.js";
 import { QuestionEngine, PlanApprovalEngine } from "./loop/questions.js";
+import { scanMachine } from "./scanner/machine-scanner.js";
+import { createVlmDesktop } from "./desktop/vlm.js";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { createBuiltinTools } from "./tools/index.js";
 import { LspManager } from "./lsp/manager.js";
@@ -30,6 +32,7 @@ import { parseMcpServers, McpManager } from "./mcp/index.js";
 import { PermissionEngine } from "./permissions/engine.js";
 import { loadPermissionRules } from "./permissions/load.js";
 import { WorkspaceTrustStore, permissionRuleSources, type WorkspaceTrustStatus } from "./permissions/workspace-trust.js";
+import { additionalDirectoryRoots } from "./permissions/additional-dirs.js";
 import type { PermissionMode } from "./permissions/modes.js";
 import type { Rule } from "./permissions/rules.js";
 import { HookRunner, loadHookConfigs } from "./hooks/runner.js";
@@ -85,7 +88,7 @@ interface CliArgs {
 
 function usage(): string {
   return [
-    "thevel — THE-VEL CLI (v" + version + ")",
+    "thevel — Harness-Studio CLI (v" + version + ")",
     "",
     "Usage:",
     "  thevel run \"<task>\" [--provider openrouter] [--model <id>]",
@@ -186,7 +189,7 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case "--version":
       case "-v":
-        process.stdout.write(version + " (THE-VEL)\n");
+        process.stdout.write(version + " (Harness-Studio)\n");
         process.exit(0);
         break;
       case "--output-format": {
@@ -283,8 +286,8 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case "--permission-mode": {
         const m = argv[i + 1];
-        if (m !== "default" && m !== "auto" && m !== "acceptEdits" && m !== "plan" && m !== "bypass") {
-          throw new Error("--permission-mode must be default|auto|acceptEdits|plan|bypass");
+        if (m !== "default" && m !== "auto" && m !== "acceptEdits" && m !== "plan" && m !== "bypass" && m !== "dontAsk") {
+          throw new Error("--permission-mode must be default|auto|acceptEdits|plan|bypass|dontAsk");
         }
         args.permissionMode = m;
         i += 2;
@@ -458,6 +461,17 @@ export async function main(argv: string[]): Promise<void> {
     process.stdout.write((await runWorktreeCommand(cleaned, cwd)) + "\n");
     return;
   }
+  // `thevel desktop scan` -- machine-wide discovery of CLI + desktop AI apps.
+  if (argv[0] === "desktop") {
+    const sub = argv[1];
+    if (sub === "scan") {
+      const res = scanMachine({ force: true });
+      process.stdout.write(JSON.stringify({ scannedAt: res.scannedAt, fromCache: res.fromCache, apps: res.apps.map((a) => ({ id: a.id, name: a.name, kind: a.kind, family: a.family, transport: a.transport, state: a.state, usable: a.usable, exe: a.exe })) }, null, 2) + "\n");
+      return;
+    }
+    process.stdout.write('Usage: thevel desktop scan\n');
+    return;
+  }
   // `thevel bg "<task>" [flags]`, or the same with --bg anywhere in a normal command.
   const bgTask = argv[0] === "bg" && argv[1] !== undefined && !["list", "logs", "stop"].includes(argv[1]) ? argv.slice(1) : argv.includes("--bg") ? argv.filter((a) => a !== "--bg") : null;
   if (bgTask !== null) {
@@ -592,7 +606,7 @@ export async function main(argv: string[]): Promise<void> {
     loadPersistedRules: trusted,
     wrapPersist: (write) => trust.editByUser(args.cwd, write),
     rules,
-    extraRoots: args.addDirs.map((d) => path.resolve(args.cwd, d)),
+    extraRoots: [...args.addDirs.map((d) => path.resolve(args.cwd, d)), ...additionalDirectoryRoots(args.cwd, home, trusted)],
     headlessAutoDeny: args.permissionMode !== "bypass",
   });
   const hooksRunner = new HookRunner({
@@ -658,9 +672,6 @@ export async function main(argv: string[]): Promise<void> {
   });
   if (Object.keys(mcpConfigs).length > 0) await mcpManager.connectAll();
 
-  const assembled = assembleSystemPrompt({ workspaceRoot: args.cwd, mode: args.permissionMode, skillBodies: skills.bodies });
-  const systemPrompt = (args.systemPrompt ?? assembled.systemPrompt) +
-    (args.appendSystemPrompt !== undefined ? "\n\n" + args.appendSystemPrompt : "");
   const jsonOutput = args.json || (args.print && args.outputFormat === "json");
   const quiet = jsonOutput || args.print;
 
@@ -692,16 +703,20 @@ export async function main(argv: string[]): Promise<void> {
     pluginServers: plugins.lspServers,
     log: (message) => process.stderr.write("[harness warn] lsp: " + message + "\n"),
   });
-  const tools = [
-    ...createBuiltinTools({
-      skillBodies: skills.bodies,
-      subagents: { defs: agents.defs, bodies: agents.bodies },
-      memory: userSettings.autoMemory !== false,
-      lsp,
-    }),
-    ...mcpManager.bridgedTools(),
-  ];
-  if (userSettings.desktopControl === true) tools.push(createComputerTool());
+  const builtin = createBuiltinTools({
+    skillBodies: skills.bodies,
+    subagents: { defs: agents.defs, bodies: agents.bodies },
+    memory: userSettings.autoMemory !== false,
+    lsp,
+  });
+  const tools = [...builtin, ...mcpManager.bridgedTools()];
+  const assembled = assembleSystemPrompt({ workspaceRoot: args.cwd, mode: args.permissionMode, skillBodies: skills.bodies, hasTodos: tools.some((t) => t.name === "TodoWrite") });
+  const systemPrompt = (args.systemPrompt ?? assembled.systemPrompt) +
+    (args.appendSystemPrompt !== undefined ? "\n\n" + args.appendSystemPrompt : "");
+  if (userSettings.desktopControl === true) {
+    tools.push(createComputerTool());
+    tools.push(createVlmDesktop());
+  }
   const loop = new AgentLoop({
     ...(args.effort !== undefined ? { effort: args.effort } : {}),
     provider,
@@ -710,6 +725,7 @@ export async function main(argv: string[]): Promise<void> {
     tools,
     systemPrompt,
     workspaceRoot: args.cwd,
+    home,
     history: priorHistory,
     config: args.maxTurns ? { maxTurns: args.maxTurns } : undefined,
     permissions: engine,
@@ -721,6 +737,7 @@ export async function main(argv: string[]): Promise<void> {
       ? new TurnCheckpointer({ store, sessionId, workspaceRoot: args.cwd })
       : undefined,
     subagents: { defs: agents.defs, bodies: agents.bodies },
+    checkEdit: (file) => lsp.problemsAfterEdit(file),
     questions,
     planEngine,
     mode: args.permissionMode,

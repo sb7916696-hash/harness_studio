@@ -99,7 +99,7 @@ try {
   // L4: OpenCode's server transport (tools off) against the local model.
   const p4 = project("opencode");
   const t4 = Date.now();
-  const system = "You are the brain inside THE-VEL, a coding harness. Reply with commands for THE-VEL, each on its own line, exactly like: <tool_call>{\"name\": \"Write\", \"arguments\": {\"file_path\": \"a.js\", \"content\": \"...\"}}</tool_call>. Do not use any tool of your own.";
+  const system = "You are the brain inside Harness-Studio, a coding harness. Reply with commands for Harness-Studio, each on its own line, exactly like: <tool_call>{\"name\": \"Write\", \"arguments\": {\"file_path\": \"a.js\", \"content\": \"...\"}}</tool_call>. Do not use any tool of your own.";
   const hung = Symbol("hung");
   const replyOrHung = await Promise.race([askOpenCode({ modelId: "llama/botpsy", system, text: "Task: write src/math.mjs so it exports add(a, b) returning a + b AND mul(a, b) returning a * b. Reply with one Write command holding the whole file.", directory: p4, structured: false, signal: AbortSignal.timeout(240_000), timeoutMs: 240_000 }).catch((e: unknown) => ({ error: { name: "throw", message: String(e) }, text: "", modelId: null, providerId: null, tokens: null, structured: null, messageId: null })), new Promise<typeof hung>((r) => setTimeout(() => r(hung), 330_000))]);
   const reply = replyOrHung === hung ? { error: { name: "HUNG", message: "askOpenCode did not return within 330 s although its own timeout is 240 s" }, text: "", modelId: null, providerId: null, tokens: null, structured: null, messageId: null } : replyOrHung;

@@ -1,5 +1,5 @@
 /**
- * Finds every AI app on this machine and says, for each one, how THE-VEL can reach it and
+ * Finds every AI app on this machine and says, for each one, how Harness-Studio can reach it and
  * why not when it can't.
  *
  * Detection is generic: uninstall entries, App Paths, Start Menu shortcuts (resolved to
@@ -19,6 +19,7 @@ import { promisify } from "node:util";
 import registryJson from "./app-registry.json" with { type: "json" };
 import { killTree } from "@harness-studio/harness";
 import type { RegistryDesktop } from "./router/desktop/desktop-agent.js";
+import { isWindowProgram } from "./router/desktop/program-kind.js";
 import { agentEnv, CLI_AGENTS, findCliAgents, type FoundCliAgent } from "./agents.js";
 
 const run = promisify(execFile);
@@ -40,7 +41,7 @@ export type ReasonCode =
   | "UNRECOGNIZED_CANDIDATE";
 
 /**
- * Whether THE-VEL has a working control interface to an app. Separate from `status` (which the shared schema fixes), so it can be
+ * Whether Harness-Studio has a working control interface to an app. Separate from `status` (which the shared schema fixes), so it can be
  * exact: UNCONNECTABLE means no transport (ACP, local HTTP, headless CLI, UI-Automation desktop) can drive the app, and why is in
  * `connectabilityNote`. NEEDS_CONSENT is only the state of a desktop app the USER switched off (desktop control is allowed by default, owner decision).
  */
@@ -64,7 +65,7 @@ export interface RegistryApp {
   notes?: string;
   verified?: string;
   /**
-   * Present when THE-VEL may chat with the app through its window (router/desktop). Optional per-app data only: the default
+   * Present when Harness-Studio may chat with the app through its window (router/desktop). Optional per-app data only: the default
    * path works with none. Never code.
    */
   desktop?: RegistryDesktop;
@@ -95,7 +96,7 @@ export interface DiscoveredApp {
   /** Where it was found, for the old UI line. */
   sources: string[];
   evidence: Evidence[];
-  /** How THE-VEL reaches it, best working first. */
+  /** How Harness-Studio reaches it, best working first. */
   transport: Transport | null;
   status: "connected" | "ready" | "needs attention" | "not connectable" | "candidate";
   reasonCode: ReasonCode;
@@ -195,6 +196,12 @@ async function fromShortcuts(env: NodeJS.ProcessEnv): Promise<Found[]> {
   return rows.filter((r) => typeof r.Name === "string").map((r) => ({ where: "Start Menu", text: r.Name + " | " + (r.Target ?? ""), file: r.Target || null }));
 }
 
+/** The programs of the Start Menu by the name shown there. */
+export async function startMenuPrograms(env: NodeJS.ProcessEnv = process.env): Promise<Array<{ name: string; file: string }>> {
+  if (process.platform !== "win32") return [];
+  return (await fromShortcuts(env)).filter((f) => typeof f.file === "string" && /\.exe$/i.test(f.file)).map((f) => ({ name: path.win32.basename(f.text.split(" | ")[0]!).replace(/\.lnk$/i, ""), file: f.file! }));
+}
+
 async function fromNpm(): Promise<Found[]> {
   try {
     const { stdout } = await run(process.platform === "win32" ? "npm.cmd" : "npm", ["ls", "-g", "--depth=0", "--json"], { encoding: "utf-8", windowsHide: true, timeout: 30_000, shell: process.platform === "win32" });
@@ -275,6 +282,13 @@ function holdsProgram(dir: string, levels = 2): boolean {
 /** An install-location folder with no program in it: a cache or leftovers under the app's name, not the app. */
 const isEmptyShell = (f: Found) => (f.where === "install folder" || f.where === "Program Files") && f.file !== null && !holdsProgram(f.file);
 
+/**
+ * A command of the same name is not the app: VS Code's own "copilot.exe" helper is not Microsoft Copilot, and "mcp-for-blender.exe" in a
+ * tool cache is not Blender. Found only on PATH or running, an .exe counts for a window app when it is a window program.
+ */
+const isOnlyCommand = (f: Found) =>
+  (f.where === "PATH" || f.where === "running") && f.file !== null && (/\.(cmd|bat|ps1)$/i.test(f.file) || (/\.exe$/i.test(f.file) && !isWindowProgram(f.file)));
+
 /** The coding agents the last scan found, so callers don't look for them again. */
 export let lastAgents: FoundCliAgent[] = [];
 
@@ -316,6 +330,7 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
   const candidates = new Map<string, Found[]>();
   for (const f of found) {
     const app = matchApp(f.text);
+    if (app !== undefined && app.kind === "gui" && isOnlyCommand(f)) continue;
     if (app !== undefined) {
       const entry = byId.get(app.id) ?? { app, hits: [] };
       entry.hits.push(f);
@@ -324,7 +339,10 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
     }
     if (isConfigOnly(f) || f.where === "npm global" && CLI_AGENTS.some((d) => d.commands.some((c) => f.text.includes(c)))) continue;
     const word = looksLikeAi(f.text);
-    if (word !== null && f.where !== "running" && f.where !== "PATH" && !IGNORE.some((piece) => lower(f.text.split(" | ")[0] ?? "").includes(piece))) {
+    // A program the user pointed at with "Add app by path" is a candidate whatever its name says: the user said it is one.
+    const addedByUser = f.where === "added by you";
+    if (!addedByUser && isEmptyShell(f)) continue;
+    if ((word !== null || addedByUser) && f.where !== "running" && f.where !== "PATH" && !IGNORE.some((piece) => lower(f.text.split(" | ")[0] ?? "").includes(piece))) {
       const key = lower(path.basename(f.file ?? f.text.split(" | ")[0] ?? f.text)).replace(/\.(exe|lnk|cmd)$/, "");
       candidates.set(key, [...(candidates.get(key) ?? []), f]);
     }
@@ -337,19 +355,28 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
   for (const [key, hits] of candidates) {
     if (results.some((r) => lower(r.name).includes(key) || key.includes(r.id))) continue;
     const first = hits[0]!;
+    // A program the user pointed at is offered whatever its name says; a folder is looked into for its program.
+    const addedByUser = hits.some((h) => h.where === "added by you");
+    const word = looksLikeAi(first.text);
+    const name = first.text.split(" | ")[0]!.split(/[\\/]/).pop()!.replace(/\.(lnk|exe)$/i, "");
+    const program = addedByUser && first.file !== null && !/\.exe$/i.test(first.file) ? programIn(first.file, name) : first.file;
     results.push({
       id: "candidate:" + key,
-      name: first.text.split(" | ")[0]!.split(/[\\/]/).pop()!.replace(/\.(lnk|exe)$/i, ""),
+      name,
       kind: "gui",
-      path: first.file,
+      path: program,
       running: false,
       sources: [...new Set(hits.map((h) => h.where))],
       evidence: hits.slice(0, 4).map((h) => ({ source: h.where, detail: h.text })),
       transport: null,
       status: "candidate",
       reasonCode: "UNRECOGNIZED_CANDIDATE",
-      humanReason: "This looks like an AI app (its name contains \"" + looksLikeAi(first.text) + "\"), but THE-VEL doesn't know how to talk to it.",
-      fixHint: "If it is an AI coding agent, add it to app-registry.json (or use Add app by path) with its CLI or MCP details, then rescan.",
+      humanReason: word !== null
+        ? "This looks like an AI app (its name contains \"" + word + "\"), but Harness-Studio doesn't know how to talk to it."
+        : "You added this program by path, so Harness-Studio offers it as a desktop app: it can drive its window once you switch it on.",
+      fixHint: word !== null
+        ? "If it is an AI coding agent, add it to app-registry.json (or use Add app by path) with its CLI or MCP details, then rescan."
+        : "Switch it on under Routing > Apps; Harness-Studio will inspect its window and learn how to type into it.",
       ways: [],
     });
   }
@@ -379,14 +406,14 @@ export function connectabilityOf(app: Pick<DiscoveredApp, "status" | "reasonCode
     case "TIMEOUT": return { connectability: "NEEDS_ATTENTION", connectabilityNote: "Its interface exists but the last test failed (" + app.reasonCode + ")." };
     case "HEADLESS_COMMAND_FAILED":
       return app.handshake === undefined
-        ? { connectability: "UNCONNECTABLE", connectabilityNote: "Its own help lists no mode THE-VEL can drive (no ACP, no one-shot prompt flags)." }
+        ? { connectability: "UNCONNECTABLE", connectabilityNote: "Its own help lists no mode Harness-Studio can drive (no ACP, no one-shot prompt flags)." }
         : { connectability: "NEEDS_ATTENTION", connectabilityNote: "Its one-shot mode exists but the test prompt failed." };
     case "NOT_INSTALLED_BUT_REFERENCED": return { connectability: "UNCONNECTABLE", connectabilityNote: "Only a settings folder was found; the program itself is not installed." };
     case "UNRECOGNIZED_CANDIDATE": return { connectability: "UNKNOWN", connectabilityNote: "Looks like an AI app, but no registry entry says how to reach it." };
     case "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE":
       return reg?.desktop !== undefined
         ? { connectability: "CONNECTABLE", connectabilityNote: "No CLI, server or MCP control; its window can be driven over Electron DevTools or UI Automation (desktop control is on by default); not yet proved by a test message." }
-        : { connectability: "UNCONNECTABLE", connectabilityNote: "No CLI, local server or UI-Automation entry: no control interface THE-VEL can use" + (app.transport === "MCP-WORKER" ? " (it can only pull tasks as an MCP client, which is not control)." : " (assisted copy and paste only).") };
+        : { connectability: "UNCONNECTABLE", connectabilityNote: "No CLI, local server or UI-Automation entry: no control interface Harness-Studio can use" + (app.transport === "MCP-WORKER" ? " (it can only pull tasks as an MCP client, which is not control)." : " (assisted copy and paste only).") };
     default: return { connectability: app.status === "connected" ? "CONNECTED" : "UNKNOWN", connectabilityNote: "" };
   }
 }
@@ -451,8 +478,8 @@ function diagnoseCli(agent: FoundCliAgent, shake: Handshake | undefined, base?: 
   const offPath = agent.offPath === true;
   let verdict: Pick<DiscoveredApp, "status" | "reasonCode" | "humanReason" | "fixHint">;
   if (shake !== undefined) verdict = fromHandshake(shake);
-  else if (!agent.ready) verdict = { status: "needs attention", reasonCode: "HEADLESS_COMMAND_FAILED", humanReason: agent.problem ?? "Its help doesn't list the flags THE-VEL needs.", fixHint: "Update it to a newer version, then rescan." };
-  else if (offPath) verdict = { status: "ready", reasonCode: "INSTALLED_NOT_ON_PATH", humanReason: "Found at " + agent.path + ", which isn't on PATH. THE-VEL runs it from there.", fixHint: "Optional: add " + path.dirname(agent.path) + " to PATH so terminals find it too. Press Test connection to prove it answers." };
+  else if (!agent.ready) verdict = { status: "needs attention", reasonCode: "HEADLESS_COMMAND_FAILED", humanReason: agent.problem ?? "Its help doesn't list the flags Harness-Studio needs.", fixHint: "Update it to a newer version, then rescan." };
+  else if (offPath) verdict = { status: "ready", reasonCode: "INSTALLED_NOT_ON_PATH", humanReason: "Found at " + agent.path + ", which isn't on PATH. Harness-Studio runs it from there.", fixHint: "Optional: add " + path.dirname(agent.path) + " to PATH so terminals find it too. Press Test connection to prove it answers." };
   else verdict = { status: "ready", reasonCode: "READY_NOT_TESTED", humanReason: "Installed, and its help lists the " + (agent.acp ? "ACP" : "one-shot") + " mode. Not tested in this session yet.", fixHint: "Press Test connection: it sends a one-line prompt using the agent's own login." };
   return {
     id: agent.id,
@@ -473,7 +500,7 @@ function diagnoseCli(agent: FoundCliAgent, shake: Handshake | undefined, base?: 
 
 function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], handshakes?: Map<string, Handshake>): DiscoveredApp {
   // A window app has to have a program: a folder of its name alone (another tool's cache) is not an install.
-  const installed = hits.some((h) => !isConfigOnly(h) && !(app.kind === "gui" && app.desktop !== undefined && isEmptyShell(h)));
+  const installed = hits.some((h) => !isConfigOnly(h) && !(app.kind === "gui" && isEmptyShell(h)));
   const file = bestFile(hits);
   const base = {
 
@@ -499,14 +526,14 @@ function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], hand
   }
   const ways: WayResult[] = [
     { way: "CLI-HEADLESS", result: "not available", detail: "No command-line agent found for it" },
-    { way: "MCP-WORKER", result: app.mcpApp !== undefined ? "not tried" : "not available", detail: app.mcpApp !== undefined ? "It can call THE-VEL over MCP and pull tasks" : "No MCP settings known for it" },
+    { way: "MCP-WORKER", result: app.mcpApp !== undefined ? "not tried" : "not available", detail: app.mcpApp !== undefined ? "It can call Harness-Studio over MCP and pull tasks" : "No MCP settings known for it" },
     { way: "ASSISTED", result: "not tried", detail: "Copy a task into it and paste the answer back" },
   ];
   if (app.desktop !== undefined) ways.splice(2, 0, { way: "DESKTOP", result: "not tried", detail: "Chat with it through its window (UI Automation): allow it in Routing > Apps, then Connect" });
   if (app.mcpApp !== undefined) {
-    return { ...base, transport: "MCP-WORKER", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: "A desktop app with no prompt interface. It can work for THE-VEL by calling its MCP server, using the app's own model." + cliNote, fixHint: "Use Connect all (MCP) below, restart " + app.name + ", and tell it to pull tasks from THE-VEL." };
+    return { ...base, transport: "MCP-WORKER", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: "A desktop app with no prompt interface. It can work for Harness-Studio by calling its MCP server, using the app's own model." + cliNote, fixHint: "Use Connect all (MCP) below, restart " + app.name + ", and tell it to pull tasks from Harness-Studio." };
   }
-  return { ...base, transport: "ASSISTED", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: (agent !== undefined ? "The desktop app itself has no prompt interface." : "A desktop app with no command line, local server or MCP settings that THE-VEL could find" + (app.verified !== undefined ? " (checked: " + app.verified + ")" : "") + ".") + cliNote, fixHint: "Only assisted use works: copy a task into " + app.name + " and paste its answer back." };
+  return { ...base, transport: "ASSISTED", ways, status: "not connectable", reasonCode: "GUI_ONLY_NO_PROGRAMMATIC_INTERFACE", humanReason: (agent !== undefined ? "The desktop app itself has no prompt interface." : "A desktop app with no command line, local server or MCP settings that Harness-Studio could find" + (app.verified !== undefined ? " (checked: " + app.verified + ")" : "") + ".") + cliNote, fixHint: "Only assisted use works: copy a task into " + app.name + " and paste its answer back." };
 }
 
 /**
@@ -612,7 +639,7 @@ export async function explainUnconnectable(app: DiscoveredApp, env: NodeJS.Proce
       return;
     }
     const ways = plan.ways.filter((w) => w.mechanism !== "clipboard-sendinput" && w.mechanism !== "ocr-vision" && w.mechanism !== "human-like");
-    const found = ways.length > 0 ? "Its install folder shows a way: " + ways.map((w) => w.mechanism).join(" > ") + " (" + (ways[0]?.explain[0] ?? ways[0]?.label ?? "") + "). It has no desktop entry in app-registry.json, so THE-VEL does not drive it yet; add one to use that way." : honestReason(plan);
+    const found = ways.length > 0 ? "Its install folder shows a way: " + ways.map((w) => w.mechanism).join(" > ") + " (" + (ways[0]?.explain[0] ?? ways[0]?.label ?? "") + "). It has no desktop entry in app-registry.json, so Harness-Studio does not drive it yet; add one to use that way." : honestReason(plan);
     app.connectabilityNote = found;
   } catch {
     /* the generic sentence stays */

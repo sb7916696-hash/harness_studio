@@ -10,6 +10,7 @@ import { buildExposure, type Exposure, type ProviderIntegration } from "../inven
 import type { InventoryService } from "../inventory/index.js";
 import { controlHub } from "../router/controls.js";
 import { scannedApps } from "../routes/router.js";
+import { hasProviderKey } from "../vault/vault.js";
 
 /** Providers that run without a stored credential (same rule as routes/providers.ts). */
 const KEYLESS = new Set(["ollama"]);
@@ -17,10 +18,11 @@ const KEYLESS = new Set(["ollama"]);
 /** Provider integrations that are configured: a vault key id `provider:<id>`, or a keyless / local endpoint. Declared models only. */
 export async function providerIntegrations(ctx: ServerContext): Promise<ProviderIntegration[]> {
   const keys = new Set((await ctx.vault.list()).map((e) => e.keyId));
+  const hasKey = (keyId: string) => hasProviderKey(keys, keyId);
   const out: ProviderIntegration[] = [];
   for (const adapter of ctx.registry.list()) {
     const keyless = KEYLESS.has(String(adapter.id));
-    const configured = keyless || keys.has("provider:" + adapter.id);
+    const configured = keyless || hasKey("provider:" + adapter.id);
     out.push({
       id: String(adapter.id), name: adapter.displayName, configured, keyless, baseUrl: null,
       models: catalogForProvider(adapter.id, ctx.catalog).map((m) => ({ id: m.id, contextWindow: m.contextWindow > 0 ? m.contextWindow : null, outputLimit: m.maxOutputTokens > 0 ? m.maxOutputTokens : null, tools: m.supportsTools, reasoning: m.supportsThinking })),
@@ -29,7 +31,7 @@ export async function providerIntegrations(ctx: ServerContext): Promise<Provider
   for (const [id, profile] of Object.entries(loadCustomProfiles(ctx.settings))) {
     const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(profile.baseUrl);
     out.push({
-      id, name: profile.displayName ?? id, configured: local || keys.has(profile.apiKeyRef ?? "provider:" + id), keyless: local, baseUrl: profile.baseUrl,
+      id, name: profile.displayName ?? id, configured: local || hasKey(profile.apiKeyRef ?? "provider:" + id), keyless: local, baseUrl: profile.baseUrl,
       models: (profile.modelIds ?? []).map((m) => ({ id: m, contextWindow: profile.contextWindow ?? null, outputLimit: profile.maxOutputTokens != null && profile.maxOutputTokens > 0 ? profile.maxOutputTokens : null, tools: profile.supportsTools ?? null, reasoning: profile.supportsThinking ?? null })),
     });
   }

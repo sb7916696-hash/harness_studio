@@ -6,7 +6,7 @@ DEVELOPMENT PROMPT". A phase is "done" only if code and a passing test exist in 
 ## 1. Responsibilities (unchanged from the prompt, with what exists)
 
 ```
-user -> UNIVERSAL-HARNESS (UI, workspace, permissions, verification, final authority)
+user -> Harness-Studio (UI, workspace, permissions, verification, final authority)
           |
           +-- Router (packages/server/src/router): connection ladder, availability states, quota, spend limits, handoff    [exists]
           |      |

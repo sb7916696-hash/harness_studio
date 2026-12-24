@@ -152,7 +152,7 @@ describe("OpenCode through its server", () => {
       expect(replies.map((r) => r.text)).toEqual(["hello", "hello"]);
       const creates = requests.filter((r) => r.method === "POST" && r.url === "/session");
       expect(creates).toHaveLength(2); // one new session per call
-      expect(creates.every((c) => JSON.parse(c.body).title.startsWith("THE-VEL call opencode-"))).toBe(true);
+      expect(creates.every((c) => JSON.parse(c.body).title.startsWith("Harness-Studio call opencode-"))).toBe(true);
       // No call listed, read, continued or forked an existing session.
       expect(requests.filter((r) => r.method === "GET" && r.url === "/session")).toEqual([]);
       expect(requests.some((r) => /\/(fork|share|revert)$/.test(r.url))).toBe(false);
@@ -203,7 +203,7 @@ describe("PTY agent", () => {
         return {
           onData: (cb: (d: string) => void) => {
             data = cb;
-            // A real agent shows its input prompt when it is ready; THE-VEL sends nothing before that.
+            // A real agent shows its input prompt when it is ready; Harness-Studio sends nothing before that.
             setTimeout(() => cb("Freebuff ready\n> "), 20);
           },
           onExit: () => undefined,

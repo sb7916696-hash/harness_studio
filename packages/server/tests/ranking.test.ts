@@ -53,11 +53,11 @@ describe("levels decide the ranking", () => {
 describe("the explanation", () => {
   it("names the level basis with its benchmark sources, the fit, cost and reasons", async () => {
     const t = setup([dm("p1", "alpha-lite"), dm("p2", "beta-plain", { free: false }), dm("p4", "delta-local", { local: true })], true);
-    levelResolver.configure({ score: (id) => (id === "beta-plain" ? 90 : null), sources: () => ["aider", "swe-bench"] });
+    levelResolver.configure({ score: (id) => (id === "beta-plain" ? 97 : null), sources: () => ["aider", "swe-bench"] });
     const r = await rankWithExplanation(t.ctx.modelRouter, t.ctx.router, "hard");
     const beta = r.find((c) => c.key === "p2/beta-plain")!;
-    expect(beta.explain).toMatchObject({ level: "extra", levelBasis: "benchmark", levelScore: 90, levelSources: ["aider", "swe-bench"], fit: LEVEL_FIT.hard.extra, cost: "paid", rest: null, reliability: null, windowMin: null });
-    expect(beta.explain.reasons.join("\n")).toMatch(/benchmark score 90 \(aider, swe-bench\)/);
+    expect(beta.explain).toMatchObject({ level: "extra", levelBasis: "benchmark", levelScore: 97, levelSources: ["aider", "swe-bench"], fit: LEVEL_FIT.hard.extra, cost: "paid", rest: null, reliability: null, windowMin: null });
+    expect(beta.explain.reasons.join("\n")).toMatch(/benchmark score 97 \(aider, swe-bench\)/);
     expect(r.find((c) => c.key === "p1/alpha-lite")!.explain.cost).toBe("free");
     expect(r.find((c) => c.key === "p4/delta-local")!.explain.cost).toBe("local");
     expect(r.map((c) => c.rank)).toEqual([1, 2, 3]);

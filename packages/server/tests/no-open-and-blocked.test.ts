@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blockedModels, isBlocked } from "../src/router/blocked-models.js";
+import { CLI_AGENTS } from "../src/agents.js";
+import { createRunSandbox } from "../src/router/run-sandbox.js";
 import { SwitchedConsent } from "../src/context.js";
 
 const guard = fileURLToPath(new URL("../src/no-open.cjs", import.meta.url));
@@ -47,5 +49,23 @@ describe("blocked models", () => {
     const consent = new SwitchedConsent(null, () => true, blocked);
     expect(consent.mayPrompt("claude-code")).toBe(false);
     expect(consent.mayPrompt("opencode")).toBe(true);
+  });
+
+  it("keeps aider non-interactive with --no-git, --no-browser, and sandbox env flags", () => {
+    const aider = CLI_AGENTS.find((a) => a.id === "aider");
+    expect(aider).toBeDefined();
+    const args = aider!.args("hi", "read", "--message --yes-always --no-git --no-browser --no-gitignore --no-fancy-input --no-pretty");
+    expect(args).toContain("--no-git");
+    expect(args).toContain("--no-browser");
+    const sb = createRunSandbox({ taskId: "t-aider-guard", agentId: "aider" });
+    try {
+      const env = sb.env();
+      expect(env.AIDER_GIT).toBe("false");
+      expect(env.AIDER_GITIGNORE).toBe("false");
+      expect(env.AIDER_BROWSER).toBe("false");
+      expect(env.AIDER_GUI).toBe("false");
+    } finally {
+      sb.dispose();
+    }
   });
 });

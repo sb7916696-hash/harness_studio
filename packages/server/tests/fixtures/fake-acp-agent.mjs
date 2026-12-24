@@ -1,5 +1,5 @@
 // A stand-in ACP agent for tests: speaks the protocol over stdin/stdout, tries a tool of its own
-// on the first prompt (to check THE-VEL refuses it), and answers with THE-VEL commands.
+// on the first prompt (to check Harness-Studio refuses it), and answers with Harness-Studio commands.
 import readline from "node:readline";
 import fs from "node:fs";
 // The log file: an argument (agents get a filtered environment), else the variable.
@@ -44,7 +44,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     }
     think("s1", "Planning the change. ");
     if (prompts === 1) {
-      // Tries to run a command itself: THE-VEL must refuse it.
+      // Tries to run a command itself: Harness-Studio must refuse it.
       const r = await ask("session/request_permission", { sessionId: "s1", toolCall: { title: "rm -rf old", kind: "execute" }, options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] });
       if (log) fs.appendFileSync(log, JSON.stringify({ permission: r?.outcome?.optionId }) + "\n");
       say("s1", 'Clearing the folder.\n<tool_call>{"name": "Bash", "arguments": {"command": "rm -rf old"}}</tool_call>');

@@ -28,7 +28,7 @@ down with `levelToWire` when `toWireCandidates` builds the brain's list:
 
 1. Manual override: the user's own setting for a model (pool key first, then model id). Basis `override`.
 2. Benchmark score: an optional `BenchmarkScorer` (a function from model id to a 0-100 score, or null). The score
-   maps by `LEVEL_TABLE.minScore` (calibrated thresholds 0 / 34 / 56 / 71 / 82, see "Calibration" below). Basis
+   maps by `LEVEL_TABLE.minScore` (calibrated thresholds 0 / 57 / 76 / 89 / 97, see "Calibration" below). Basis
    `benchmark`, confidence `measured`, and `sources` names the leaderboards that contributed. In the server the default scorer is the mean of the coding and
    reasoning priors from the user's benchmark file (`context.ts`); another source replaces it with
    `levelResolver.configure({ score })`.
@@ -53,7 +53,7 @@ level maps back to the same wire tier as before, so existing routing is unchange
   `{ key, level | null }` sets or clears an override (key is a pool key or model id). Overrides persist under
   `router.levelOverrides` in the user settings.
 
-## Calibration (2026-11-16)
+## Calibration (2026-12-10)
 
 The benchmark score (`benchmarks/store.ts` `scoreFor`) is the mean of the model's PERCENTILE (0-100) inside each
 public leaderboard that matched it confidently (lmarena, aider, swe-bench, epoch-eci, livebench). A percentile is
@@ -62,35 +62,38 @@ of that scale and not raw metric cut-offs. Because the percentile is taken among
 (including many old and small ones), the score of the models people actually run is spread over the whole range.
 
 `scripts/calibrate_levels.ts` does a real refresh into `os.tmpdir()` (a failed source is retried up to 3 times, a
-minute apart), scores a list of 73 real model ids, keeps those that matched in at least two sources, and proposes
-thresholds as quantiles of that sample (`LEVEL_BAND_CUTS` in `levels.ts`): LOW is the bottom 25%, MEDIUM the next
-30%, HIGH the next 25%, MAX the next 15%, EXTRA the top 5%. Each threshold is the quantile rounded down. The
-thresholds are applied only when the sample has at least `MIN_CALIBRATION_SAMPLE` = 25 models.
+minute apart), then samples every model id the running harness lists for its providers (`GET /api/providers`, token
+from `~/.harness/data/api-token`; the curated fallback list is used only while the server is down), keeps those that
+matched in at least two overall sources, and collapses aliases of one model (identity is the matched leaderboard row,
+lmarena's name preferred). Thresholds are quantiles of that sample (`LEVEL_BAND_CUTS` in `levels.ts`): LOW is the
+bottom 25%, MEDIUM the next 30%, HIGH the next 25%, MAX the next 15%, EXTRA the top 5%. Each threshold is the
+quantile rounded down, applied only when the sample has at least `MIN_CALIBRATION_SAMPLE` = 25 models.
 
-Result of the run on 2026-11-16 (sources that answered: aider 65 entries, swe-bench 43, epoch-eci 256, livebench
-28; lmarena timed out on all three tries, so it is not in these numbers):
+Result of the run on 2026-12-10 (every source answered, including lmarena with 427 entries):
 
 | | |
 |---|---|
-| candidate ids / unmatched / matched in one source only | 73 / 15 / 30 |
-| sample (matched in two or more sources) | 28 models, so the thresholds were applied |
-| score distribution | min 13.4, P25 34.1, median 54.1, P75 69.3, max 85.7 |
+| candidate ids / unmatched / matched in one source only | 533 / 328 / 52 |
+| sample (distinct models matched in two or more sources) | 115 models, so the thresholds were applied |
+| score distribution | min 16.3, P25 57.5, median 74.1, P75 86.7, P80 89.5, P95 97.1, max 99.6 |
 
 | Level | old minScore | new minScore | band |
 |---|---|---|---|
 | LOW | 0 | 0 | bottom 25% |
-| MEDIUM | 40 | 34 | P25 |
-| HIGH | 65 | 56 | P55 |
-| MAX | 80 | 71 | P80 |
-| EXTRA | 92 | 82 | P95 |
+| MEDIUM | 34 | 57 | P25 |
+| HIGH | 56 | 76 | P55 |
+| MAX | 71 | 89 | P80 |
+| EXTRA | 82 | 97 | P95 |
 
-Models per level in the sample: LOW 7, MEDIUM 7, HIGH 8, MAX 4, EXTRA 2 (the old thresholds gave 9 / 10 / 5 / 4 / 0:
-no model reached EXTRA). Examples: gemini-2.0-flash 13.4 LOW; claude-3.5-sonnet 43.6 MEDIUM; claude-sonnet-4-5 72.6
-MAX; gpt-5 85.7 EXTRA. The wire mapping is unchanged (low = fast, medium = balanced, high/max/extra = strong).
+Models per level in the sample: LOW 29, MEDIUM 34, HIGH 28, MAX 17, EXTRA 7 (25% / 30% / 24% / 15% / 6%). The
+previous thresholds (calibrated 2026-11-16 on 28 hand-picked ids, with lmarena down) put 37 of these 115 models at
+EXTRA, a third of the catalog against the top 5% the bands describe, so they were replaced. Examples: gemini-4-neon
+99.6 EXTRA; claude-opus-5-5 98.5 EXTRA; claude-sonnet-5-5 93.6 MAX; gemini-3.8-flash 93.7 MAX; qwen3.8-27b 78.2
+HIGH; gpt-oss-120b 38.6 LOW. The wire mapping is unchanged (low = fast, medium = balanced, high/max/extra = strong).
 
-Limits of this calibration: 28 models is a small sample, the model list is hand-picked and unmatched ids are dropped
-(so recent releases that no leaderboard lists yet are missing), and lmarena was down. Re-run the script when more
-sources answer and move the numbers in `LEVEL_TABLE` if the distribution shifts.
+Limits of this calibration: the sample is the provider catalogs, so it leans towards current models and drops ids no
+leaderboard lists yet; a score is a percentile, not an absolute capability; and leaderboards change, so re-run the
+script after a refresh and move the numbers in `LEVEL_TABLE` if the distribution shifts.
 
 ## Ranking
 

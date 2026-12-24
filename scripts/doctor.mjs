@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// doctor.mjs — environment checks for THE-VEL (Phase 0 gate).
+// doctor.mjs — environment checks for Harness-Studio (Phase 0 gate).
 // Checks: Node >= 22, ripgrep (bundled), ast-grep, Playwright chromium,
 // MCP SDK, SQLite read/write, Windows Credential Manager keyring, port 4747,
 // REA reverse-engineering toolkit, shared workspace constants.
@@ -110,8 +110,8 @@ try {
     srv.listen(port ?? 4747, "127.0.0.1", () => srv.close(() => resolve(true)));
   });
   // Doctor runs while the server is intentionally NOT loaded by the runtime;
-  // a busy port is normal if THE-VEL is already running.
-  results.push({ name: "port 4747", ok: true, detail: free ? "127.0.0.1:4747 free" : "127.0.0.1:4747 in use (THE-VEL may be running)" });
+  // a busy port is normal if Harness-Studio is already running.
+  results.push({ name: "port 4747", ok: true, detail: free ? "127.0.0.1:4747 free" : "127.0.0.1:4747 in use (Harness-Studio may be running)" });
 }
 
 // --- REA reverse-engineering toolkit ---------------------------------------------

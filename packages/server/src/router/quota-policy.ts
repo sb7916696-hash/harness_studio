@@ -8,7 +8,7 @@
  *    session expiry) with the evidence it came from. Nothing is invented: a missing figure stays `null`,
  *    and unknown evidence gets the conservative policy (`checkFit` says "unknown", never "yes").
  *  - a pre-start FIT CHECK with an estimated duration/usage and a safety margin;
- *  - usage evidence kept in a `QuotaLedger` (what THE-VEL itself sent/observed) with rolling windows.
+ *  - usage evidence kept in a `QuotaLedger` (what Harness-Studio itself sent/observed) with rolling windows.
  *
  * Estimates are defaults, labelled `assumed`; a caller's own numbers or a learned estimate replace them.
  */
@@ -238,7 +238,7 @@ interface UsageEvent {
 }
 
 /**
- * Keeps usage THE-VEL itself observed per scope+subject and turns it, with the limits that were STATED, into
+ * Keeps usage Harness-Studio itself observed per scope+subject and turns it, with the limits that were STATED, into
  * snapshots. Without a stated limit there is no remaining figure: the snapshot says "none", not "plenty".
  */
 /** What a provider's response headers said about one scope (kept until its own reset time). */

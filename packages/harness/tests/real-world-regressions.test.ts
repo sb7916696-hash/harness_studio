@@ -199,7 +199,7 @@ describe("a model claiming work it didn't do", () => {
     const again = loopWith([say("ok")]);
     again.loop.history = res.history;
     await again.loop.run("thanks");
-    expect(JSON.stringify(again.provider.requests[0]?.messages)).not.toContain("Note from THE-VEL");
+    expect(JSON.stringify(again.provider.requests[0]?.messages)).not.toContain("Note from Harness-Studio");
   });
 
   it("catches a tool call written out as text", async () => {
@@ -305,6 +305,29 @@ describe("messages sent while the agent is working", () => {
     const res = await loop.run("hello");
     expect(provider.requests.length).toBe(2);
     expect(textsOf(res.history as never, "user")).toEqual(["hello", "one more thing"]);
+  });
+});
+
+describe("a request that names the files to make", () => {
+  it("isn't done while the model has made none of them", async () => {
+    const { loop, provider } = loopWith([say("Waiting for work to finish."), write("b.txt"), say("Done.")]);
+    await loop.run("create b.txt");
+    expect(fs.existsSync(path.join(dir, "b.txt"))).toBe(true);
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("Nothing has been done yet");
+  });
+
+  it("names the ones left out once, and takes the reason given for them", async () => {
+    const { loop, provider } = loopWith([write("a.txt"), say("All done."), say("b.txt is not needed: a.txt holds everything.")]);
+    const res = await loop.run("create a.txt and b.txt");
+    expect(res.stopReason).toBe("stop");
+    expect(provider.requests.length).toBe(3);
+    expect(JSON.stringify(provider.requests[2]?.messages)).toContain("do not exist: b.txt");
+  });
+
+  it("finds them in a folder made for the project", async () => {
+    const { loop, provider } = loopWith([write("tracker/b.txt"), say("Done.")]);
+    await loop.run("create b.txt");
+    expect(provider.requests.length).toBe(2);
   });
 });
 

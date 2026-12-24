@@ -34,7 +34,7 @@ const app = (id, name, state, extra = {}) => ({
   profile: null, lastConnect: null, busy: false, models: null, ...extra,
 });
 const TEXT = {
-  ungranted: "not allowed: THE-VEL will not touch this app until you allow it",
+  ungranted: "not allowed: Harness-Studio will not touch this app until you allow it",
   granted: "allowed, not connected yet: press Connect to test it with one harmless message",
   ready: "ready (desktop): the router can use it",
   "not-inspectable": "not inspectable: UI Automation shows no text and no message box in this window (3 controls). It may draw its own interface or keep it from accessibility tools. Nothing was typed.",
@@ -46,7 +46,7 @@ const state = {
   platform: { ok: true },
   consent: true,
   // The text the server sends today (routes/router.ts desktopView).
-  consentText: "On by default and nothing asks you: THE-VEL may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
+  consentText: "On by default and nothing asks you: Harness-Studio may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
   apps: [
     app("chatgpt", "ChatGPT Desktop", "ungranted", { statusText: TEXT.ungranted }),
     app("gemini-app", "Gemini (desktop)", "granted", { statusText: TEXT.granted }),
@@ -136,7 +136,7 @@ async function main() {
     check(await id("desktop-consent").isChecked(), "the consent starts on");
 
     // each state renders its text
-    check((await id("desktop-app-chatgpt").getAttribute("data-state")) === "ungranted" && /not allowed: THE-VEL will not touch this app until you allow it/.test(await text(id("desktop-status-chatgpt"))), "ungranted text wrong");
+    check((await id("desktop-app-chatgpt").getAttribute("data-state")) === "ungranted" && /not allowed: Harness-Studio will not touch this app until you allow it/.test(await text(id("desktop-status-chatgpt"))), "ungranted text wrong");
     check(await id("desktop-connect-chatgpt").isDisabled(), "Connect must be disabled until the app is allowed");
     check(/allowed, not connected yet: press Connect/.test(await text(id("desktop-status-gemini-app"))), "granted-not-calibrated text wrong");
     check(/ready \(desktop\)/i.test(await text(id("desktop-app-copilot"))) && /input Edit #prompt-textarea/.test(await text(id("desktop-profile-copilot"))) && /sends with enter/.test(await text(id("desktop-profile-copilot"))), "ready text or profile wrong");

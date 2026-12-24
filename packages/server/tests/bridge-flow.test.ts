@@ -77,7 +77,7 @@ const EFFORTS = ["low", "medium", "high", "xhigh"];
 
 // A benchmark makes chat-pro EXTRA; every other model is read from its name (no benchmark, so an estimate).
 const resolver = new LevelResolver();
-resolver.configure({ score: (id) => (id === "chat-pro" ? 91 : null), sources: () => ["aider", "swe-bench"] });
+resolver.configure({ score: (id) => (id === "chat-pro" ? 98 : null), sources: () => ["aider", "swe-bench"] });
 const resolve = (s: Parameters<LevelResolver["resolve"]>[0]) => resolver.resolve(s);
 
 function world() {
@@ -148,7 +148,7 @@ describe("ranking over the models each app lists", () => {
     const live = new LevelResolver();
     const apps = [new FakeApp("a", [model("alpha-lite")], {}, () => "")];
     expect((await rankControlModels(apps, "hard", { resolve: (s) => live.resolve(s) })).ranked[0]!.level).toMatchObject({ level: "low", basis: "estimate" });
-    live.configure({ score: (id) => (id === "alpha-lite" ? 95 : null) });
+    live.configure({ score: (id) => (id === "alpha-lite" ? 98 : null) });
     expect((await rankControlModels(apps, "hard", { resolve: (s) => live.resolve(s) })).ranked[0]!.level).toMatchObject({ level: "extra", basis: "benchmark" });
   });
 });
@@ -176,7 +176,7 @@ describe("a hard task through a chatbot with no files", () => {
     // model and effort applied and verified
     expect(chatbot.selects).toEqual([{ model: "chat-pro", effort: "xhigh" }]);
     expect(prepared).toMatchObject({ model: "chat-pro", effort: "xhigh", fellBack: false });
-    // the chatbot has no files, so THE-VEL bridges
+    // the chatbot has no files, so Harness-Studio bridges
     expect(prepared.plan.mode).toBe("bridge");
     expect(prepared.plan.reasonsForBridge.join(" ")).toMatch(/cannot read or write the user's files/);
 
@@ -264,7 +264,7 @@ describe("the CLI launch path", () => {
     for await (const e of cliTextStream("claude-code", null, { model: "x", system: "", tools: [], messages: [{ id: "1", role: "user", blocks: [{ kind: "text", text: "fix auth.ts" }] }] }, process.cwd(), new AbortController().signal, run, undefined, { supply: () => "<supplied_files>auth</supplied_files>", onNote: (n) => notes.push(n) })) if (e.type === "text-delta") out.push(e.text);
     expect(calls).toBe(2);
     expect(tasks[1]).toContain("<supplied_files>auth</supplied_files>");
-    expect(tasks[1]).toContain("[THE-VEL, second round]");
+    expect(tasks[1]).toContain("[Harness-Studio, second round]");
     expect(notes.join(" ")).toMatch(/could not reach files/);
     expect(out.join("")).toMatch(/still cannot access/);
   });

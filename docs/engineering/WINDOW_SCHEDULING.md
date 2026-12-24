@@ -76,7 +76,7 @@ for the account with `setWindow("freebuff", minutes)`. The registry value is onl
   and simply moves on.
 - A rolling window's renewal (`renewAfterMinutes`, default its length) and a fixed window's renewal (24 hours after
   its start) are assumptions until the provider's real rule is entered.
-- The elapsed time is THE-VEL's clock from its own first prompt. Use made outside THE-VEL (the app opened by hand) is not
+- The elapsed time is Harness-Studio's clock from its own first prompt. Use made outside Harness-Studio (the app opened by hand) is not
   seen, so the real window may be shorter than computed.
 - Freebuff has no one-shot mode, so it still runs only as the "whole task" candidate (or as an MCP worker), which is
   allowed only with direct file access. The window priority now applies there, but the way in is unchanged.

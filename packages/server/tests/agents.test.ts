@@ -21,7 +21,7 @@ const temp = (prefix: string) => {
   return dir;
 };
 
-/** A stand-in Claude Code: prints help with the flags THE-VEL needs, or does the task. */
+/** A stand-in Claude Code: prints help with the flags Harness-Studio needs, or does the task. */
 function fakeClaude(behaviour: "work" | "fail"): void {
   bin = temp("vel-bin-");
   if (process.platform === "win32") {
@@ -50,7 +50,7 @@ afterEach(async () => {
 });
 
 describe("coding CLIs as agents", () => {
-  it("are found only when their help lists the flags THE-VEL uses", async () => {
+  it("are found only when their help lists the flags Harness-Studio uses", async () => {
     fakeClaude("work");
     const found = await findCliAgents();
     expect(found.find((a) => a.id === "claude-code")).toMatchObject({ ready: true, path: expect.stringContaining(bin) });

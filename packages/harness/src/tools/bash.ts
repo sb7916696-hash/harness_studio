@@ -18,6 +18,7 @@ import { defineTool, errorOut, textOut } from "./registry.js";
 import type { ToolOut } from "./registry.js";
 import { userBrowserRefusal } from "./user-browser.js";
 import { selfProtectRefusal } from "./self-protect.js";
+import { safeResolveInside } from "./paths.js";
 
 const params = z.object({
   command: z.string().min(1),
@@ -57,6 +58,12 @@ export const bashTool = defineTool({
     let cwd: string;
     if (a.cwd) {
       const candidate = path.isAbsolute(a.cwd) ? a.cwd : path.resolve(ctx.workspaceRoot, a.cwd);
+      // A shell starts where the work is: a cwd is never a way out of the workspace.
+      try {
+        safeResolveInside(ctx.workspaceRoot, candidate);
+      } catch {
+        return errorOut("cwd escapes the workspace root: " + a.cwd);
+      }
       if (!fs.existsSync(candidate)) return errorOut("cwd does not exist: " + a.cwd + ". Create it first.");
       cwd = candidate;
     } else {

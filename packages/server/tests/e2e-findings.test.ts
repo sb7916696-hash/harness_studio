@@ -236,7 +236,7 @@ describe("F7: needs_information stops and asks", () => {
 });
 
 describe("F7: changes made by an agent's own tools are verified, with repair", () => {
-  it("runs the detected test command and repairs a failure although THE-VEL wrote nothing", async () => {
+  it("runs the detected test command and repairs a failure although Harness-Studio wrote nothing", async () => {
     const ws = tmp();
     fs.writeFileSync(path.join(ws, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
     const decision: Decision = { at: 1, prompt: "add median", rating: { level: "medium", confidence: 1, why: [] }, picked: "opencode/default", tried: [], actedFiles: [{ path: "src/stats.mjs", change: "created" }] };

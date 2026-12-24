@@ -31,7 +31,7 @@ describe("harness doctor", () => {
         HARNESS_NO_OPEN: "1",
       },
     });
-    expect(result.stdout).toContain("THE-VEL doctor");
+    expect(result.stdout).toContain("Harness-Studio doctor");
     expect(result.stdout).toContain("required");
     expect(result.stdout).toMatch(/doctor: (all checks passed|passed)/);
     expect(result.stdout).not.toContain("FAIL");

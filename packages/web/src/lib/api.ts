@@ -13,6 +13,9 @@ import type {
   CliRouterView,
   BrowserPromptResponse,
   WorkspaceBrowseResponse,
+  WorkspacePickResponse,
+  WorkspaceReadResponse,
+  WorkspaceTreeResponse,
   GlobalHomeResponse,
   RouterPutBody,
   RouterView,
@@ -27,6 +30,8 @@ import type {
   ConnectorAddBody,
   ConnectorsResponse,
   ExtensionsResponse,
+  ExtensionConfigFileResponse,
+  ExtensionFamily,
   MemoryResponse,
   OutputStylesResponse,
   ProviderAddBody,
@@ -80,6 +85,7 @@ import type {
   WorkspaceFilesResponse,
   WorkspaceGetResponse,
 } from "@harness-studio/shared";
+import { askConfirm } from "./confirm";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -153,7 +159,16 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       // A dangerous change (a key going to another host) needs the user's explicit yes, then one retry.
       const asked = await response.clone().json().catch(() => null) as { error?: { code?: string; message?: string; details?: { fingerprint?: string } } } | null;
       const fingerprint = asked?.error?.details?.fingerprint;
-      if (asked?.error?.code === "auth.confirm_required" && fingerprint !== undefined && typeof window !== "undefined" && window.confirm(asked.error.message ?? "Confirm this change?")) {
+      if (
+        asked?.error?.code === "auth.confirm_required" &&
+        fingerprint !== undefined &&
+        (await askConfirm({
+          title: "Allow this change?",
+          message: asked.error.message ?? "Confirm this change?",
+          confirmLabel: "Allow",
+          tone: "danger",
+        }))
+      ) {
         response = await send(method, path, body, fingerprint);
       }
     }
@@ -195,10 +210,25 @@ export const api = {
   globalHome: () => call<GlobalHomeResponse>("GET", "/api/global-home"),
   router: () => call<RouterView>("GET", "/api/router"),
   saveRouter: (body: RouterPutBody) => call<RouterView>("PUT", "/api/router", body),
+  /** Tries a key against the providers it could belong to before anything is saved. Changes nothing. */
+  testBrainKey: (key: string) =>
+    call<{ ok: boolean; provider?: string; latencyMs?: number; error?: string }>("POST", "/api/router/brain/test", { key }),
+  /** Tests, stores and selects the router's brain key. All Routing settings unlock only if a provider answers. */
+  saveBrainKey: (key: string) => call<RouterView>("POST", "/api/router/brain", { key }),
+  clearBrainKey: () => call<RouterView>("DELETE", "/api/router/brain"),
   bridgeConfig: () => call<{ text: string }>("GET", "/api/bridge/config"),
   connectAllMcpApps: () => call<{ text: string }>("POST", "/api/bridge/connect-all"),
   workspaceBrowse: (path?: string) =>
     call<WorkspaceBrowseResponse>("GET", "/api/workspace/browse" + query({ path })),
+  /** Opens the OS folder picker; resolves null when the user cancels. */
+  workspacePick: (path?: string) =>
+    call<WorkspacePickResponse>("POST", "/api/workspace/pick", path !== undefined ? { path } : {}),
+  /** One folder of the project, for the Files panel (`path` is relative to the workspace). */
+  workspaceTree: (path?: string, limit?: number) =>
+    call<WorkspaceTreeResponse>("GET", "/api/workspace/tree" + query({ path, limit })),
+  workspaceRead: (path: string) => call<WorkspaceReadResponse>("GET", "/api/workspace/read" + query({ path })),
+  /** Opens the OS file manager at a file (selected) or a folder. */
+  workspaceReveal: (path: string) => call<OkResponse>("POST", "/api/workspace/reveal", { path }),
   processes: () => call<BackgroundProcessesResponse>("GET", "/api/processes"),
   stopProcess: (id: string) => call<OkResponse>("POST", "/api/processes/" + encodeURIComponent(id) + "/stop"),
   cancelQueued: (id: string, queuedId: string) =>
@@ -314,6 +344,8 @@ export const api = {
   restartMcp: (name: string) =>
     call<McpRestartResponse>("POST", "/api/mcp/" + encodeURIComponent(name) + "/restart"),
   deleteMcp: (name: string) => call<OkResponse>("DELETE", "/api/mcp/" + encodeURIComponent(name)),
+  setMcpEnabled: (name: string, enabled: boolean) =>
+    call<McpListResponse["servers"][number]>("PATCH", "/api/mcp/" + encodeURIComponent(name), { enabled }),
 
   vaultKeys: () => call<VaultListResponse>("GET", "/api/vault/keys"),
   writeVaultKey: (body: VaultKeyBody) => call<VaultWriteResponse>("POST", "/api/vault/keys", body),
@@ -329,6 +361,8 @@ export const api = {
   installFromMarketplace: (source: string) => call<PluginView>("POST", "/api/extensions/marketplaces/install", { source }),
 
   extensions: () => call<ExtensionsResponse>("GET", "/api/extensions"),
+  extensionConfigFile: (family: ExtensionFamily) =>
+    call<ExtensionConfigFileResponse>("POST", "/api/extensions/config-file", { family }),
   addSkill: (body: SkillCreateBody) => call<OkResponse>("POST", "/api/extensions/skills", body),
   deleteSkill: (id: string) =>
     call<OkResponse>("DELETE", "/api/extensions/skills/" + encodeURIComponent(id)),
@@ -398,6 +432,9 @@ export const api = {
   performance: () => call<PerformanceResponse>("GET", "/api/performance"),
 
   browserStatus: () => call<BrowserStatusResponse>("GET", "/api/browser"),
+  browserPrewarm: () => call<OkResponse>("POST", "/api/browser/prewarm"),
+  browserResize: (width: number, height: number) =>
+    call<OkResponse>("POST", "/api/browser/viewport", { width, height }),
   browserNavigate: (url: string) =>
     call<BrowserStatusResponse>("POST", "/api/browser/navigate", { url }),
   browserAction: (body: BrowserActionBody) =>

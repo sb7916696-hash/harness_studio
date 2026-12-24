@@ -20,6 +20,7 @@ export function WorkspaceDialog() {
   const switchWorkspace = useApp((s) => s.switchWorkspace);
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [missing, setMissing] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [browse, setBrowse] = useState<WorkspaceBrowseResponse | null>(null);
@@ -52,6 +53,18 @@ export function WorkspaceDialog() {
     setPath(dir);
     setMissing(false);
     void api.workspaceBrowse(dir).then(setBrowse).catch(() => undefined);
+  };
+
+  const pickInFileManager = async (): Promise<void> => {
+    setPicking(true);
+    try {
+      const picked = await api.workspacePick(path.trim() !== "" ? path.trim() : workspace?.path);
+      if (picked.path !== null) openFolder(picked.path);
+    } catch {
+      /* the OS dialog is a convenience; typing a path still works */
+    } finally {
+      setPicking(false);
+    }
   };
 
   const others = recent.filter((dir) => dir !== workspace?.path);
@@ -105,6 +118,16 @@ export function WorkspaceDialog() {
               This folder doesn&apos;t exist yet. Create it and work there?
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => void pickInFileManager()}
+            disabled={picking}
+            className="mt-1.5 inline-flex h-6 items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-muted hover:border-accent/50 hover:text-fg disabled:opacity-50"
+            data-testid="workspace-pick"
+          >
+            <Icon name="folder" size={11} />
+            {picking ? "Waiting for the file manager…" : "Browse in the file manager…"}
+          </button>
 
           {others.length > 0 && (
             <div className="mt-2" data-testid="workspace-recent">

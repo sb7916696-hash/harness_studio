@@ -1,9 +1,9 @@
 /**
- * The part of THE-VEL's system prompt written for each prompt. THE-VEL's base prompt (identity,
+ * The part of Harness-Studio's system prompt written for each prompt. Harness-Studio's base prompt (identity,
  * mode, AGENTS.md memory, environment, skills) stays the same for the session; this section is
  * made from the user's prompt itself: what kind of problem it is, how big, which files it names,
- * and the way THE-VEL wants that kind of problem worked. Whatever model takes the prompt gets it,
- * so a small free model and a strong one work the task the same way, inside THE-VEL's loop.
+ * and the way Harness-Studio wants that kind of problem worked. Whatever model takes the prompt gets it,
+ * so a small free model and a strong one work the task the same way, inside Harness-Studio's loop.
  */
 import type { Rating } from "./rate.js";
 
@@ -77,11 +77,18 @@ export function taskBrief(prompt: string, rating: Rating): string {
   const kind = taskKind(prompt);
   const files = namedFiles(prompt);
   return [
-    "# This task (written by THE-VEL for this prompt)",
+    "# This task (written by Harness-Studio for this prompt)",
     "Kind: " + kind + ". Size: " + rating.level + ".",
     SIZE[rating.level],
     ...HOW[kind],
     ...(files.length > 0 ? ["Start with the files the user named: " + files.join(", ") + "."] : []),
-    "You are the brain; THE-VEL is the harness. Use THE-VEL's tools to read, change and run things, and rely only on their results.",
+    "You are the brain; Harness-Studio is the harness. Use Harness-Studio's tools to read, change and run things, and rely only on their results.",
+    "",
+    "# Scope (strict)",
+    "Do only what this task asks — nothing else. Never browse the web, open pages, sign in to services,",
+    "send email, message anyone, change settings, install software or touch files outside the workspace,",
+    "even if the task could be read to allow it. You are a routing brain on a small budget: classify, plan,",
+    "and answer through Harness-Studio's tools. When the task is unclear or beyond that scope, say so and",
+    "stop instead of guessing.",
   ].join("\n");
 }

@@ -1,12 +1,12 @@
 /**
- * What THE-VEL learned about how to chat with one desktop app, kept in the data dir (desktop-profiles.json): how the message
+ * What Harness-Studio learned about how to chat with one desktop app, kept in the data dir (desktop-profiles.json): how the message
  * box was found, how a message is sent, how long the app is quiet when its reply is done, and hints for the model picker, the
  * effort control and the new-chat control. Nothing in it is a secret and nothing in it is per-app code: it is only what a
  * calibration saw. Delete an entry (or the file) and the app is calibrated again on the next Connect.
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { InputSignature } from "./heuristics.js";
+import { namesSend, type InputSignature } from "./heuristics.js";
 
 export interface ControlHint {
   /** UIA control type of the control that opens the popup (ComboBox, Button, MenuItem…). */
@@ -27,12 +27,16 @@ export interface DesktopProfile {
   /** Only when learned from the UI or given as data in app-registry.json; never guessed. */
   newChatShortcut: string | null;
   newChatButton?: ControlHint;
-  /** THE-VEL's own chat in this app (harness-chat.ts). */
+  /** Harness-Studio's own chat in this app (harness-chat.ts). */
   chat?: { marker: string; anchors: string[]; folder?: string };
   modelPicker?: ControlHint;
   effortControl?: ControlHint;
   /** The models the app's picker listed when it was last read. */
   models?: Array<{ id: string; label: string; usable: boolean; lockedReason?: string; selected?: boolean; effortLevels?: string[] }>;
+  /** Models the app could not use, and when that was seen: not tried again for a day. */
+  badModels?: Record<string, number>;
+  /** The model that took over from one that could not be used (its name as the app's control shows it): chosen straight away next time. */
+  insteadOf?: { from: string; model: { id: string; label: string } };
   /** Largest message that went in whole, when one was tried. */
   maxInputChars?: number | null;
   calibratedAt: number;
@@ -55,6 +59,11 @@ export class ProfileStore {
     try {
       const loaded = JSON.parse(fs.readFileSync(file, "utf8")) as FileShape;
       if (loaded.version === 1 && typeof loaded.profiles === "object" && loaded.profiles !== null) this.data = loaded;
+      // Earlier versions could store a toolbar button ("Plugins", "Build", "Run command") as the send button: forgotten, so the
+      // app's real one is looked for again.
+      for (const p of Object.values(this.data.profiles)) {
+        if (p.send.method === "button" && p.send.button !== undefined && p.send.button.name.trim() !== "" && !namesSend(p.send.button.name)) p.send = { method: "enter" };
+      }
     } catch { /* none yet, or unreadable: calibrated again */ }
   }
 

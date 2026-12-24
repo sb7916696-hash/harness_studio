@@ -1,6 +1,6 @@
 # The bridge, session naming, and model and effort choice
 
-OpenClaw is the routing brain; THE-VEL (the harness) is the head that owns every tool call and file write. For the user they are one system.
+OpenClaw is the routing brain; Harness-Studio (the harness) is the head that owns every tool call and file write. For the user they are one system.
 Everything below is worked out by the system itself from the apps' own listings and help, the benchmark module and a generic name analysis:
 nothing needs a hand-written per-app or per-model list.
 
@@ -39,7 +39,7 @@ The Live tab's "Recent routing" shows the title; the decision log keeps `title`,
 
 What a task needs is read from the request (`taskNeedsOf`: file names and file words, terminal words, URLs, attachments, length). A CLI agent's
 capabilities (`CliControl.capabilities`) say files and terminal are its own only when its way in is an acting mode AND direct access is allowed;
-otherwise it is used in text-command mode (`cli-text.ts`) and THE-VEL does every file and command.
+otherwise it is used in text-command mode (`cli-text.ts`) and Harness-Studio does every file and command.
 
 In bridge mode, for every transport that uses the `<tool_call>` text protocol:
 

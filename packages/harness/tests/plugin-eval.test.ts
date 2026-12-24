@@ -115,7 +115,7 @@ describe("plugin eval", () => {
     expect(fs.existsSync(path.join(out, "aggregate-result.json"))).toBe(true);
     expect(fs.existsSync(path.join(out, "report.html"))).toBe(true);
     const report = fs.readFileSync(path.join(out, "report.html"), "utf-8");
-    expect(report).toContain("THE-VEL plugin eval");
+    expect(report).toContain("Harness-Studio plugin eval");
     expect(report).toContain("basic");
   });
 

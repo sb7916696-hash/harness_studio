@@ -1,7 +1,7 @@
 /**
  * Applications, providers and models, tracked SEPARATELY and joined only here.
  *
- *  - an APPLICATION is something THE-VEL can reach (a CLI agent, a desktop app, a local inference server, the direct provider API);
+ *  - an APPLICATION is something Harness-Studio can reach (a CLI agent, a desktop app, a local inference server, the direct provider API);
  *  - a PROVIDER is who serves the weights (anthropic, openrouter, a local llama-server...);
  *  - a MODEL EXPOSURE is one model as ONE application actually exposes it: the same model id listed by two apps is two rows.
  *
@@ -168,7 +168,7 @@ export function buildExposure(i: ExposureInputs): Exposure {
     apps.set("openclaw-gateway", { appId: "openclaw-gateway", name: "OpenClaw Gateway", kind: "gateway", installed: true, path: null, version: null, connectability: g.reachable ? "CONNECTED" : "UNCONNECTABLE", connectabilityNote: g.reachable ? g.targets.length + " agent target(s)." : g.error ?? "not reachable", connectionMethod: g.reachable ? "OFFICIAL-API" : null, modelSelection: { supported: false, basis: "the Gateway picks the model behind each target" }, effortLevels: [], inspection: null, modelCount: g.targets.length });
   }
   if (i.providers.some((p) => p.configured && p.models.length > 0)) {
-    apps.set("direct-api", { appId: "direct-api", name: "THE-VEL direct provider API", kind: "direct-api", installed: true, path: null, version: null, connectability: "CONNECTED", connectabilityNote: "Provider keys in the vault: the harness calls those providers' official APIs itself.", connectionMethod: "OFFICIAL-API", modelSelection: { supported: true, basis: "each API request carries the model id" }, effortLevels: [], inspection: null, modelCount: 0 });
+    apps.set("direct-api", { appId: "direct-api", name: "Harness-Studio direct provider API", kind: "direct-api", installed: true, path: null, version: null, connectability: "CONNECTED", connectabilityNote: "Provider keys in the vault: the harness calls those providers' official APIs itself.", connectionMethod: "OFFICIAL-API", modelSelection: { supported: true, basis: "each API request carries the model id" }, effortLevels: [], inspection: null, modelCount: 0 });
   }
 
   // ---- models ----

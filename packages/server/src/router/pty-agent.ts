@@ -3,9 +3,9 @@
  * mode: Freebuff) driven through a hidden pseudo-terminal, the way tmux- and PTY-based harnesses
  * drive them (68 of the 238 harnesses in the awesome-cli-coding-agents list do this).
  *
- * THE-VEL starts the agent in a PTY, waits until its screen is quiet (ready), pastes the prompt in
+ * Harness-Studio starts the agent in a PTY, waits until its screen is quiet (ready), pastes the prompt in
  * the terminal's bracketed-paste mode and presses Enter, then reads what it prints until the screen
- * is quiet again, with the terminal's colour and cursor codes stripped, and takes THE-VEL commands
+ * is quiet again, with the terminal's colour and cursor codes stripped, and takes Harness-Studio commands
  * from it. The agent keeps its own tools here (nothing can switch them off), so this way is used
  * only for an agent the user gave direct file access, between a folder snapshot and a diff.
  */
@@ -17,8 +17,10 @@ import { COOKBOOK } from "../connectors/cookbook.js";
 import { launchSpec } from "../connectors/deps.js";
 import { renderTerminal } from "../connectors/runner.js";
 import { unwrapShim } from "../agents.js";
+import { quietPtyKill } from "../pty-kill.js";
 
 interface Pty {
+  pid?: number;
   onData(cb: (d: string) => void): void;
   onExit(cb: () => void): void;
   write(d: string): void;
@@ -38,7 +40,7 @@ export function stripTerminal(text: string): string {
 /** Words of a screen that asks the user to set the agent up, sign in or choose something. */
 export const SETUP_SCREEN = /\b(?:sign[ -]?in|log[ -]?in|login|authenticate|api key|choose (?:a|an|your)|select (?:a|an|your)|pick (?:a|an|your)|which provider|get started|set ?up|onboarding|trust (?:this|the) folder|do you trust)\b/i;
 
-/** A screen that offers a web page (a sign-in, key or download page): THE-VEL never answers it, because Enter there opens the browser. */
+/** A screen that offers a web page (a sign-in, key or download page): Harness-Studio never answers it, because Enter there opens the browser. */
 export const URL_OFFER = /https?:\/\/\S+[\s\S]*\b(?:open|visit|browser|authori[sz]e|sign|key|token|get)\b|\b(?:open|visit|browser|authori[sz]e|sign|key|token|get)\b[\s\S]*https?:\/\/\S+/i;
 
 /** A screen that is clearly waiting for a message: its last line ends in a prompt character, or it invites one in words. */
@@ -131,7 +133,7 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
       yield { type: "error", error: { kind: "network", detail: agentId + " exited in the terminal: " + stripTerminal(screen).trim().slice(-200) } };
       return;
     }
-    // A first-run, sign-in or provider-picker screen is the user's to answer, never THE-VEL's:
+    // A first-run, sign-in or provider-picker screen is the user's to answer, never Harness-Studio's:
     // pressing Enter there picks an option or opens a web page (cline opened openrouter.ai/models).
     const ready = stripTerminal(screen);
     if (SETUP_SCREEN.test(ready) || URL_OFFER.test(ready)) {
@@ -139,9 +141,9 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
       return;
     }
     // Fail closed: a screen that is not clearly waiting for a message gets nothing, not even Enter. The agent may be loading, or
-    // showing a menu in words THE-VEL does not know; a key pressed there can pick an option or open a web page.
+    // showing a menu in words Harness-Studio does not know; a key pressed there can pick an option or open a web page.
     if (!waitsForInput(ready)) {
-      yield { type: "error", error: { kind: "auth", detail: agentId + " did not show an input prompt, so THE-VEL sent it nothing; open it once in a terminal and finish its setup: " + ready.trim().replace(/\s+/g, " ").slice(-200) } };
+      yield { type: "error", error: { kind: "auth", detail: agentId + " did not show an input prompt, so Harness-Studio sent it nothing; open it once in a terminal and finish its setup: " + ready.trim().replace(/\s+/g, " ").slice(-200) } };
       return;
     }
     const before = screen.length;
@@ -162,7 +164,7 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
     await new Promise((r) => setTimeout(r, 4_000));
     if (!working()) {
       if (unsafe()) {
-        yield { type: "error", error: { kind: "auth", detail: agentId + " showed a setup or sign-in screen after the prompt was sent; THE-VEL pressed nothing more. Open it once in a terminal and finish its setup." } };
+        yield { type: "error", error: { kind: "auth", detail: agentId + " showed a setup or sign-in screen after the prompt was sent; Harness-Studio pressed nothing more. Open it once in a terminal and finish its setup." } };
         return;
       }
       pty.write("\r");
@@ -170,7 +172,7 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
     }
     if (!working()) {
       if (unsafe()) {
-        yield { type: "error", error: { kind: "auth", detail: agentId + " showed a setup or sign-in screen after the prompt was sent; THE-VEL typed nothing more. Open it once in a terminal and finish its setup." } };
+        yield { type: "error", error: { kind: "auth", detail: agentId + " showed a setup or sign-in screen after the prompt was sent; Harness-Studio typed nothing more. Open it once in a terminal and finish its setup." } };
         return;
       }
       // One line, typed: newlines would send it early.
@@ -190,9 +192,9 @@ export async function* ptyAgentStream(agentId: string, command: { file: string; 
     for (const call of calls) yield { type: "tool-call", id: "pty_" + crypto.randomUUID().slice(0, 12), name: call.name, argsDelta: JSON.stringify(call.args) };
     yield { type: "finish", reason: calls.length > 0 ? "tool_use" : "stop" };
   } finally {
-    try {
-      pty.kill();
-    } catch { /* gone */ }
+    // The tree ends first (Windows) and node-pty's console-list helper stays off: it printed "AttachConsole failed" because the
+    // server has no console of its own (pty-kill.ts).
+    quietPtyKill(pty);
     sandbox.dispose();
   }
 }

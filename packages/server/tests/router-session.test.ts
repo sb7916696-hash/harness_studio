@@ -1,6 +1,6 @@
 /**
- * THE-VEL is the head: a session on "Universal Router · Auto" picks a model per prompt, the
- * model only says what to do, and THE-VEL runs every tool itself. Stand-in models: no network.
+ * Harness-Studio is the head: a session on "Universal Router · Auto" picks a model per prompt, the
+ * model only says what to do, and Harness-Studio runs every tool itself. Stand-in models: no network.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -40,7 +40,7 @@ const replyText = (d: { messages: Array<{ role: string; blocks: Array<{ kind: st
   d.messages.filter((m) => m.role === "assistant").flatMap((m) => m.blocks).filter((b) => b.kind === "text").map((b) => b.text).join("");
 
 describe("agy's forced reply shape", () => {
-  it("turns structured_output into THE-VEL tool calls", () => {
+  it("turns structured_output into Harness-Studio tool calls", () => {
     // The shape agy 1.x printed for real with --output-format json --json-schema.
     const raw = JSON.stringify({ status: "SUCCESS", response: "Write(...)", structured_output: { text: "Writing it.", tool_calls: [{ arguments: { content: "hi", file_path: "hello.txt" }, name: "Write" }] } });
     expect(parseStructured(raw)).toEqual({ text: "Writing it.", calls: [{ name: "Write", args: { content: "hi", file_path: "hello.txt" } }] });
@@ -70,8 +70,8 @@ describe("model size from its name", () => {
   });
 });
 
-describe("a session on the router: the model commands, THE-VEL acts", () => {
-  it("a direct model asks for a Write and THE-VEL writes the file", async () => {
+describe("a session on the router: the model commands, Harness-Studio acts", () => {
+  it("a direct model asks for a Write and Harness-Studio writes the file", async () => {
     const app = makeTestApp();
     apps.push(app);
     const model = app.registerProvider([
@@ -82,15 +82,15 @@ describe("a session on the router: the model commands, THE-VEL acts", () => {
     noAgents(app);
     const id = await session(app);
     const detail = await turn(app, id, "create a file hello.js that prints hi");
-    // THE-VEL ran the tool: the file is on disk, and the model was given the result.
+    // Harness-Studio ran the tool: the file is on disk, and the model was given the result.
     expect(fs.readFileSync(path.join(app.workspace, "hello.js"), "utf8")).toBe("console.log('hi')\n");
     expect(replyText(detail)).toContain("Created hello.js.");
     expect(model.requests.length).toBe(2);
     expect(JSON.stringify(model.requests[1]!.messages)).toContain("tool_result");
-    // The model was offered THE-VEL's tools.
+    // The model was offered Harness-Studio's tools.
     expect(model.requests[0]!.tools?.some((t) => t.name === "Write")).toBe(true);
-    // THE-VEL's own system prompt reached the model, with the part written for this prompt.
-    expect(model.requests[0]!.system).toContain("You are THE-VEL");
+    // Harness-Studio's own system prompt reached the model, with the part written for this prompt.
+    expect(model.requests[0]!.system).toContain("You are Harness-Studio");
     // …and the task part goes with the prompt, so the system prompt stays the same between calls (caching).
     expect(model.requests[0]!.system).not.toMatch(/# This task/);
     expect(JSON.stringify(model.requests[0]!.messages)).toMatch(/# This task[^"]*Kind: new feature/);
@@ -200,7 +200,7 @@ describe("a session on the router: the model commands, THE-VEL acts", () => {
     expect(saved[0]!.handoff.reason).toMatch(/RATE_LIMITED/);
   }, 60_000);
 
-  it("a CLI model in text-command mode writes a command, and THE-VEL runs it", async () => {
+  it("a CLI model in text-command mode writes a command, and Harness-Studio runs it", async () => {
     const app = makeTestApp();
     apps.push(app);
     app.ctx.modelRouter.setSource({ direct: async () => [], allowPaid: () => false });
@@ -211,7 +211,7 @@ describe("a session on the router: the model commands, THE-VEL acts", () => {
     pool.hooks.list = async (agentId: string) => (agentId === "antigravity-cli" ? [{ agentId, modelId: "gemini-3.8-flash-medium", label: "Gemini Flash", access: "login", tier: "fast", quotaGroup: "g", contextWindow: null, tools: true, reasoning: null, released: null }] : []);
     app.ctx.modelPool.setBudget({ autoVerify: false });
     await app.ctx.modelPool.refresh(["antigravity-cli"]);
-    // Only an agent THE-VEL has connected itself takes part: here, as if it had found this way.
+    // Only an agent Harness-Studio has connected itself takes part: here, as if it had found this way.
     const way = { id: "--mode plan · <tool_call> text · prompt inline", args: ["-p", "{prompt}", "--mode", "plan"], inline: true, structured: false };
     app.ctx.connections.set({ agentId: "antigravity-cli", name: "agy", agentVersion: "1", state: "connected", transport: "CLI-HEADLESS", way, handshakeOk: true, hasUsableQuota: true, answeredModel: null, note: "", tried: [], at: Date.now() });
     const prompts: string[] = [];
@@ -223,8 +223,8 @@ describe("a session on the router: the model commands, THE-VEL acts", () => {
     const id = await session(app);
     const detail = await turn(app, id, "fix the typo in README.md");
     expect(fs.readFileSync(path.join(app.workspace, "made-by-thevel.txt"), "utf8")).toBe("ok");
-    // Read-only for the agent; THE-VEL's tools in the prompt, and the result of its Write in the next one.
-    expect(prompts[0]).toMatch(/^read :: You are the brain inside THE-VEL/);
+    // Read-only for the agent; Harness-Studio's tools in the prompt, and the result of its Write in the next one.
+    expect(prompts[0]).toMatch(/^read :: You are the brain inside Harness-Studio/);
     expect(prompts[0]).toContain("- Write(");
     expect(prompts[1]).toMatch(/RESULT \(ok\)/);
     expect(replyText(detail)).toContain("Done: the file is there.");

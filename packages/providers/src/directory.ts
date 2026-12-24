@@ -53,7 +53,7 @@ export const PROVIDER_DIRECTORY: DirectoryProvider[] = [
   { id: "portkey", name: "Portkey", baseUrl: "https://api.portkey.ai/v1", category: "gateway", keyUrl: "https://app.portkey.ai/api-keys" },
   { id: "aihubmix", name: "AIHubMix", baseUrl: "https://aihubmix.com/v1", category: "gateway", keyUrl: "https://aihubmix.com/token" },
   { id: "poe", name: "Poe", baseUrl: "https://api.poe.com/v1", category: "gateway", keyUrl: "https://poe.com/api_key" },
-  { id: "opencode-zen", name: "OpenCode Zen", baseUrl: "https://opencode.ai/zen/v1", category: "gateway", keyUrl: "https://opencode.ai/auth" },
+  { id: "opencode", name: "OpenCode", baseUrl: "https://opencode.ai/zen/v1", category: "gateway", keyUrl: "https://opencode.ai/auth" },
   // Regional
   { id: "dashscope", name: "Alibaba Qwen (DashScope)", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", category: "regional", keyUrl: "https://bailian.console.alibabacloud.com" },
   { id: "qianfan", name: "Baidu Qianfan", baseUrl: "https://qianfan.baidubce.com/v2", category: "regional", keyUrl: "https://console.bce.baidu.com/qianfan" },

@@ -40,6 +40,27 @@ export interface VaultStatus {
 
 export { defaultDataDir };
 
+/**
+ * Provider keys that moved to a new id. A key stored under the old id keeps
+ * working: reads fall back to it, and the provider list treats it as present.
+ * Only fixed, first-party aliases belong here, never one settings file names,
+ * so a repository cannot redirect another provider's key.
+ */
+const PROVIDER_KEY_ALIASES: Record<string, readonly string[]> = {
+  "provider:opencode": ["provider:opencode-zen"],
+};
+
+/** Every key id a provider may be stored under, newest first. */
+export function providerKeyIds(keyId: string): string[] {
+  return [keyId, ...(PROVIDER_KEY_ALIASES[keyId] ?? [])];
+}
+
+/** True when any of the ids a provider may use holds a key. */
+export function hasProviderKey(keyIds: Iterable<string>, keyId: string): boolean {
+  const ids = new Set(keyIds);
+  return providerKeyIds(keyId).some((id) => ids.has(id));
+}
+
 export class Vault {
   private readonly dataDir: string;
   private readonly keyring: SecretStore | null;
@@ -113,6 +134,14 @@ export class Vault {
 
   /** Reads a secret for outbound adapter calls only. */
   async read(keyId: string): Promise<string | null> {
+    for (const id of providerKeyIds(keyId)) {
+      const secret = await this.readOne(id);
+      if (secret !== null) return secret;
+    }
+    return null;
+  }
+
+  private async readOne(keyId: string): Promise<string | null> {
     if (this.keyring !== null) {
       const secret = await this.keyring.read(keyId);
       if (secret !== null) return secret;

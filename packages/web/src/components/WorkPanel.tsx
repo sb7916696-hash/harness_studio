@@ -8,15 +8,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { BrowserSearchState, BrowserSelection } from "@harness-studio/shared";
+import type { BrowserSelection } from "@harness-studio/shared";
 import { api } from "../lib/api";
 import { errorText, useApp, type WorkPanelTab } from "../store/app";
 import { Icon, type IconName } from "./icons";
 import { IconButton, Skeleton } from "./primitives";
 import { SelectionCard } from "./BrowserSelectionCard";
+import { FilesPanel } from "./FilesPanel";
 import { AnnotationLayer, renderAnnotated, type DrawTool, type Mark } from "./BrowserAnnotations";
 
 const TABS: Array<{ key: WorkPanelTab; label: string; icon: IconName }> = [
+  { key: "files", label: "Files", icon: "folder" },
   { key: "terminal", label: "Terminal", icon: "terminal" },
   { key: "browser", label: "Browser", icon: "globe" },
 ];
@@ -203,6 +205,7 @@ export function WorkPanel() {
         </div>
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden">
+        {opened.has("files") && <FilesPanel visible={panel === "files"} />}
         {opened.has("terminal") &&
           shells.map((shell) => <TerminalView key={shell} visible={panel === "terminal" && shell === activeShell} />)}
         {opened.has("browser") && <BrowserView visible={panel === "browser"} />}
@@ -380,7 +383,6 @@ function BrowserView({ visible }: { visible: boolean }) {
   const [known, setKnown] = useState(false);
   const addressBox = useRef<HTMLInputElement | null>(null);
   const [tabs, setTabs] = useState<Array<{ id: string; url: string | null; title: string | null; active: boolean }>>([]);
-  const [search, setSearch] = useState<BrowserSearchState | null>(null);
   const [title, setTitle] = useState("");
   const [frame, setFrame] = useState(0);
   const [size, setSize] = useState({ width: 1280, height: 800 });
@@ -409,40 +411,75 @@ function BrowserView({ visible }: { visible: boolean }) {
     setLoading(status.loading);
     setTabs(status.tabs);
     setTitle(status.title ?? "");
-    setSize({ width: status.width, height: status.height });
+    setSize((prev) => (prev.width === status.width && prev.height === status.height ? prev : { width: status.width, height: status.height }));
+    // The screenshot only changes when the page did, so the image is not re-fetched on every poll.
+    setFrame(status.revision);
     if (status.url !== null && !editing.current) setAddress(status.url);
   }, []);
+
+  // Chromium starts as soon as the panel is shown, so the first address does not wait on a cold browser.
+  useEffect(() => {
+    if (visible) void api.browserPrewarm().catch(() => undefined);
+  }, [visible]);
+
+  // Keeps the page's viewport at the panel's own shape, so the screenshot fills it edge to edge (no bars).
+  const surfaceBox = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const node = surfaceBox.current;
+    if (node === null || typeof ResizeObserver === "undefined") return;
+    let timer = 0;
+    const push = (): void => {
+      const width = Math.round(node.clientWidth);
+      const height = Math.round(node.clientHeight);
+      if (width < 40 || height < 40) return;
+      // A phone-sized panel still gets a readable desktop layout; the page is scaled down to fit.
+      const target = width < 720 ? { width: 720, height: Math.round((720 * height) / width) } : { width, height };
+      void api.browserResize(target.width, target.height)
+        .then(() => api.browserStatus())
+        .then(applyStatus)
+        .catch(() => undefined);
+    };
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(push, 180);
+    });
+    observer.observe(node);
+    push();
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [visible]);
 
   // The agent drives the same page, so the view follows it while visible.
   useEffect(() => {
     if (!visible) return;
+    let cancelled = false;
+    let timer = 0;
     const tick = (): void => {
       api
         .browserStatus()
         .then((status) => {
-          if (drawingRef.current) return;
+          if (cancelled || drawingRef.current) return;
           applyStatus(status);
-          if (status.open) setFrame((value) => value + 1);
+          // Fast while the page is moving, calmer while it sits still (the frame itself is cached: this only
+          // reads state). A panel the user cannot see polls slowly so it costs nothing in the background.
+          const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+          timer = window.setTimeout(tick, hidden ? 1500 : status.loading ? 150 : 450);
         })
-        .catch(() => setKnown(true));
+        .catch(() => {
+          if (cancelled) return;
+          setKnown(true);
+          timer = window.setTimeout(tick, 1200);
+        });
     };
     tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [visible, applyStatus]);
-
-  // The engine list and preference load once the panel is first shown.
-  useEffect(() => {
-    if (!visible || search !== null) return;
-    api.browserSearchState().then(setSearch).catch(() => undefined);
-  }, [visible, search]);
-
-  const chooseEngine = (id: string): void => {
-    api
-      .browserSetSearch({ preferred: id === "" ? null : id })
-      .then(setSearch)
-      .catch((failure: unknown) => setError(errorText(failure)));
-  };
 
   /** `navigation`: the page changes, so the panel shows that it is loading until the answer comes. */
   const run = (work: Promise<Awaited<ReturnType<typeof api.browserStatus>>>, navigation = false): void => {
@@ -453,7 +490,6 @@ function BrowserView({ visible }: { visible: boolean }) {
       .then((status) => {
         applyStatus(status);
         setNotice(status.navigation?.notice ?? null);
-        setFrame((value) => value + 1);
       })
       .catch((failure: unknown) => setError(errorText(failure)))
       .finally(() => {
@@ -606,24 +642,6 @@ function BrowserView({ visible }: { visible: boolean }) {
         />
         {busy && <span className="shrink-0 animate-pulse font-mono text-[10px] text-accent" data-testid="browser-loading" role="status">Loading…</span>}
         {title !== "" && <span className="hidden max-w-[240px] truncate font-mono text-[10px] text-faint md:inline">{title}</span>}
-        {search !== null && (
-          <select
-            value={search.config.preferred ?? ""}
-            onChange={(event) => chooseEngine(event.target.value)}
-            className="h-6 max-w-[110px] shrink-0 rounded-sm border border-line bg-surface-2 px-1 font-mono text-[10px] text-muted outline-none focus:border-accent"
-            data-testid="browser-engine"
-            aria-label="Preferred search engine"
-            title="Search engine for words typed in the address bar. Engines that show a bot check are skipped for a while."
-          >
-            <option value="">Auto</option>
-            {search.engines.map((engine) => (
-              <option key={engine.id} value={engine.id}>
-                {engine.label}
-                {search.health[engine.id] !== undefined ? " (paused)" : ""}
-              </option>
-            ))}
-          </select>
-        )}
       </div>
       {isOpen && tabs.length > 0 && (
         <div className="flex h-6 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-1" data-testid="browser-tabs" role="tablist">
@@ -653,7 +671,8 @@ function BrowserView({ visible }: { visible: boolean }) {
         </div>
       )}
       <div
-        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-1 outline-none focus:ring-1 focus:ring-accent/50"
+        ref={surfaceBox}
+        className="relative flex min-h-0 flex-1 items-stretch justify-stretch overflow-hidden bg-canvas outline-none focus:ring-1 focus:ring-accent/50"
         tabIndex={0}
         data-testid="browser-surface"
         onWheel={(event) => {
@@ -676,7 +695,11 @@ function BrowserView({ visible }: { visible: boolean }) {
           else run(api.browserAction({ action: "press", key: event.key }));
         }}
       >
-        {busy && <div aria-hidden className="absolute inset-x-0 top-0 z-30 h-0.5 animate-pulse bg-accent motion-reduce:animate-none" data-testid="browser-progress" />}
+        {busy && (
+          <div aria-hidden className="pointer-events-none absolute inset-0 z-20 bg-canvas/20 motion-reduce:bg-transparent" data-testid="browser-veil">
+            <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-accent motion-reduce:animate-none" data-testid="browser-progress" />
+          </div>
+        )}
         {isOpen ? (
           <img
             ref={image}
@@ -685,7 +708,7 @@ function BrowserView({ visible }: { visible: boolean }) {
             alt={title !== "" ? "Page: " + title : "Browser page"}
             draggable={false}
             className={
-              "max-h-full max-w-full object-contain " +
+              "h-full w-full object-fill select-none " +
               (picking ? "cursor-crosshair" : "cursor-pointer")
             }
             data-testid="browser-frame"
@@ -698,13 +721,17 @@ function BrowserView({ visible }: { visible: boolean }) {
             }}
           />
         ) : !known || busy ? (
-          <div className="w-full max-w-[420px] self-center px-4">
-            <Skeleton label={busy ? "Starting the browser and loading the page…" : "Checking the browser…"} rows={4} testId="browser-skeleton" />
+          <div className="flex h-full w-full items-center justify-center px-4">
+            <div className="w-full max-w-[420px]">
+              <Skeleton label={busy ? "Starting the browser and loading the page…" : "Checking the browser…"} rows={4} testId="browser-skeleton" />
+            </div>
           </div>
         ) : (
-          <div className="self-center px-4 text-center text-[11px] leading-5 text-faint" data-testid="browser-empty">
-            Type an address or words to search for above, then press Enter. The agent uses this same browser, and you can watch and take over at any time. It is
-            UNIVERSAL-HARNESS's own browser: your browser and its sign-ins are never used.
+          <div className="flex h-full w-full items-center justify-center px-4">
+            <div className="max-w-md text-center text-[11px] leading-5 text-faint" data-testid="browser-empty">
+              Type an address or words to search for above, then press Enter. The agent uses this same browser, and you can watch and take over at any time. It is
+              Harness-Studio's own browser: your browser and its sign-ins are never used.
+            </div>
           </div>
         )}
 

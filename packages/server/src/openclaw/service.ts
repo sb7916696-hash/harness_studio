@@ -6,6 +6,7 @@
  * permission checks, and nothing here can grant a permission.
  */
 import type { ModelCandidate } from "../router/models.js";
+import { looksAmbiguous } from "../router/ambiguity.js";
 import type { Rating } from "../router/rate.js";
 import { isStartingError, openClawDecide, toWireCandidates, type BrainResult } from "./brain.js";
 import { globalRedactor } from "../vault/redactor.js";
@@ -46,6 +47,8 @@ export interface OpenClawServiceDeps {
   /** While the Gateway says the agent is still starting: how long the warm-up keeps polling (default 3 min) and the first pause (default 1 s, doubling to 10 s). */
   startingMaxMs?: number;
   startingBackoffMs?: number;
+  /** Nothing listening at all (connection refused): how long the warm-up waits for the port to open before giving up (default 45 s). */
+  refusedMaxMs?: number;
 }
 
 export const COLD_START_TIMEOUT_MS = 90_000;
@@ -55,8 +58,17 @@ const WARMING_NOTE = "OpenClaw brain is warming up (warming_up: the model server
 export const WARM_UP_TIMEOUT_MS = 90_000;
 /** The Gateway answers HTTP 400 "has not completed startup inspection" for about a minute after it starts. */
 export const STARTING_MAX_MS = 180_000;
+/** A port that refuses connections for this long has nothing booting behind it: the Gateway listens within seconds of starting. */
+export const REFUSED_MAX_MS = 45_000;
 export const STARTING_BACKOFF_MS = 1_000;
 const STARTING_BACKOFF_CAP_MS = 10_000;
+/**
+ * After a warm-up gave up because the Gateway could not be reached at all (no local brain installed, or `npm start`
+ * without `npm run stack`), the next automatic try waits: 5 min, doubling, up to an hour. Without this every
+ * prompt and every autopilot pass started another poll against a port nothing is listening on.
+ */
+const WARM_RETRY_BASE_MS = 5 * 60_000;
+const WARM_RETRY_CAP_MS = 60 * 60_000;
 
 /** OpenClaw's one-off model task tool, and how long one judgment may take on a CPU. */
 export const JUDGE_TOOL = "llm-task";
@@ -128,6 +140,9 @@ export class OpenClawService {
   private warm: OpenClawStatus["warmUp"] = null;
   private warming: Promise<void> | null = null;
   private warmedUrl = "";
+  /** Until when an unreachable Gateway is not polled again automatically (0 = no back-off). */
+  private nextWarmAt = 0;
+  private warmGiveUps = 0;
   /** The longer first-call deadline is used once per warm-up. */
   private coldAllowanceSpent = false;
   /** When a real prompt last got a decision (a warm-up does not count: it can answer while the first real call is still cold). */
@@ -155,10 +170,21 @@ export class OpenClawService {
    * No-op when the brain is off, or when this address is already warm or being warmed.
    */
   warmUp(opts: { rewarm?: boolean } = {}): Promise<void> {
-    const s = this.settings();
-    if (!s.enabled || !s.useBrain) return Promise.resolve();
+    const run = async (): Promise<void> => {
+      const s = this.settings();
+      if (!s.enabled || !s.useBrain) return;
+      if (this.warming !== null) return this.warming;
+      if (this.warm?.state === "ok" && this.warmedUrl === s.baseUrl) return;
+      // Backing off after the Gateway was unreachable: no new poll until the wait is over (a settings change or a new token clears it).
+      if (opts.rewarm !== true && this.now() < this.nextWarmAt) return;
+      await this.warmLoop(s, opts);
+    };
+    return run();
+  }
+
+  private async warmLoop(s: OpenClawSettings, opts: { rewarm?: boolean }): Promise<void> {
     if (this.warming !== null) return this.warming;
-    if (this.warm?.state === "ok" && this.warmedUrl === s.baseUrl) return Promise.resolve();
+    if (this.warm?.state === "ok" && this.warmedUrl === s.baseUrl) return;
     this.warmedUrl = s.baseUrl;
     this.coldAllowanceSpent = false;
     const started = this.now();
@@ -170,7 +196,18 @@ export class OpenClawService {
       const maxMs = this.deps.startingMaxMs ?? STARTING_MAX_MS;
       let pause = this.deps.startingBackoffMs ?? STARTING_BACKOFF_MS;
       let attempts = 0;
+      // When the port started refusing connections in this run (null while the Gateway has answered at all).
+      let refusedSince: number | null = null;
+      const refusedMaxMs = this.deps.refusedMaxMs ?? REFUSED_MAX_MS;
       try {
+        // No token, no Gateway: polling an address that cannot authorize us would only retry for
+        // minutes and log a failure in front of every prompt. Checked inside the run (not before
+        // it starts) so a second caller sees `warming` at once instead of racing the token read.
+        if ((await this.token()) === null) {
+          this.warm = null;
+          if (this.warmedUrl === s.baseUrl) this.warmedUrl = "";
+          return;
+        }
         for (;;) {
           attempts++;
           try {
@@ -182,6 +219,8 @@ export class OpenClawService {
               if (e instanceof DecisionWireError && e.code === "unavailable") throw e;
             }
             this.warm = { state: "ok", at: this.now(), latencyMs: this.now() - started };
+            this.nextWarmAt = 0;
+            this.warmGiveUps = 0;
             return;
           } catch (err) {
             const message = String((err as Error)?.message ?? err).slice(0, 300);
@@ -194,9 +233,24 @@ export class OpenClawService {
               return;
             }
             const waited = this.now() - started;
-            if (waited >= maxMs) {
-              this.warm = { state: "failed", at: this.now(), latencyMs: waited, error: (cold ? "The model was still warming up after " : "The Gateway's brain agent was still starting after ") + Math.round(waited / 1000) + " s: " + message };
-              this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message);
+            // Nothing listening at all (connection refused): the Gateway may still be booting, but it listens within seconds of
+            // starting; waiting the full startup budget for a port nothing opens only delays routing on the rules.
+            const nothingListening = !cold && err instanceof OpenClawError && err.kind === "network";
+            if (nothingListening) refusedSince ??= this.now();
+            else refusedSince = null;
+            const refusedFor = nothingListening && refusedSince !== null ? this.now() - refusedSince : 0;
+            if (waited >= maxMs || refusedFor >= refusedMaxMs) {
+              const gaveUpRefused = refusedFor >= refusedMaxMs && waited < maxMs;
+              this.warm = { state: "failed", at: this.now(), latencyMs: waited, error: gaveUpRefused ? "Nothing is listening at " + s.baseUrl + " after " + Math.round(refusedFor / 1000) + " s: " + message : (cold ? "The model was still warming up after " : "The Gateway's brain agent was still starting after ") + Math.round(waited / 1000) + " s: " + message };
+              // Nothing listening at all: wait longer before the next automatic try instead of polling again on every prompt.
+              if (nothingListening) {
+                this.warmGiveUps += 1;
+                const wait = Math.min(WARM_RETRY_CAP_MS, WARM_RETRY_BASE_MS * 2 ** Math.min(4, this.warmGiveUps - 1));
+                this.nextWarmAt = this.now() + wait;
+                this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message + " (the Gateway at " + s.baseUrl + " is not answering; rules and your provider key route meanwhile, next try in " + Math.round(wait / 60_000) + " min)");
+              } else {
+                this.deps.log?.("warn", "OpenClaw warm-up gave up: " + message);
+              }
               return;
             }
             if (this.warm?.state !== "starting") this.deps.log?.("warn", cold ? "OpenClaw brain is warming up (the model did not answer in time); polling." : "OpenClaw brain is still starting (the Gateway has not finished its startup inspection); polling.");
@@ -235,6 +289,9 @@ export class OpenClawService {
     if (!check.ok) throw new OpenClawError("config", check.reason);
     const doc = this.deps.readUser();
     this.deps.writeUser({ ...doc, openclaw: next });
+    // A changed address or switch is a fresh start: no back-off from an earlier unreachable Gateway.
+    this.nextWarmAt = 0;
+    this.warmGiveUps = 0;
     // A caller that is about to store a token passes warm: false and calls warmUp() itself once the token is in the vault.
     if (opts.warm !== false && next.enabled && next.useBrain && this.deps.warmUpOnStart !== false) void this.warmUp();
     return next;
@@ -249,6 +306,11 @@ export class OpenClawService {
   async setToken(secret: string): Promise<void> {
     if (secret !== "") globalRedactor.addSecret(secret);
     await this.deps.vault.write(OPENCLAW_KEY_ID, secret);
+    // A new token (the Gateway was just configured or restarted): allow an immediate warm-up again.
+    this.nextWarmAt = 0;
+    this.warmGiveUps = 0;
+    this.warmedUrl = "";
+    if (this.warm?.state === "failed") this.warm = null;
   }
 
   async clearToken(): Promise<boolean> {
@@ -382,13 +444,18 @@ export class OpenClawService {
       this.answeredAt = this.now();
       this.lastFailureUnreachable = false;
       this.coldReported = false;
+      this.nextWarmAt = 0;
+      this.warmGiveUps = 0;
       if (this.warm?.state !== "ok") this.warm = { state: "ok", at: this.now(), latencyMs: result.latencyMs };
       this.lastResult = result;
       const d = result.decision;
       this.lastDecision = { at: this.now(), latencyMs: result.latencyMs, intent: d.intent, level: d.level, decision: d.decision, reason: d.reason };
+      // "Needs information" asks the user and runs nothing: only when the request text itself reads as vague or
+      // contradictory (router/ambiguity.ts). A model misreading a plain instruction must not stop the turn.
+      const unclearIgnored = d.decision === "needs_information" && !looksAmbiguous(input.prompt);
       const advice: BrainAdvice = {
-        note: "OpenClaw brain (" + result.latencyMs + " ms): " + d.intent + ", " + d.level + ", " + d.decision + " (" + d.reason + ")" + (d.decision === "refuse" ? "; advisory only, the router still tries" : d.decision === "needs_information" ? "; asking you before anything runs (say \"just do it\" to skip)" : ""),
-        ...(d.decision === "needs_information" ? { needsInformation: { reason: d.reason } } : {}),
+        note: "OpenClaw brain (" + result.latencyMs + " ms): " + d.intent + ", " + d.level + ", " + d.decision + " (" + d.reason + ")" + (d.decision === "refuse" ? "; advisory only, the router still tries" : d.decision === "needs_information" ? "; asking you before anything runs (say \"just do it\" to skip)" : "") + (unclearIgnored ? "; unclear label ignored: the request reads clearly" : ""),
+        ...(d.decision === "needs_information" && !unclearIgnored ? { needsInformation: { reason: d.reason } } : {}),
       };
       if ((result.facts.level === "easy" || result.facts.level === "medium" || result.facts.level === "hard") && result.facts.level !== input.rating.level) {
         advice.rating = { level: result.facts.level, confidence: 0.8, why: ["OpenClaw brain: " + d.intent] };
@@ -397,11 +464,20 @@ export class OpenClawService {
       return advice;
     } catch (err) {
       this.fallbacks++;
-      if (isStartingError(err)) {
+      // "Still starting" is only a promise that something is polling for the Gateway to come up. With the
+      // warm-up switched off nothing ever will, so an unreachable Gateway is a real failure there and its
+      // cause (unreachable, timeout) is recorded like any other.
+      if (isStartingError(err) && this.deps.warmUpOnStart !== false) {
         // Not an error of the brain: the Gateway is still starting its agent. Poll in the background; this prompt uses the rules.
         const detail = String((err as Error).message).slice(0, 300);
-        if (this.deps.warmUpOnStart !== false && this.warming === null) { this.warm = null; this.warmedUrl = ""; void this.warmUp(); }
-        else if (this.warming === null) this.warm = { state: "starting", at: this.now(), since: started, attempts: 1, error: detail };
+        if (this.warming === null) {
+          // A warm-up that already gave up on an unreachable Gateway is not restarted on every prompt: the back-off decides.
+          if (this.now() < this.nextWarmAt) {
+            const left = Math.max(1, Math.round((this.nextWarmAt - this.now()) / 60_000));
+            return { note: "OpenClaw brain unavailable (the Gateway at " + s.baseUrl + " is not answering; next try in about " + left + " min): rule-based routing used" };
+          }
+          this.warm = null; this.warmedUrl = ""; void this.warmUp();
+        } else this.warm = { state: "starting", at: this.now(), since: started, attempts: 1, error: detail };
         return { note: STARTING_NOTE };
       }
       // The plugin's own record (when it wrote one for this request) is more exact than the host reason.

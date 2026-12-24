@@ -44,7 +44,7 @@ describe("name analysis", () => {
   });
 
   it("a benchmark score or the user's override beats the name, and MAX/EXTRA come only from those", () => {
-    expect(deriveLevel({ modelId: "gemini-2.5-flash" }, { score: () => 90 })).toMatchObject({ level: "extra", basis: "benchmark" });
+    expect(deriveLevel({ modelId: "gemini-2.5-flash" }, { score: () => 97 })).toMatchObject({ level: "extra", basis: "benchmark" });
     expect(deriveLevel({ modelId: "gemini-2.5-flash" }, { override: () => "max" })).toMatchObject({ level: "max", basis: "override" });
   });
 

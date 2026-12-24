@@ -1,4 +1,4 @@
-# THE-VEL desktop driver (Windows UI Automation). One persistent process, line-delimited JSON on stdin/stdout.
+# Harness-Studio desktop driver (Windows UI Automation). One persistent process, line-delimited JSON on stdin/stdout.
 # Request:  {"id":1,"op":"snapshot",...}   Reply: {"id":1,"ok":true,"result":{...}} or {"id":1,"ok":false,"error":"...","code":"GUARD"}
 # All non-ASCII characters are written as \uXXXX in both directions, so the console code page never matters.
 # Rules kept here, whatever the caller asks:
@@ -9,51 +9,29 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
 
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class Win {
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
-  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern IntPtr SendText(IntPtr h, uint msg, IntPtr w, string l);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-  [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
-  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
-  [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
-  private delegate bool EnumProc(IntPtr h, IntPtr l);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  public static System.Collections.Generic.List<IntPtr> Children(IntPtr parent) {
-    var l = new System.Collections.Generic.List<IntPtr>();
-    EnumChildWindows(parent, (h, x) => { l.Add(h); return l.Count < 200; }, IntPtr.Zero);
-    return l;
-  }
-  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
-  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
-  [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
-  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
-  public static uint Key(ushort vk, bool up) {
-    INPUT[] a = new INPUT[1];
-    a[0].type = 1;
-    a[0].u.ki.wVk = vk;
-    a[0].u.ki.dwFlags = up ? 2u : 0u;
-    return SendInput(1, a, Marshal.SizeOf(typeof(INPUT)));
+# The compiled part (desktop-driver.cs). Compiling takes seconds, so the result is kept, named after the source it was made from.
+$source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'desktop-driver.cs'))
+$refs = @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase', 'System')
+$cacheDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.harness\cache'
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$hash = ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($source))) -replace '-', '').Substring(0, 16).ToLower()
+$dll = Join-Path $cacheDir ('desktop-driver-' + $hash + '.dll')
+$loaded = $false
+if (Test-Path -LiteralPath $dll) { try { Add-Type -LiteralPath $dll; $loaded = $true } catch { } }
+if (-not $loaded) {
+  try {
+    [void][System.IO.Directory]::CreateDirectory($cacheDir)
+    # Compiled under a name of its own first: another driver may be starting at the same moment.
+    $mine = Join-Path $cacheDir ('desktop-driver-' + $hash + '-' + $PID + '.tmp.dll')
+    Add-Type -TypeDefinition $source -ReferencedAssemblies $refs -OutputAssembly $mine -OutputType Library
+    try { [System.IO.File]::Move($mine, $dll) } catch { }
+    if (Test-Path -LiteralPath $dll) { Add-Type -LiteralPath $dll } else { Add-Type -LiteralPath $mine }
+  } catch {
+    Add-Type -TypeDefinition $source -ReferencedAssemblies $refs
   }
 }
-'@
 
 $UIA = [System.Windows.Automation.AutomationElement]
-$script:snapSeq = 0
-$script:els = @{}
-$script:snapHwnd = 0
 
 function ConvertTo-AsciiJson($o) {
   $s = ConvertTo-Json -InputObject $o -Depth 8 -Compress
@@ -64,8 +42,6 @@ function Send-Line($o) {
   [Console]::Out.Flush()
 }
 function Fail($code, $msg) { throw ($code + ': ' + $msg) }
-
-function Short-Type($e) { return ($e.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', '') }
 
 function Rect-Of($b) {
   if ($b.IsEmpty -or [double]::IsInfinity($b.X) -or [double]::IsInfinity($b.Y) -or [double]::IsInfinity($b.Width)) { return @(0, 0, 0, 0) }
@@ -89,11 +65,29 @@ function Foreground-Info() {
   try { $name = [System.Diagnostics.Process]::GetProcessById([int]$fpid).ProcessName } catch { }
   return @{ hwnd = [int64]$fg; pid = [int]$fpid; exe = $name }
 }
+# A window the harness itself started and keeps out of sight: keys only reach the window in front, so it is there, unseen, until this
+# operation is over (Give-Back), and never while the user is in the middle of typing.
+$script:fronted = $null
+function Bring-Own($g) {
+  if ($null -eq $g -or -not $g.hwnd -or -not [Veil]::IsOwn([int64]$g.hwnd)) { return $false }
+  $wait = [Diagnostics.Stopwatch]::StartNew()
+  while ([Win]::IdleMs() -lt 350 -and $wait.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 40 }
+  $user = [int64][Win]::GetForegroundWindow()
+  [void][Veil]::Hold([int64]$g.hwnd)
+  if ($null -eq $script:fronted) { $script:fronted = @{ hwnd = [int64]$g.hwnd; user = $user } }
+  return (Set-Foreground $g.hwnd)
+}
+function Give-Back() {
+  if ($null -eq $script:fronted) { return }
+  $f = $script:fronted
+  $script:fronted = $null
+  [void][Veil]::Let($f.hwnd, $f.user)
+}
+
 function Assert-Guard($g) {
-  if (-not (Test-Guard $g)) {
-    $f = Foreground-Info
-    Fail 'GUARD' ('the foreground window is not the target (it belongs to ' + $f.exe + ' pid ' + $f.pid + '); nothing was sent')
-  }
+  if ((Test-Guard $g) -or ((Bring-Own $g) -and (Test-Guard $g))) { return }
+  $f = Foreground-Info
+  Fail 'GUARD' ('the foreground window is not the target (it belongs to ' + $f.exe + ' pid ' + $f.pid + '); nothing was sent')
 }
 
 # $force: for a target window only. Windows often refuses a background process; minimising and restoring the target itself is then
@@ -110,7 +104,7 @@ function Set-Foreground($hwnd, $force = $false) {
   [void][Win]::BringWindowToTop($h)
   [void][Win]::SetForegroundWindow($h)
   if ($attached) { [void][Win]::AttachThreadInput($cur, $fgThread, $false) }
-  Start-Sleep -Milliseconds 200
+  for ($i = 0; $i -lt 20 -and [int64][Win]::GetForegroundWindow() -ne [int64]$h; $i++) { Start-Sleep -Milliseconds 10 }
   if ($force -and [int64][Win]::GetForegroundWindow() -ne [int64]$h) {
     [void][Win]::ShowWindow($h, 6)
     Start-Sleep -Milliseconds 150
@@ -227,8 +221,18 @@ function Ocr-Bitmap($bmp) {
   $sb = Await-Op ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $res = Await-Op ($engine.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
   $lines = @()
-  foreach ($l in $res.Lines) { $lines += [string]$l.Text }
-  return @{ lines = $lines; language = [string]$engine.RecognizerLanguage.LanguageTag }
+  # Words keep their boxes: the box is what lets a control that the accessibility tree does not
+  # expose still be found by its on-screen text and clicked at its centre. OcrResult.Lines[].Words[]
+  # is in reading order, so flattening it line by line keeps that order.
+  $words = @()
+  foreach ($l in $res.Lines) {
+    $lines += [string]$l.Text
+    foreach ($wd in $l.Words) {
+      $r = $wd.BoundingRect
+      $words += @{ text = [string]$wd.Text; rect = @([int]$r.X, [int]$r.Y, [int]($r.X + $r.Width), [int]($r.Y + $r.Height)) }
+    }
+  }
+  return @{ lines = $lines; words = $words; language = [string]$engine.RecognizerLanguage.LanguageTag }
 }
 
 # Pixels of one window (PrintWindow with full-content rendering, so a window that is behind others is still read). Never a mouse or key.
@@ -289,8 +293,8 @@ function Copy-Control($e, $keys, $g) {
 
 # ---------- elements ----------
 function Get-El($snap, $id) {
-  if ([int]$snap -ne $script:snapSeq) { Fail 'STALE' 'the window was read again since; take a new snapshot first' }
-  $e = $script:els[[string]$id]
+  if ([int]$snap -ne [Snap]::Seq) { Fail 'STALE' 'the window was read again since; take a new snapshot first' }
+  $e = [Snap]::Els[[string]$id]
   if ($null -eq $e) { Fail 'NO_ELEMENT' ('no element ' + $id) }
   return $e
 }
@@ -307,65 +311,11 @@ function Read-Value($e) {
   return $null
 }
 
+# A minimised window draws nothing that could be read: it is opened out of sight first (Veil in desktop-driver.cs).
 function Take-Snapshot($hwnd, $maxNodes, $maxDepth, $maxChars) {
-  $root = $UIA::FromHandle([IntPtr][int64]$hwnd)
-  $cr = New-Object System.Windows.Automation.CacheRequest
-  foreach ($p in @($UIA::NameProperty, $UIA::ControlTypeProperty, $UIA::AutomationIdProperty, $UIA::ClassNameProperty, $UIA::BoundingRectangleProperty, $UIA::IsKeyboardFocusableProperty, $UIA::IsEnabledProperty, $UIA::IsPasswordProperty, $UIA::IsOffscreenProperty, [System.Windows.Automation.ValuePattern]::ValueProperty, [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty, [System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty, [System.Windows.Automation.TogglePattern]::ToggleStateProperty, [System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty)) { $cr.Add($p) }
-  $cr.TreeScope = [System.Windows.Automation.TreeScope]::Element
-  $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-  $script:snapSeq++
-  $script:els = @{}
-  $script:snapHwnd = [int64]$hwnd
-  $nodes = New-Object System.Collections.ArrayList
-  $chars = 0
-  $truncated = $false
-  $walked = 0
-  $hasPassword = $false
-  $r = $root.GetUpdatedCache($cr)
-  $stack = New-Object System.Collections.Stack
-  $stack.Push(@($r, 0))
-  while ($stack.Count -gt 0) {
-    if ($nodes.Count -ge $maxNodes -or $chars -ge $maxChars) { $truncated = $true; break }
-    $item = $stack.Pop()
-    $e = $item[0]; $d = [int]$item[1]
-    $walked++
-    $c = $e.Cached
-    if ($c.IsPassword) { if (-not $c.IsOffscreen) { $hasPassword = $true }; continue }
-    $name = [string]$c.Name
-    $val = $e.GetCachedPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true)
-    $value = $null
-    if ($val -is [string]) { $value = $val }
-    $ro = $e.GetCachedPropertyValue([System.Windows.Automation.ValuePattern]::IsReadOnlyProperty, $true)
-    $sel = $e.GetCachedPropertyValue([System.Windows.Automation.SelectionItemPattern]::IsSelectedProperty, $true)
-    $tog = $e.GetCachedPropertyValue([System.Windows.Automation.TogglePattern]::ToggleStateProperty, $true)
-    $exp = $e.GetCachedPropertyValue([System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty, $true)
-    $focusable = [bool]$c.IsKeyboardFocusable
-    $type = Short-Type $e
-    $isWin32Edit = [string]$c.ClassName -match '(?i)^(?:Rich)?Edit(?:\d+.*)?$|WindowsForms\d*\.EDIT'
-    if ($isWin32Edit -and $type -ne 'Edit') { $type = 'Edit'; $focusable = $true }
-    if ($name -ne '' -or ($null -ne $value -and $value -ne '') -or $focusable -or $type -eq 'Edit') {
-      if ($name.Length -gt 20000) { $name = $name.Substring(0, 20000); $truncated = $true }
-      if ($null -ne $value -and $value.Length -gt 20000) { $value = $value.Substring(0, 20000); $truncated = $true }
-      $id = 'n' + $nodes.Count
-      $script:els[$id] = $e
-      $chars += $name.Length
-      if ($null -ne $value) { $chars += $value.Length }
-      $n = [ordered]@{ id = $id; type = $type; name = $name; automationId = [string]$c.AutomationId; className = [string]$c.ClassName; rect = (Rect-Of $c.BoundingRectangle); focusable = $focusable; enabled = [bool]$c.IsEnabled; offscreen = [bool]$c.IsOffscreen; depth = $d }
-      if ($null -ne $value) { $n.value = $value }
-      if ($ro -is [bool]) { $n.readOnly = $ro }
-      if ($sel -is [bool]) { $n.selected = $sel }
-      if ($tog -is [System.Windows.Automation.ToggleState]) { $n.toggled = ($tog -eq [System.Windows.Automation.ToggleState]::On) }
-      if ($exp -is [System.Windows.Automation.ExpandCollapseState] -and $exp -ne [System.Windows.Automation.ExpandCollapseState]::LeafNode) { $n.expanded = ($exp -ne [System.Windows.Automation.ExpandCollapseState]::Collapsed) }
-      [void]$nodes.Add($n)
-    }
-    if ($d -lt $maxDepth) {
-      $kids = New-Object System.Collections.ArrayList
-      $k = $walker.GetFirstChild($e, $cr)
-      while ($null -ne $k) { [void]$kids.Add($k); $k = $walker.GetNextSibling($k, $cr) }
-      for ($i = $kids.Count - 1; $i -ge 0; $i--) { $stack.Push(@($kids[$i], ($d + 1))) }
-    } elseif ($null -ne $walker.GetFirstChild($e, $cr)) { $truncated = $true }
-  }
-  return @{ seq = $script:snapSeq; hwnd = [int64]$hwnd; title = [string]$r.Cached.Name; rect = (Rect-Of $r.Cached.BoundingRectangle); nodes = @($nodes); truncated = $truncated; walked = $walked; passwordField = $hasPassword }
+  if ([Veil]::Borrow([int64]$hwnd)) { Start-Sleep -Milliseconds 350 }
+  $script:lookedAt = [int64]$hwnd
+  return @{ raw = [Snap]::Take([int64]$hwnd, $maxNodes, $maxDepth, $maxChars) }
 }
 
 function Pids-Of($req) {
@@ -393,7 +343,18 @@ function Version-Of($procId) {
 
 # Some editors report their grey hint ("Ask ...") as the box's value. A hint cannot be selected or copied, typed text can: the box
 # is selected and copied (nothing in it changes), and only an unchanged marker on the clipboard means there is no typed text.
+$script:hints = @{}
+# Words only an app writes in its own empty box: "Ask Freebuff... Use / for commands, @ for files", "Type a message...". No key is needed to
+# know these, so it also works while the app is behind other windows. A sentence of the user's that merely starts like one does not match.
+function Test-HintWords([string]$text) {
+  if ($text.Length -gt 120) { return $false }
+  if ($text -notmatch '^(?i)(ask|message|type|describe|write|enter|reply|send|chat|talk|how can i|what can i|what would you|plan|build)\b') { return $false }
+  if ($text -match '(?i)(/|@|#)\s?(for|to)\s+(use |add |mention |attach |reference |see |open |run |insert |search )?(\w+ )?(commands?|files?|skills?|context|agents?|mentions?|tools?)\b') { return $true }
+  return ($text -match '^(?i)(ask|message|type|describe|write|enter|reply|send|chat|talk)( \S+){0,5}\s?(\u2026|\.{3})$' -and $text -match '(?i)\b(message|anything|question|task|prompt|reply|here|something|follow-?up)\b')
+}
+
 function Test-OnlyHint($e, $text, $guard) {
+  if (Test-HintWords $text) { return $true }
   if ($text.Length -gt 80) { return $false }
   $saved = Save-Clip
   try {
@@ -444,44 +405,38 @@ function Choose-Folder($req) {
 }
 
 function Handle($req) {
+  [Win]::RealPixels()
   switch ($req.op) {
     'ping' { return @{ pong = $true; pid = $PID; ps = $PSVersionTable.PSVersion.ToString() } }
     'chooseFolder' { return (Choose-Folder $req) }
     'listWindows' {
-      $set = Pids-Of $req
+      if ($req.all) { $set = @([Veil]::Processes().Keys) } else { $set = Pids-Of $req }
       $out = New-Object System.Collections.ArrayList
       if ($set.Count -eq 0) { return @{ windows = @() } }
-      $kids = $UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
-      foreach ($k in $kids) {
-        $cur = $k.Current
-        if (-not $set.Contains([int]$cur.ProcessId)) { continue }
-        $h = [int64]$cur.NativeWindowHandle
-        if ($h -eq 0) { continue }
-        $ver = Version-Of ([int]$cur.ProcessId)
-        [void]$out.Add([ordered]@{ hwnd = $h; pid = [int]$cur.ProcessId; title = [string]$cur.Name; className = [string]$cur.ClassName; rect = (Rect-Of $cur.BoundingRectangle); visible = (-not $cur.IsOffscreen); exePath = $ver.exePath; version = $ver.version })
+      foreach ($w in [Veil]::Windows([int[]]@($set))) {
+        $ver = Version-Of $w.Pid
+        [void]$out.Add([ordered]@{ hwnd = $w.Hwnd; pid = $w.Pid; title = $w.Title; className = $w.ClassName; rect = $w.Rect; visible = $true; minimized = $w.Minimized; exePath = $ver.exePath; version = $ver.version })
       }
       return @{ windows = @($out) }
     }
     'ancestors' {
-      $all = @{}
-      foreach ($p in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name)) { $all[[int]$p.ProcessId] = $p }
+      $all = [Veil]::Processes()
       $chain = New-Object System.Collections.ArrayList
       $id = [int]$req.pid
       $seen = @{}
       while ($id -gt 0 -and $all.ContainsKey($id) -and -not $seen.ContainsKey($id)) {
         $seen[$id] = $true
-        [void]$chain.Add(@{ pid = $id; exe = [string]$all[$id].Name })
-        $id = [int]$all[$id].ParentProcessId
+        [void]$chain.Add(@{ pid = $id; exe = $all[$id].Value })
+        $id = $all[$id].Key
       }
       return @{ chain = @($chain) }
     }
     'foregroundInfo' { return (Foreground-Info) }
     'hide' {
-      # Windows of programs THE-VEL itself started (and their child processes) are hidden, not moved or closed.
+      # Windows of programs Harness-Studio itself started (and their child processes) are hidden, not moved or closed.
       $ids = New-Object 'System.Collections.Generic.HashSet[int]'
       foreach ($p in @($req.pids)) { if ($null -ne $p) { [void]$ids.Add([int]$p) } }
-      $procs = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId)
-      do { $added = $false; foreach ($p in $procs) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added = $true } } } while ($added)
+      $ids = [Veil]::Family($ids)
       $front = [Win]::GetForegroundWindow()
       [uint32]$frontPid = 0
       [void][Win]::GetWindowThreadProcessId($front, [ref]$frontPid)
@@ -500,14 +455,31 @@ function Handle($req) {
       if ($req.restore -and $ids.Contains([int]$frontPid)) { [void](Set-Foreground $req.restore) }
       return @{ hidden = $hidden }
     }
+    # Every window these programs show in the next while is out of sight from its first moment, and never keeps the focus.
+    'veil' {
+      $restore = 0; if ($req.restore) { $restore = [int64]$req.restore }
+      $n = [Veil]::Start([int[]]@($req.pids), [int]$req.ms, $restore)
+      return @{ hidden = $n }
+    }
+    'started' {
+      $taken = $false
+      $left = [Veil]::Started([int]$req.pid, [ref]$taken)
+      return @{ taken = $taken; programs = @($left | ForEach-Object { $i = $_.IndexOf(' '); @{ pid = [int]$_.Substring(0, $i); name = $_.Substring($i + 1) } }) }
+    }
+    'hold' { return @{ ok = [Veil]::Hold([int64]$req.hwnd) } }
+    'let' {
+      $restore = 0; if ($req.restore) { $restore = [int64]$req.restore }
+      return @{ ok = [Veil]::Let([int64]$req.hwnd, $restore) }
+    }
+    'unveil' { return @{ released = [Veil]::Release([bool]$req.all) } }
     'foreground' {
       $ok = Set-Foreground $req.hwnd $true
       return @{ ok = $ok; foreground = (Foreground-Info) }
     }
     'snapshot' {
-      $mn = 1500; if ($req.maxNodes) { $mn = [int]$req.maxNodes }
-      $md = 50; if ($req.maxDepth) { $md = [int]$req.maxDepth }
-      $mc = 80000; if ($req.maxChars) { $mc = [int]$req.maxChars }
+      $mn = 40000; if ($req.maxNodes) { $mn = [int]$req.maxNodes }
+      $md = 150; if ($req.maxDepth) { $md = [int]$req.maxDepth }
+      $mc = 1500000; if ($req.maxChars) { $mc = [int]$req.maxChars }
       return (Take-Snapshot $req.hwnd $mn $md $mc)
     }
     'value' {
@@ -525,7 +497,11 @@ function Handle($req) {
       $nameNorm = (([string]$e.Current.Name -replace '\s+', ' ')).Trim()
       # Editors mark an empty box in their own class names ("ql-blank"): what they report then is the grey hint, and no key is needed to know it.
       $saysEmpty = [string]$e.Current.ClassName -match '(?i)(^|\s)(ql-blank|is-empty|is-editor-empty)(\s|$)'
-      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm -and -not $saysEmpty -and -not (Test-OnlyHint $e $curNorm $req.guard)) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
+      if ($null -ne $cur -and $curNorm -ne '' -and $curNorm -ne $nameNorm -and -not $saysEmpty -and -not $script:hints.ContainsKey($nameNorm + '|' + $curNorm)) {
+        if (-not (Test-OnlyHint $e $curNorm $req.guard)) { Fail 'NOT_EMPTY' 'the message box already holds text; it is not overwritten' }
+        # Found out once: the same words in the same box are its hint from now on.
+        $script:hints[$nameNorm + '|' + $curNorm] = $true
+      }
       $norm = { param($s) (([string]$s -replace "`r`n", "`n") -replace "`r", "`n").Trim() }
       if ($req.mode -ne 'paste') {
         $vp = $null
@@ -569,11 +545,23 @@ function Handle($req) {
       if ($null -ne $back -and ((& $norm $back).Length -lt [Math]::Min(20, (& $norm $text).Length))) { Fail 'INSERT' 'the paste did not reach the message box' }
       return @{ method = 'paste'; clipboardRestored = $restored }
     }
+    'nudge' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      # The keys go to whatever has the page's focus: only sent when that is this very box, never to a button.
+      if (-not $e.Current.HasKeyboardFocus) { return @{ nudged = $false } }
+      return @{ nudged = [Win]::NudgePage([IntPtr][int64]$req.hwnd) }
+    }
     'clear' {
       $e = Get-El $req.snap $req.node
       Assert-NotPassword $e
       $vp = $null
-      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) { $vp.SetValue(''); return @{ cleared = $true } }
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) {
+        $vp.SetValue('')
+        # A page that did not notice this would bring the old text back later.
+        if ($script:lookedAt -and $e.Current.HasKeyboardFocus) { Start-Sleep -Milliseconds 60; [void][Win]::NudgePage([IntPtr]$script:lookedAt) }
+        return @{ cleared = $true }
+      }
       return @{ cleared = $false }
     }
     'press' {
@@ -603,6 +591,12 @@ function Handle($req) {
       if ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp)) { $sp.Select(); return @{ invoked = $name } }
       $tp = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tp)) { $tp.Toggle(); return @{ invoked = $name } }
+      # A button that only opens a menu.
+      $xp = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$xp)) {
+        if ($xp.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded) { $xp.Collapse() } else { $xp.Expand() }
+        return @{ invoked = $name }
+      }
       Fail 'REFUSED' 'the control cannot be invoked'
     }
     'expand' {
@@ -610,12 +604,72 @@ function Handle($req) {
       Assert-NotPassword $e
       $name = [string]$e.Current.Name
       if ($name -match '(?i)regenerat|retry|delete|remove|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe') { Fail 'REFUSED' ('"' + $name + '" is never opened') }
-      Assert-Guard $req.guard
+      # Opening acts on the control itself: a window of the harness's own needs no focus for it.
+      if (-not [Veil]::IsOwn([int64]$req.guard.hwnd)) { Assert-Guard $req.guard }
       $xp = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$xp)) { $xp.Expand(); return @{ opened = $name; how = 'expand' } }
       $ip = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return @{ opened = $name; how = 'invoke' } }
       Fail 'REFUSED' 'the control cannot be opened'
+    }
+    # One page up or down, through the control's own scroll pattern.
+    'scroll' {
+      $P = [System.Windows.Automation.ScrollPattern]::Pattern
+      $sp = $null
+      if ($req.node) {
+        $e = Get-El $req.snap $req.node
+        while ($null -ne $e -and -not ($e.TryGetCurrentPattern($P, [ref]$sp) -and $sp.Current.VerticallyScrollable)) { $sp = $null; $e = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($e) }
+      } else {
+        $root = $UIA::FromHandle([IntPtr][int64]$req.hwnd)
+        $can = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.ScrollPattern]::VerticallyScrollableProperty, $true)
+        $size = -1
+        foreach ($c in $root.FindAll([System.Windows.Automation.TreeScope]::Subtree, $can)) {
+          $b = $c.Current.BoundingRectangle
+          if (-not $b.IsEmpty -and $b.Width * $b.Height -gt $size) { $size = $b.Width * $b.Height; [void]$c.TryGetCurrentPattern($P, [ref]$sp) }
+        }
+      }
+      if ($null -eq $sp) { return @{ moved = $false } }
+      $was = $sp.Current.VerticalScrollPercent
+      $by = [System.Windows.Automation.ScrollAmount]::LargeIncrement
+      if ($req.direction -eq 'up') { $by = [System.Windows.Automation.ScrollAmount]::LargeDecrement }
+      $sp.ScrollVertical($by)
+      Start-Sleep -Milliseconds 120
+      return @{ moved = ($sp.Current.VerticalScrollPercent -ne $was) }
+    }
+    # Closes what 'expand' opened, without a key.
+    'collapse' {
+      $e = Get-El $req.snap $req.node
+      $xp = $null
+      if (-not $e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$xp)) { return @{ closed = $false } }
+      if ($xp.Current.ExpandCollapseState -ne [System.Windows.Automation.ExpandCollapseState]::Expanded) { return @{ closed = $false } }
+      $xp.Collapse()
+      return @{ closed = $true }
+    }
+    # A real click at the middle of a control that offers no invoke/select/toggle pattern. Only ever a
+    # point derived from a control the caller saw, and under the same name refusals as invoke.
+    'click' {
+      $e = Get-El $req.snap $req.node
+      Assert-NotPassword $e
+      if (-not $e.Current.IsEnabled) { Fail 'REFUSED' 'the control is disabled' }
+      $name = [string]$e.Current.Name
+      if ($name -match '(?i)regenerat|retry|try again|redo|delete|remove|clear chat|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe|get (plus|pro)') { Fail 'REFUSED' ('"' + $name + '" is never clicked') }
+      $r = $e.Current.BoundingRectangle
+      if ($r.IsEmpty -or $r.Width -lt 2 -or $r.Height -lt 2) { Fail 'REFUSED' 'the control has no clickable area' }
+      Assert-Guard $req.guard
+      [Win]::Click([int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+      return @{ clicked = $name; how = 'point' }
+    }
+    # A point derived from OCR text the caller saw, never free-form: only the rectangle of a word
+    # that was matched. Same guard as every other input.
+    'clickat' {
+      Assert-Guard $req.guard
+      $x = [int]$req.x; $y = [int]$req.y
+      $r = New-Object Win+RECT
+      if (-not [Win]::GetWindowRect([IntPtr][int64]$req.hwnd, [ref]$r)) { Fail 'NO_WINDOW' 'the window is gone' }
+      $cx = $r.Right - $r.Left; $cy = $r.Bottom - $r.Top
+      if ($x -lt 0 -or $y -lt 0 -or $x -ge $cx -or $y -ge $cy) { Fail 'REFUSED' 'the point is outside the window' }
+      [Win]::Click([int]($r.Left + $x), [int]($r.Top + $y))
+      return @{ clicked = $true }
     }
     'wake' {
       return @{ asked = (Wake-Accessibility $req.hwnd) }
@@ -629,11 +683,23 @@ function Handle($req) {
       $bmp = Capture-Window $req.hwnd
       try { return (Ocr-Bitmap $bmp) } finally { $bmp.Dispose() }
     }
-    'quit' { return @{ bye = $true; quit = $true } }
+    'capture' {
+      # Pixels of one window, written where a vision model can read them. Same capture as OCR, so a window
+      # that is behind others is still seen. The caller deletes the file.
+      $bmp = Capture-Window $req.hwnd
+      try {
+        $path = Join-Path ([System.IO.Path]::GetTempPath()) ('harness-eye-' + [guid]::NewGuid().ToString('N') + '.png')
+        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        return @{ path = $path; width = $bmp.Width; height = $bmp.Height }
+      } finally { $bmp.Dispose() }
+    }
+    'quit' { [void][Veil]::Release($true); return @{ bye = $true; quit = $true } }
     default { Fail 'BAD_REQUEST' ('unknown op ' + $req.op) }
   }
 }
 
+# A driver that was stopped by force may have left windows out of sight: they are the user's to see again.
+[Veil]::Keep((Join-Path $cacheDir 'veiled-windows.txt'))
 Send-Line @{ ready = $true; pid = $PID }
 while ($true) {
   $line = [Console]::In.ReadLine()
@@ -643,10 +709,13 @@ while ($true) {
   try {
     $req = $line | ConvertFrom-Json
     $id = $req.id
-    $res = Handle $req
+    try { $res = Handle $req } finally { Give-Back }
     $quit = $false
     if ($res -is [hashtable] -and $res.ContainsKey('quit')) { $quit = $true }
-    Send-Line @{ id = $id; ok = $true; result = $res }
+    if ($res -is [hashtable] -and $res.ContainsKey('raw')) {
+      [Console]::Out.WriteLine('{"id":' + [int]$id + ',"ok":true,"result":' + $res.raw + '}')
+      [Console]::Out.Flush()
+    } else { Send-Line @{ id = $id; ok = $true; result = $res } }
     if ($quit) { break }
   } catch {
     $msg = [string]$_.Exception.Message
@@ -655,3 +724,5 @@ while ($true) {
     Send-Line @{ id = $id; ok = $false; code = $code; error = $msg }
   }
 }
+# The caller is done: windows opened out of sight are minimised, and look as usual when the user opens them.
+[void][Veil]::Release($true)

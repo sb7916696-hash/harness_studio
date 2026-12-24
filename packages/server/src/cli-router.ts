@@ -297,8 +297,9 @@ export async function* runAgent(agentId: string, model: string | null, task: str
   const relative = path.relative(cwd, taskFile).replace(/\\/g, "/");
   const prompt = "Do the task described in the file " + relative + " in this folder. Read that file first. Then reply to the user directly with the result";
   const args = [...def.args(prompt, access, ""), ...(model !== null && def.modelArgs !== undefined ? def.modelArgs(model) : [])];
-  if (args.some((a) => /["%&|<>^]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
   const shell = /\.(cmd|bat)$/i.test(file);
+  // Shell metacharacters matter only when cmd runs the command; a program started directly gets its arguments as they are.
+  if (args.some((a) => /[\r\n\0]/.test(a)) || (shell && args.some((a) => /["%&|<>^]/.test(a)))) throw new Error("Refusing to pass shell characters to " + def.name);
   const q = (a: string) => (/\s/.test(a) ? '"' + a + '"' : a);
   const child = shell
     ? spawn([file, ...args].map(q).join(" "), { cwd, env: agentEnv(), windowsHide: true, shell: process.env.ComSpec ?? "cmd.exe", stdio: ["ignore", "pipe", "pipe"] })

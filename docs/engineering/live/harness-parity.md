@@ -118,6 +118,22 @@ Totals (71 rows; counts by column):
 | Before | 18 | 17 | 36 |
 | After | 46 | 13 | 12 |
 
+## Settled after this pass (2026-12-16)
+
+Rows above are kept as the 2026-11-25 snapshot. Changes since:
+
+| Row | Now | Evidence |
+|---|---|---|
+| 28 `dontAsk` mode | BUILT | `permissions/modes.ts` (`dontAsk`: nothing is asked, anything that would ask is denied), `permissions/engine.ts` (`buildAsk` denies in `dontAsk` with the allow rule that would permit it), CLI `--permission-mode dontAsk`, session DTO; `harness/tests/dont-ask-and-dirs.test.ts` |
+| 30 Additional directories | BUILT | `permissions/additional-dirs.ts` reads `additionalDirectories` from user settings, trusted project/local settings and the managed file; wired into `cli.ts` and `repl.ts` `extraRoots` next to `--add-dir` / `/add-dir`; `dont-ask-and-dirs.test.ts` |
+| 35 PreToolUse `permissionDecision` allow/ask | BUILT | PreToolUse runs before the permission check; `allow` and `ask` are enforced, `deny` as before; desktop control stays the user's call. Same for 31's hook events as listed in `hooks/events.ts` |
+| — Auto-todos | BUILT | a multi-step request plans todos automatically, only for a model that has TodoWrite; survives a model switch |
+| — Per-project context | BUILT | objective, decisions, todo state, notes and files touched carried between sessions, built from real tool calls and todos |
+| — Router ambiguity guard | BUILT | an "unclear" label from the routing brain only asks the user when the request text itself reads as vague or contradictory (`router/ambiguity.ts`, all three brain paths); `server/tests/ambiguity-guard.test.ts` |
+
+Still open as listed in row 31 (10 hook events), 38, 41, 44, 56, 61 and the managed-settings /
+stream-json / vim / paste / notifications / IDE items.
+
 ## What was implemented (with evidence)
 
 All new code is in the existing architecture; new files: `src/headless.ts`, `src/settings/layers.ts`,

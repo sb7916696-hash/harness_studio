@@ -7,6 +7,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
 import os from "node:os";
+import { quietPtyKill } from "../pty-kill.js";
 
 const REPLAY_BYTES = 128 * 1024;
 const MAX_TERMINALS = 8;
@@ -30,6 +31,7 @@ interface TerminalEntry {
 }
 
 interface PtyProcess {
+  pid?: number;
   onData(cb: (data: string) => void): void;
   onExit(cb: (event: { exitCode: number }) => void): void;
   write(data: string): void;
@@ -94,7 +96,12 @@ export class TerminalController {
           cwd: this.opts.cwd(),
           env: this.opts.env(),
         });
-        entry.backend = child;
+        // Closing goes through quietPtyKill: node-pty's own kill() forks a console-list helper that fails when the server has no console (pty-kill.ts).
+        entry.backend = {
+          write: (data) => child.write(data),
+          resize: (c, r) => child.resize(c, r),
+          kill: () => quietPtyKill(child),
+        };
         entry.pty = true;
         child.onData((data) => this.emit(entry, data));
         child.onExit(({ exitCode }) => this.finish(entry, exitCode));

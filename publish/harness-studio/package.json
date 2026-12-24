@@ -1,0 +1,57 @@
+{
+  "name": "harness-studio",
+  "version": "0.1.0",
+  "description": "Harness-Studio: a local, provider-neutral coding-agent harness. Run `harness-studio` to start the local server and open the web studio in your browser.",
+  "type": "module",
+  "bin": {
+    "harness-studio": "bin/harness-studio.mjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build-package.mjs",
+    "prepack": "node scripts/build-package.mjs"
+  },
+  "keywords": [
+    "coding-agent",
+    "harness",
+    "router",
+    "mcp",
+    "local-first",
+    "cli"
+  ],
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sb7916696-hash/harness.git",
+    "directory": "publish/harness-studio"
+  },
+  "homepage": "https://github.com/sb7916696-hash/harness#readme",
+  "bugs": {
+    "url": "https://github.com/sb7916696-hash/harness/issues"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/keyring": "^2.1.2",
+    "@vscode/ripgrep": "^1.18.0",
+    "better-sqlite3": "^13.0.3",
+    "fast-glob": "^3.3.3",
+    "fastify": "^5.0.0",
+    "jpeg-js": "^0.4.4",
+    "node-pty": "^1.1.0",
+    "playwright": "^1.64.1",
+    "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@jitsi/robotjs": "^0.6.24",
+    "@nut-tree-fork/libnut-win32": "^2.7.5"
+  }
+}

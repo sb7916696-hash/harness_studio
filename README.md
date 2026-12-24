@@ -1,8 +1,21 @@
-# THE-VEL
+# Harness-Studio
 
 A local-first, Claude-Code-style coding-agent harness with an OpenCode-inspired web UI and a
 pluggable model-provider layer. One command starts the server, serves the built UI, and opens the
-browser:
+browser.
+
+Install it from npm (sets up `~/.harness` on the machine on first start; nothing else to configure):
+
+```bash
+npm install -g harness-studio
+harness-studio
+# → http://localhost:4747
+```
+
+or without a global install: `npx harness-studio`. Options: `--port <n>`, `--workspace <dir>`,
+`--no-open`, `--background`, `--version`, `--help`.
+
+From a checkout of this repository:
 
 ```bash
 npm install
@@ -10,22 +23,21 @@ npm start
 # → http://localhost:4747
 ```
 
-### With the routing brain (OpenClaw), the autopilot and every installed app
+How the published package is built and released is in [docs/publish-npm.md](docs/publish-npm.md).
 
-```bash
-npm run stack          # OpenClaw Gateway + routing model + THE-VEL + autopilot, in one command
-npm run stack:status   # what is running and whether the brain is ready
-npm run stack:stop     # stops only what the stack started
-```
+### The routing brain
 
-The routing brain is your own small model hosted by an OpenClaw Gateway; THE-VEL stays the head that owns every tool call and file
-write. The **autopilot** then finds every AI app on the machine (CLI agents, desktop apps, chatbots), reads the models each one offers,
-refreshes public benchmarks, works out each model's level (LOW to EXTRA) and wires them into the router by itself, and keeps doing so.
-Desktop apps are driven only after you switch on the one desktop consent in Settings → Routing → Autopilot. Read `docs/engineering/STACK.md`
-first; the full status of every deliverable, with its limits, is in `docs/reports/FINAL_ACCEPTANCE_REPORT.md`. To swap the routing model after
-your Kaggle training, change `backend` and `model` in the plugin config only (`docs/vci-brain/KAGGLE_ROUND_V5.md` has the whole round).
+Harness-Studio routes with the model provider key you configure: on first run it asks for a key,
+and that key's model makes the routing decisions. No local model, gateway or extra process is
+started — `npm start` runs the server and nothing else.
 
-THE-VEL runs entirely on your machine. Sessions, transcripts, checkpoints, and provider
+The **autopilot** finds every AI app on the machine (CLI agents, desktop apps, chatbots), reads the
+models each one offers, refreshes public benchmarks, works out each model's level (LOW to EXTRA) and
+wires them into the router by itself, and keeps doing so. Desktop apps are driven only after you
+switch on the one desktop consent in Settings → Routing → Autopilot. The full status of every
+deliverable, with its limits, is in `docs/reports/FINAL_ACCEPTANCE_REPORT.md`.
+
+Harness-Studio runs entirely on your machine. Sessions, transcripts, checkpoints, and provider
 secrets stay local. It never sends telemetry, and it only contacts a model provider or an MCP server
 that you configure.
 
@@ -99,13 +111,38 @@ allows: read-only in Ask mode, file edits in Auto-Edit, everything in Bypass.
 Pick how models work together: Auto (the default), Specialist, Fan-Out, Best-of-N with a judge,
 Cascade, Debate, or one pinned model. **Calibrate models** runs nine short graded tasks on each model
 (coding checked by hidden tests in a locked-down Node process, tool calls, reasoning, exact JSON)
-and blends the results with your `~/.harness/model-benchmarks.json` and what THE-VEL measures in
+and blends the results with your `~/.harness/model-benchmarks.json` and what Harness-Studio measures in
 real use. A model that is busy, unreachable or out of credit hands over at once, waits a doubling
 backoff, and gets one more try when it is over.
 
-Desktop apps work over MCP: add THE-VEL to Claude Desktop (one click) or Antigravity, set a model's
-provider to "desktop app (MCP)", and ask the app to work on THE-VEL's tasks. The app takes
+Desktop apps work over MCP: add Harness-Studio to Claude Desktop (one click) or Antigravity, set a model's
+provider to "desktop app (MCP)", and ask the app to work on Harness-Studio's tasks. The app takes
 subagent tasks, does them with the model you picked in the app, and hands back the answer.
+
+## Subagents, teams and parallel work
+
+The agent can split work instead of doing everything in one thread:
+
+- **Task** sends one self-contained subtask to an isolated child run: its own history, its own turn
+  budget, the definition's tools, and only a concise report comes back. Child events stream into the
+  Task card so you can watch the steps, and their token use counts toward the session.
+- **Team** does the same for up to eight members **at once** (four in flight by default, or
+  `mode: "sequential"` for tight rate limits). Each member gets its own prompt, agent type and
+  optional `provider/model`, so independent research or reviews do not wait on each other. One
+  member failing or timing out never cancels the others; every report comes back in one result.
+- Children can nest once more (depth cap 2) and each keeps its own checkpoint namespace, so two
+  siblings of the same agent type never share `t<n>` ids.
+
+Definitions live in `~/.harness/agents/*.md` and `.harness/agents/*.md` (built-ins: explore, plan,
+general-purpose, and the rest listed by the Task tool).
+
+## Scheduled runs
+
+Settings → Schedules runs a prompt as a new session on an interval: `every 15m`, `every 2h`,
+`daily 09:00`, or a five-field cron line. The quick buttons fill in the common ones. A scheduled run
+never bypasses permissions, waits for you if it needs approval, and is skipped (not queued twice)
+while its previous session is still busy. Tasks run while Harness-Studio is open; one that came due
+while it was closed runs once on the next start. Pause, resume, "run now" and remove are per task.
 
 ## Where things are kept
 

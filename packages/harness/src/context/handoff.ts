@@ -17,6 +17,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { CanonicalMessage, ToolResultBlock, ToolUseBlock } from "@harness-studio/shared";
+import { isCompactionSummary } from "./compaction.js";
+import { emptyRecord, readRecord } from "./task-record.js";
 import type { TodoItem } from "../sessions/sqlite-store.js";
 
 export const HANDOFF_SCHEMA_VERSION = 1;
@@ -51,6 +53,7 @@ const hash = (value: unknown): string => crypto.createHash("sha256").update(JSON
 
 /** Text of a user message that is the user's own request (not tool results, not a harness note). */
 function ownText(m: CanonicalMessage): string {
+  if (isCompactionSummary(m)) return "";
   if (m.role !== "user" || m.blocks.some((b) => b.kind === "tool_result")) return "";
   return m.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n").replace(/<harness_reminder>[\s\S]*?<\/harness_reminder>/g, "").replace(/<hook_feedback>[\s\S]*?<\/hook_feedback>/g, "").trim();
 }
@@ -134,8 +137,18 @@ export function buildHandoff(input: BuildHandoffInput): TaskHandoff {
   for (const f of modifiedFiles) if (f.status === "failed") knownIssues.push("The change to " + f.path + " failed.");
   for (const t of tests) if (t.result === "failed") knownIssues.push("Failing: " + t.command);
 
+  // What was compacted away is part of the task all the same.
+  const summaryMessage = input.history.find(isCompactionSummary);
+  const earlier = summaryMessage === undefined ? emptyRecord() : readRecord(summaryMessage.blocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n"));
+  for (const [file, how] of [...earlier.files].reverse()) {
+    if (modifiedFiles.some((f) => f.path === file)) continue;
+    const hashed = contentHashOf(input.workspaceRoot, file);
+    modifiedFiles.unshift({ path: file, status: how, toolCallId: "", ...(hashed !== undefined ? { contentHash: hashed } : {}) });
+  }
+  const own = ownText(input.history[start] ?? { id: "", role: "user", blocks: [] });
+
   const nextActions = [...plan.inProgress, ...plan.pending];
-  const objective = ownText(input.history[start] ?? { id: "", role: "user", blocks: [] }).slice(0, 1_500);
+  const objective = (own !== "" ? own : earlier.requests[earlier.requests.length - 1] ?? "").slice(0, 1_500);
   const summary =
     calls.length + " tool call(s) so far, " + completedSideEffects.length + " completed change(s), " +
     tests.length + " test/build run(s)" + (tests.some((t) => t.result === "failed") ? " (some failing)" : "") + ".";

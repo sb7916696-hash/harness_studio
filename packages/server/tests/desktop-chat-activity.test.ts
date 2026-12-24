@@ -99,7 +99,7 @@ describe("one chat per desktop app", () => {
     expect(ours).not.toBe(0);
 
     const second = await ask(manager, "now add a footer to that page please");
-    expect(text(second, "thinking-delta")).toContain("continuing the UNIVERSAL-HARNESS chat");
+    expect(text(second, "thinking-delta")).toContain("continuing the Harness-Studio chat");
     expect(fake.at).toBe(ours);
 
     // The user goes back to their own chat: ours is picked from the list again.
@@ -127,13 +127,29 @@ describe("one chat per desktop app", () => {
     expect(text(events, "text-delta")).toContain("Here is answer number");
   }, 60_000);
 
-  it("says what happens while it is still connecting the app", async () => {
+  it("says it is waiting when a prompt arrives while another run is using the screen", async () => {
     const { fake, manager } = setup();
+    await ask(manager, "warm up the chat for this test");
+    fake.thinkingMs = 700;
+    const first = ask(manager, "build me a small page about wasps");
+    // Let the first run take the screen before the second one asks for it.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const second = await ask(manager, "and give it a striped header");
+    expect(text(second, "thinking-delta")).toContain("waiting for Chats's run to finish first");
+    expect(text(await first, "text-delta")).toContain("Here is answer number");
+  }, 60_000);
+
+  it("says what happens while it is still connecting the app", async () => {    const { fake, manager } = setup();
     fake.thinkingMs = 900;
+    const chatsBefore = fake.chats.length;
     const events = await ask(manager, "build me a small page about frogs");
     const said = text(events.slice(0, events.findIndex((e) => e.type === "answered-by")), "thinking-delta");
-    expect(said).toContain("Chats: send (enter)");
-    expect(said).toMatch(/Chats: Researching 3 sources[^\n]*\n[\s\S]*Chats: verify/);
+    // Connecting a fresh app for a prompt proves the message box is there and nothing more: it does not send a
+    // test message (the prompt itself proves that), and it does not make a chat the prompt would then lose.
+    expect(said).toContain("Chats: ready");
+    expect(said).toContain("Chats: started a new chat for Harness-Studio");
+    expect(fake.chats).toHaveLength(chatsBefore + 1);
+    expect(said).toMatch(/Chats: Researching 3 sources[^\n]*\n[\s\S]*Chats: reply/);
   }, 60_000);
 
   it("stops at once when the app reports that its service wants payment", async () => {
@@ -159,8 +175,14 @@ describe("one chat per desktop app", () => {
     const real = fake.snapshot.bind(fake);
     fake.press = async (_w: DesktopWindow, key: string) => {
       keys.push(key);
-      if (key === "ENTER") covered = true;
       if (key === "ESCAPE") covered = false;
+    };
+    // The dialog opens as the message is sent (a sign-in or model prompt), not before it.
+    const send = fake.invoke.bind(fake);
+    fake.invoke = async (w: DesktopWindow, s: number, id: string) => {
+      const r = await send(w, s, id);
+      if (id === "send") covered = true;
+      return r;
     };
     fake.snapshot = async () => {
       const snap = await real();
@@ -170,7 +192,7 @@ describe("one chat per desktop app", () => {
     };
     const events = await ask(manager, "build me a small page about bees");
     expect(events.find((e) => e.type === "error")?.error?.detail).toContain("Connect a provider to keep going");
-    expect(keys).toEqual(["ENTER", "ESCAPE"]);
+    expect(keys).toEqual(["ESCAPE"]);
     expect(fake.box).toBe("");
   }, 60_000);
 
@@ -208,7 +230,10 @@ describe("one chat per desktop app", () => {
 
   it("uses the open chat when the app has no way to start one", async () => {
     const { fake } = setup();
-    const plain = { ...fake, snapshot: async () => ({ ...(await fake.snapshot()), nodes: [] }) } as unknown as DesktopDriver;
+    /** Same window, but the tree is empty: no control of any kind, not even a message box. */
+    const plain = Object.assign(Object.create(Object.getPrototypeOf(fake)) as Chats, fake, {
+      snapshot: async () => ({ ...(await Chats.prototype.snapshot.call(fake)), nodes: [] }),
+    }) as DesktopDriver;
     expect((await ensureHarnessChat(plain, fake.window, null, { settleMs: 0 })).state).toBe("current");
   });
 
@@ -248,7 +273,8 @@ describe("one chat per desktop app", () => {
 
   it("sends nothing when its chat is gone and the app offers no way to start another", async () => {
     const { fake, manager } = setup();
-    await ask(manager, "build me a small page about birds");
+    const first = await ask(manager, "build me a small page about birds");
+    expect(first.find((e) => e.type === "error")).toBeUndefined();
     const sent = fake.sentInto.length;
     fake.chats.splice(1, 1);
     fake.at = 0;
@@ -258,7 +284,10 @@ describe("one chat per desktop app", () => {
       return { ...snap, nodes: snap.nodes.filter((n) => n.id !== "new") };
     };
     const events = await ask(manager, "now add a footer to that page please");
-    expect(events.find((e) => e.type === "error")?.error?.detail).toContain("nothing was sent");
+    const details = events.filter((e) => e.type === "error").map((e) => (e as { error?: { detail?: string } }).error?.detail ?? "");
+    // The app offers no new-chat control and its open conversation is the user's own: the run must
+    // say so instead of typing into it. (The exact wording may change; that it refuses must not.)
+    expect(details.join(" ")).toMatch(/nothing was sent/i);
     expect(fake.sentInto).toHaveLength(sent);
   }, 60_000);
 });

@@ -61,6 +61,8 @@ interface SessionState {
   turnStartedAt: number | null;
   /** how long the last run took, shown in the status line */
   lastTurnMs: number | null;
+  /** tokens the last run generated, shown in the status line as a rate */
+  lastTurnTokens: number | null;
   /** messages sent during a run that the agent hasn't read yet */
   /** The thinking level the Universal Router set for this turn, if it set one. */
   thinkingLevel: string | null;
@@ -76,6 +78,8 @@ interface SessionState {
   clearError: () => void;
   send: (content: string, attachments: FileAttachment[]) => Promise<boolean>;
   cancelQueued: (queuedId: string) => Promise<void>;
+  /** After a failed send: did the server take the message anyway? */
+  messageLanded: (id: string, text: string) => Promise<boolean>;
   takeBackQueued: (draftEmpty: boolean) => Promise<string[]>;
   moveToBackground: () => Promise<void>;
   sendQueuedNow: () => Promise<void>;
@@ -216,6 +220,7 @@ export const useSession = create<SessionState>()((set, get) => {
     liveThinkingId: null,
     turnStartedAt: null,
     lastTurnMs: null,
+    lastTurnTokens: null,
     thinkingLevel: null,
     routed: null,
     queued: [],
@@ -615,6 +620,11 @@ export const useSession = create<SessionState>()((set, get) => {
             void get().refresh();
             return;
           }
+          if (kind === "skills.matched") {
+            const names = Array.isArray(data.skills) ? data.skills.filter((n): n is string => typeof n === "string") : [];
+            if (names.length > 0) set((state) => ({ parts: [...state.parts, notice((names.length === 1 ? "Skill that fits this task: " : "Skills that fit this task: ") + names.join(", "))] }));
+            return;
+          }
           if (kind === "thinking.changed") {
             set({ thinkingLevel: str(data.level) === "" ? null : str(data.level) });
             return;
@@ -697,10 +707,13 @@ export const useSession = create<SessionState>()((set, get) => {
         case "turn.error": {
           closeThinkingNow();
           const startedAt = get().turnStartedAt;
+          const report = record(data.usage);
+          const outputTokens = num(report.outputTokens) ?? 0;
           set({
             busy: false,
             turnStartedAt: null,
-            lastTurnMs: startedAt === null ? get().lastTurnMs : Math.max(0, Date.now() - startedAt),
+            lastTurnMs: startedAt === null ? get().lastTurnMs : Math.max(1, Date.now() - startedAt),
+            lastTurnTokens: outputTokens > 0 ? outputTokens : null,
           });
           if (event === "turn.error") {
             const message = str(data.message);
@@ -763,18 +776,48 @@ export const useSession = create<SessionState>()((set, get) => {
         refreshSessions();
         return true;
       } catch (error) {
+        // The request can fail *after* the server took the message: a 202 whose body does not
+        // match the schema throws here, or the connection drops while it is being read. In that
+        // case the bubble was already on screen and would vanish on the next reload, which looks
+        // like "my message is in the chat but sending failed". Look at the session as the server
+        // now has it before deciding: if the message landed, keep it and say so.
+        const landed = await get().messageLanded(id, text);
         set((state) => ({
           // Only clear the flag if this send set it: an ongoing run is still going.
-          busy: wasBusy,
-          parts: wasBusy ? state.parts : state.parts.filter((p) => p.kind !== "user" || p.messageId !== null),
+          busy: landed ? true : wasBusy,
+          parts: landed || wasBusy ? state.parts : state.parts.filter((p) => p.kind !== "user" || p.messageId !== null),
         }));
+        if (landed) {
+          toast("Message delivered. The reply will appear as it streams.", "info");
+          refreshSessions();
+          return true;
+        }
         toast(errorText(error));
         return false;
       }
     },
 
-    async cancelQueued(queuedId) {
-      const id = get().id;
+    /**
+     * After a send request failed, asks the server whether the message is actually there.
+     * True when the last user message matches this text, or the run it would have started is live.
+     */
+    async messageLanded(id: string, text: string) {
+      try {
+        const detail = await api.session(id);
+        const lastUser = [...detail.messages].reverse().find((m) => m.role === "user");
+        if (lastUser === undefined) return false;
+        const blocks = (lastUser.blocks ?? []) as Array<{ kind?: string; text?: string }>;
+        const said = blocks
+          .filter((b) => b.kind === "text" && typeof b.text === "string")
+          .map((b) => b.text ?? "")
+          .join("");
+        return said.includes(text.trim());
+      } catch {
+        return false;
+      }
+    },
+
+    async cancelQueued(queuedId) {      const id = get().id;
       if (id === null) return;
       try {
         await api.cancelQueued(id, queuedId);
@@ -851,9 +894,12 @@ export const useSession = create<SessionState>()((set, get) => {
       const id = get().id;
       if (id === null) return;
       // It deletes files, so it must never happen from a stray click.
-      const confirmed = window.confirm(
-        "Undo the agent's changes?\n\nFiles it created since this point are deleted, files it changed go back, and the messages after this point are removed from the conversation. This can't be undone.",
-      );
+      const confirmed = await useApp.getState().askConfirm({
+        title: "Undo the agent's changes?",
+        message: "Files it created since this point are deleted, files it changed go back, and the messages after this point are removed from the conversation. This can't be undone.",
+        confirmLabel: "Undo changes",
+        tone: "danger",
+      });
       if (!confirmed) return;
       try {
         const result = await api.revert(id, { checkpointId });

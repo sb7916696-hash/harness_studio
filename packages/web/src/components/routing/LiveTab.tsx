@@ -1,7 +1,8 @@
-/** Routing → Live: what each level would pick now, the agents UNIVERSAL-HARNESS connected, what is resting, and recent routing. */
+/** Routing → Live: what each level would pick now, the agents Harness-Studio connected, what is resting, and recent routing. */
 import { useCallback, useEffect, useState } from "react";
 import type { CliRouterView, RouterView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
+import { askConfirm } from "../../lib/confirm";
 import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
 import { AutopilotLine } from "./AutopilotTab";
@@ -60,19 +61,29 @@ export function LiveTab() {
         ))}
       </div>
       {settings !== null && (
-        <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-owned-writes">
-          <input
-            type="checkbox"
-            checked={settings.harnessOwnedWrites}
-            onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
-          />
-          Require harness-owned writes: file changes go through UNIVERSAL-HARNESS's own checkpointed tools
-        </label>
+        <div className="flex flex-col gap-0.5">
+          <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-owned-writes">
+            <input
+              type="checkbox"
+              checked={settings.harnessOwnedWrites}
+              onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
+            />
+            Require harness-owned writes: file changes go through Harness-Studio's own checkpointed tools
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-desktop-only">
+            <input
+              type="checkbox"
+              checked={settings.desktopOnly === true}
+              onChange={(e) => void api.saveRouter({ desktopOnly: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
+            />
+            Desktop apps only (test scope): no CLI agent is scanned or started, and no provider model is offered
+          </label>
+        </div>
       )}
       {state.connections.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="router-connections">
           <div className="flex items-center text-[11px] text-muted">
-            CLI agents UNIVERSAL-HARNESS connected itself (each proved with a real task on this start)
+            CLI agents Harness-Studio connected itself (each proved with a real task on this start)
             <button type="button" className={BUTTON + " ml-auto"} onClick={() => void api.retryConnections().then(() => toastNow("Trying every agent again", "info")).catch((e: unknown) => toastNow(errorText(e), "error"))}>Try again</button>
           </div>
           {state.connections.map((c) => (
@@ -88,7 +99,12 @@ export function LiveTab() {
                     data-testid={"router-test-" + c.agentId}
                     onClick={() => void api.testConnection(c.agentId, false)
                       .then(async (r) => {
-                        if (!window.confirm(r.text)) return;
+                        const ok = await askConfirm({
+                          title: "Start a test run?",
+                          message: r.text,
+                          confirmLabel: "Run test",
+                        });
+                        if (!ok) return;
                         await api.testConnection(c.agentId, true);
                         toastNow("Testing " + c.name, "info");
                       })
@@ -107,7 +123,19 @@ export function LiveTab() {
                       checked={settings.directAccess[c.agentId] === true}
                       onChange={(e) => {
                         const allowed = e.target.checked;
-                        if (allowed && !window.confirm("This agent will edit files itself. UNIVERSAL-HARNESS will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
+                        if (allowed) {
+                          void askConfirm({
+                            title: "Allow direct file access?",
+                            message:
+                              "This agent will edit files itself. Harness-Studio will snapshot first and show you a diff after, but cannot stop it mid-task.",
+                            confirmLabel: "Allow",
+                          }).then((ok) => {
+                            if (ok) {
+                              void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
+                            }
+                          });
+                          return;
+                        }
                         void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
                       }}
                     />

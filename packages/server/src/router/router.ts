@@ -60,7 +60,7 @@ export interface Decision {
   title?: string;
   /** Files an agent changed with its own tools during this prompt (snapshot comparison). */
   actedFiles?: Array<{ path: string; change: "created" | "modified" | "deleted" }>;
-  /** native: the app works with its own files and tools; bridge: THE-VEL supplies files and runs the tools. */
+  /** native: the app works with its own files and tools; bridge: Harness-Studio supplies files and runs the tools. */
   mode?: "native" | "bridge";
   /** The model the app was verified to be on, and the effort set, when the router chose them. */
   model?: string | null;
@@ -119,6 +119,15 @@ const RAW_TOOL_CALL = /^\s*(?:<tool_call>|<function=|<\|tool_call|\{\s*"(?:tool|
 /** The agent refused itself a tool it needed (headless agents can't ask). */
 const DENIED = /auto-denied|permission denied for tool|not allowed to run|requires approval/i;
 const NOT_SIGNED_IN = /not logged in|please run \/login|log ?in required|unauthori[sz]ed|authentication (?:failed|required)/i;
+
+/** A reason cut to what a person needs on one line (provider bodies repeat the model name and run long). */
+const shortReason = (reason: string): string => {
+  const text = reason.replace(/\s+/g, " ").trim();
+  return text.length <= 140 ? text : text.slice(0, 137).trimEnd() + "…";
+};
+
+/** The closing sentence of a "nothing can take this" message: what the person can actually do about it. */
+const NOTHING_TO_DO = "Add a provider key or sign in to an app, or retry after a rest ends.";
 
 /** The recent conversation, so a model taking over (or a new turn) knows what came before. */
 export function envelopeFor(messages: CanonicalMessage[], maxChars = 6_000): { task: string; prompt: string } {
@@ -302,7 +311,7 @@ export class Router {
 
   /**
    * Sets a model (or `provider/*`) aside. With `backoff`, the wait doubles on each failure within
-   * half an hour (a busy server that stays busy isn't asked every two minutes). Only for waits THE-VEL
+   * half an hour (a busy server that stays busy isn't asked every two minutes). Only for waits Harness-Studio
    * chose; a time the provider gave is never stretched.
    */
   rest(key: string, ms: number, reason: string, state?: Availability, opts: { backoff?: boolean } = {}): void {
@@ -581,8 +590,18 @@ export class Router {
     const workers = new Set(this.connectedWorkers().map((w) => w.id));
     yield { type: "thinking-delta", text: "Router: " + rating.level + " (" + rating.why.join("; ") + "). " + (ranked.length === 0 ? "No model on this device is free right now." : "Best: " + ranked.slice(0, 3).map((c) => c.model.agentId + "/" + c.model.modelId).join(", ") + ".") + "\n" };
     if (ranked.length === 0) {
-      const next = this.resting().sort((a, b) => a.until - b.until)[0];
-      yield { type: "error", error: { kind: "invalid_request", detail: "Every model on this device is resting after a limit or failure" + (next !== undefined ? "; the first is back at " + new Date(next.until).toLocaleTimeString() + " (" + next.reason + ")" : "") + "." } };
+      // One line per model, soonest back first: the same facts used to be one endless line.
+      const lines = this.resting()
+        .sort((a, b) => a.until - b.until)
+        .slice(0, 8)
+        .map((r) => "• " + r.key + " — " + shortReason(r.reason) + " (back at " + new Date(r.until).toLocaleTimeString() + ")");
+      yield {
+        type: "error",
+        error: {
+          kind: "invalid_request",
+          detail: ["Every model on this device is resting after a limit or failure.", ...(lines.length > 0 ? ["", ...lines] : []), "", NOTHING_TO_DO].join("\n"),
+        },
+      };
       return;
     }
 
@@ -708,6 +727,9 @@ export class Router {
       yield { type: "thinking-delta", text: "✗ " + m.agentId + " · " + m.label + ": " + outcome.kind + " (" + outcome.detail + "). Handing over to the next model…\n" };
     }
     this.changed();
-    yield { type: "error", error: { kind: "invalid_request", detail: "Every model tried hit a limit or failed: " + decision.tried.map((t) => t.key + " (" + t.result + ")").join(", ") } };
+    const tried = decision.tried
+      .slice(-8)
+      .map((t) => "• " + t.key + " — " + t.result + (t.detail !== "" && t.detail !== undefined ? ": " + shortReason(t.detail) : ""));
+    yield { type: "error", error: { kind: "invalid_request", detail: ["Every model tried hit a limit or failed.", ...(tried.length > 0 ? ["", ...tried] : []), "", NOTHING_TO_DO].join("\n") } };
   }
 }

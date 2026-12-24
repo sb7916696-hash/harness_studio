@@ -15,7 +15,6 @@ const VENDORS: Array<{ ids: string[]; commands: string[]; vars: RegExp }> = [
   { ids: ["claude-code", "claude-code-acp"], commands: ["claude", "claude-code-acp"], vars: /^(?:ANTHROPIC_|CLAUDE_)/i },
   { ids: ["codex", "codex-acp"], commands: ["codex", "codex-acp"], vars: /^(?:OPENAI_|CODEX_)/i },
   { ids: ["gemini-cli"], commands: ["gemini"], vars: /^(?:GEMINI_|GOOGLE_)/i },
-  { ids: ["qwen-code"], commands: ["qwen"], vars: /^(?:QWEN_|DASHSCOPE_|OPENAI_)/i },
   { ids: ["cursor-agent"], commands: ["cursor-agent"], vars: /^CURSOR_/i },
   { ids: ["copilot-cli"], commands: ["copilot"], vars: /^(?:COPILOT_|GITHUB_COPILOT_|GH_TOKEN$|GITHUB_TOKEN$)/i },
   // Aider and Crush are multi-provider by design: their docs list one key variable per provider.

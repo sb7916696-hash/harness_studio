@@ -257,6 +257,12 @@ export interface EventHookOutcome {
   systemMessages: string[];
   /** PermissionRequest: the hook's answer, if it gave one */
   permission?: "allow" | "deny";
+  /**
+   * PreToolUse `permissionDecision` allow/ask. A hook saying "allow" answers the permission
+   * question itself, so the user is not asked; "ask" insists that the user is asked even where
+   * the mode would decide alone. `deny` arrives as `blocked`, not here.
+   */
+  permissionDecision?: "allow" | "ask";
 }
 
 /** Events whose hooks may answer `decision: "block"` in their output. */
@@ -309,6 +315,12 @@ export class HookRunner {
       }
       if (res.status === "ok" && res.output) {
         if (res.output.permission !== undefined && event === "PermissionRequest") out.permission = res.output.permission;
+        // PreToolUse allow/ask: one hook's ask cannot be overruled by another hook's allow, so
+        // ask is kept once seen and allow only recorded when nothing has asked.
+        if (event === "PreToolUse" && res.output.permissionDecision !== undefined) {
+          if (res.output.permissionDecision === "ask") out.permissionDecision = "ask";
+          else if (out.permissionDecision === undefined) out.permissionDecision = "allow";
+        }
         if (event === "PreToolUse" && res.output.updatedInput !== undefined) {
           toolInput = res.output.updatedInput;
         }

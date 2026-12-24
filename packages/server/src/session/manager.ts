@@ -34,6 +34,7 @@ import {
   commandRoots,
   createBuiltinTools,
   createComputerTool,
+  createVlmDesktop,
   createSpillStore,
   describeSettings,
   exportTranscript as formatTranscript,
@@ -54,6 +55,8 @@ import {
   permissionRuleSources,
   scanSkillCatalog,
   skillRoots,
+  skillsForTask,
+  taskSkillNote,
   type BuiltinTool,
   type HarnessRuntimeEvent,
   type HookConfig,
@@ -77,6 +80,7 @@ import {
   type ModelInfo,
   type OpenAICompatProfile,
   type ProviderAdapter,
+  type ProviderAuthContext,
   type ProviderRegistry,
 } from "@harness-studio/providers";
 import { MessageSchema, type CanonicalMessage } from "@harness-studio/shared";
@@ -87,6 +91,7 @@ import type { McpController } from "../mcp/controller.js";
 import { removeUploads } from "../uploads.js";
 import type { BridgeHub } from "../bridge.js";
 import type { ModelPool } from "../model-pool.js";
+import { pictureWords } from "../router/desktop/picture-words.js";
 import { ROUTER_PROVIDER, RouterAdapter, type ModelRouter, type Router, type RouterSettings } from "../router/index.js";
 import type { Vault } from "../vault/vault.js";
 import { purposeTitle } from "../router/purpose.js";
@@ -102,6 +107,13 @@ export interface CustomProviderProfile extends OpenAICompatProfile {
   displayName?: string;
 }
 
+
+/** A provider, its model and the auth context one run uses (parent or a subagent's own pick). */
+type ResolvedModel = {
+  adapter: ProviderAdapter;
+  model: ModelInfo;
+  auth: ProviderAuthContext;
+};
 
 export interface RuntimeDeps {
   store: SessionStore;
@@ -136,7 +148,7 @@ export interface RuntimeDeps {
   modelPool?: ModelPool;
   /** query → router → a model on this device. */
   router?: Router;
-  /** Picks a model per prompt; THE-VEL runs the tools it asks for. */
+  /** Picks a model per prompt; Harness-Studio runs the tools it asks for. */
   modelRouter?: ModelRouter;
   /** Desktop apps pulling work over MCP. */
   bridge?: BridgeHub;
@@ -443,7 +455,7 @@ export class SessionRuntime {
         return "Context cleared. The model starts fresh from your next message; the transcript above is kept for you.";
       },
       memory: () => {
-        const file = assembleSystemPrompt({ workspaceRoot: this.workspaceRoot, mode: this.mode, skillBodies: this.skillBodies, ...(this.deps.userHome !== undefined ? { userHome: this.deps.userHome } : {}) }).memoryPath;
+        const file = assembleSystemPrompt({ workspaceRoot: this.workspaceRoot, mode: this.mode, skillBodies: this.skillBodies, hasTodos: true, ...(this.deps.userHome !== undefined ? { userHome: this.deps.userHome } : {}) }).memoryPath;
         return file !== undefined ? "Memory file in the prompt: " + file : "No AGENTS.md yet. Run /init to create one.";
       },
       todos: () => {
@@ -720,7 +732,8 @@ export class SessionRuntime {
         try {
           if (routed && (this.deps.dataRoot !== undefined || process.env.VITEST === undefined)) rlvrRecorder = new TrajectoryRecorder(this.deps.dataRoot ?? defaultDataDir());
         } catch { /* recording off */ }
-        const result = await loop.run(userText);
+        const skillNote = this.skillNoteFor(userText);
+        const result = await loop.run(userText, skillNote === null ? [] : [skillNote]);
         liveStop = result.stopReason;
         liveError = result.error;
         // The loop's abort controller is one-shot: a cancelled turn must not be
@@ -1121,7 +1134,7 @@ export class SessionRuntime {
       }),
       ...(this.deps.extraTools ?? []),
       // Only the user's own settings can turn this on, never a project's.
-      ...(desktopControlEnabled(this.deps.userHome ?? os.homedir()) ? [createComputerTool()] : []),
+      ...(desktopControlEnabled(this.deps.userHome ?? os.homedir()) ? [createComputerTool(), createVlmDesktop()] : []),
     ];
     // Local tools win over MCP bridges on name collision (spec 8).
     const seen = new Set(localTools.map((t) => t.name));
@@ -1138,6 +1151,7 @@ export class SessionRuntime {
       workspaceRoot: this.workspaceRoot,
       mode: this.mode,
       skillBodies: this.skillBodies,
+      hasTodos: tools.some((t) => t.name === "TodoWrite"),
       ...(this.deps.userHome !== undefined ? { userHome: this.deps.userHome } : {}),
     });
     // InstructionsLoaded tells a hook which memory files are in the prompt.
@@ -1158,6 +1172,7 @@ export class SessionRuntime {
       tools,
       systemPrompt: assembled.systemPrompt,
       workspaceRoot: this.workspaceRoot,
+      home: this.deps.userHome ?? os.homedir(),
       history: this.loadHistory(),
       config: { maxTurns: 200, budgetFraction: 0.8, parallelReads: 6, loopGuardLimit: 3 },
       onEvent: (event) => this.forward(event),
@@ -1169,7 +1184,11 @@ export class SessionRuntime {
       sessionId: this.sessionId,
       questions: this.questions,
       planEngine: this.planEngine,
+      checkEdit: (file) => this.lsp.problemsAfterEdit(file),
+      // The router reads pictures itself, once it knows whether the model it chose can see (router/models.ts open).
+      describeImage: async (image) => (this.providerId === ROUTER_PROVIDER ? null : pictureWords(image)),
       subagents: { defs: this.agents.defs, bodies: this.agents.bodies },
+      resolveSubagentModel: (spec) => this.resolveSubagentModelFor(spec),
       mode: this.mode,
       depth: 0,
     });
@@ -1221,7 +1240,7 @@ export class SessionRuntime {
     });
     const measured = this.contextUsage();
     const text = formatContext({
-      systemPrompt: assembleSystemPrompt({ workspaceRoot: this.workspaceRoot, mode: this.mode, skillBodies: this.skillBodies, userHome: home }).systemPrompt,
+      systemPrompt: assembleSystemPrompt({ workspaceRoot: this.workspaceRoot, mode: this.mode, skillBodies: this.skillBodies, userHome: home, hasTodos: tools.some((t) => t.name === "TodoWrite") }).systemPrompt,
       toolSchemasChars: JSON.stringify(tools.map((t) => t.name + t.description)).length,
       history: this.loadHistory(),
       contextWindow: measured?.window ?? 0,
@@ -1230,6 +1249,22 @@ export class SessionRuntime {
     return measured === null
       ? text
       : text + "\nLast request, as the provider counted it: " + measured.used.toLocaleString("en-US") + " of " + measured.window.toLocaleString("en-US") + " tokens.";
+  }
+
+  /** The skills already named or loaded in this session: said once, they are in the conversation. */
+  private readonly skillsTold = new Set<string>();
+
+  /** The installed skills that fit this prompt, told to the model with it (skill-router.ts). Null: none fits, or they were told before. */
+  private skillNoteFor(prompt: string): string | null {
+    if (this.skillBodies.size === 0) return null;
+    try {
+      const found = skillsForTask(prompt, this.skillBodies.values(), { stack: analyzeProjectStack(this.workspaceRoot) }).filter((f) => !this.skillsTold.has(f.skill.id));
+      const note = taskSkillNote(found);
+      if (note === null) return null;
+      for (const f of found) this.skillsTold.add(f.skill.id);
+      this.publish("session.updated", { kind: "skills.matched", skills: found.map((f) => f.skill.id) });
+      return note;
+    } catch { return null; }
   }
 
   private skillsText(): string {
@@ -1448,11 +1483,7 @@ export class SessionRuntime {
     return { providerId: this.providerId, modelId: this.modelId };
   }
 
-  private async resolveProvider(providerId: string = this.providerId, wantedModel: string | null = this.modelId): Promise<{
-    adapter: ProviderAdapter;
-    model: ModelInfo;
-    auth: { getSecret(keyId: string): Promise<string | null>; baseUrlOverride?: string; extraHeaders?: Record<string, string> };
-  }> {
+  private async resolveProvider(providerId: string = this.providerId, wantedModel: string | null = this.modelId): Promise<ResolvedModel> {
     if (providerId === ROUTER_PROVIDER) {
       const router = this.deps.modelRouter;
       if (router === undefined) throw badRequest("The router isn't available in this server.");
@@ -1506,6 +1537,46 @@ export class SessionRuntime {
       },
       auth: baseAuth,
     };
+  }
+
+  /**
+   * A subagent's own model request: `provider/model` (ids may contain slashes) or a bare model id.
+   * Null means "no such model", so the child reports it instead of quietly billing another model.
+   */
+  private async resolveSubagentModelFor(spec: string): Promise<{ provider: ProviderAdapter; auth: ProviderAuthContext; model: ModelInfo } | null> {
+    const wanted = spec.trim();
+    if (wanted === "") return null;
+    const head = wanted.includes("/") ? wanted.slice(0, wanted.indexOf("/")) : "";
+    const body = head === "" ? wanted : wanted.slice(head.length + 1);
+    const isProvider =
+      head !== "" &&
+      (head === ROUTER_PROVIDER || this.deps.registry.get(head as never) !== undefined || this.deps.customProviders?.[head] !== undefined);
+    const shape = (r: ResolvedModel) => ({ provider: r.adapter, auth: r.auth, model: r.model });
+    if (isProvider && body !== "") {
+      try {
+        return shape(await this.resolveProvider(head, body));
+      } catch {
+        return null;
+      }
+    }
+    const catalog = this.deps.catalog ?? loadStaticCatalog();
+    const listed = catalog.find((m) => m.id === wanted);
+    if (listed !== undefined) {
+      try {
+        return shape(await this.resolveProvider(listed.provider, listed.id));
+      } catch {
+        return null;
+      }
+    }
+    // A live model list id (the picker is larger than the bundled catalog): try the session's own provider.
+    if (wanted !== this.modelId) {
+      try {
+        return shape(await this.resolveProvider(this.providerId, wanted));
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   private async modelForCustom(
@@ -1682,12 +1753,15 @@ export class RuntimeManager {
 
   create(input: CreateSessionInput): SessionRow {
     const workspace = path.resolve(input.workspacePath ?? this.deps.workspaceRoot);
+    // A session created without a chosen model goes to the Universal Router: it
+    // runs on whatever is actually set up, instead of a provider with no key.
+    const defaultProvider = this.deps.modelRouter !== undefined ? ROUTER_PROVIDER : "anthropic";
     const row = this.deps.store.createSession({
       id: sessionId(),
       workspace,
       title: input.title ?? "New session",
       mode: input.mode ?? this.deps.defaultMode ?? "default",
-      provider_id: input.providerId ?? "anthropic",
+      provider_id: input.providerId ?? defaultProvider,
       ...(input.modelId !== undefined && input.modelId !== null ? { model_id: input.modelId } : {}),
       agent_name: input.agentName ?? null,
     });

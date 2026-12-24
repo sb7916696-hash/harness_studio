@@ -7,16 +7,19 @@ import { appHistoryDir } from "../../routes/app-history.js";
 import { brainChoice, brainPick } from "./brain-choice.js";
 import { appsHidden, BACKGROUND_ARGS, hideStarted } from "./hidden-launch.js";
 import fs from "node:fs";
+import { leanDesktopEnv } from "../../agents.js";
 import path from "node:path";
-import { APP_REGISTRY, type DiscoveredApp } from "../../desktop-scan.js";
+import { APP_REGISTRY, startMenuPrograms, type DiscoveredApp } from "../../desktop-scan.js";
+import { DesktopOperator } from "./operate.js";
 import { DesktopManager, type DesktopAppInfo, type DesktopManagerOptions } from "./desktop-agent.js";
 import type { AppControl } from "../control.js";
 import type { DesktopDriver } from "./driver.js";
 import { ProfileStore } from "./profiles.js";
 import { UiaDriver } from "./uia-driver.js";
 import { CdpDriver } from "./cdp-driver.js";
-import { closeRunningCopies, endOwnPlainStarts, freePort, launchDebuggable, listProcesses, reapStaleDebuggables, setLaunchRegistry } from "./cdp-launch.js";
+import { closeRunningCopies, closeStartedInstance, endOwnPlainStarts, freePort, forgetStarted, launchDebuggable, listProcesses, reapStaleDebuggables, recordPlainStart, setLaunchRegistry } from "./cdp-launch.js";
 import { planForApp } from "./connector-bridge.js";
+import { isWindowProgram } from "./program-kind.js";
 import { HybridDesktopDriver } from "./hybrid-driver.js";
 
 export { DesktopManager, desktopConnectability, desktopPrompt, GRANT_TEXT, type DesktopAppInfo, type DesktopAppView, type DesktopRunOptions, type DesktopState, type RegistryDesktop } from "./desktop-agent.js";
@@ -65,42 +68,84 @@ export function resolveStarter(file: string, fsx: Pick<typeof fs, "readdirSync" 
 }
 
 /** Starts a program normally, with its accessibility tree on, for apps that cannot be driven over DevTools. */
-export function startForUia(file: string, why: string, start: typeof spawn = spawn, opts: { args?: string[]; onChild?: (pid: number) => void } = {}): { ok: boolean; status: "launched" | "FAILED"; reason: string } {
+export function startForUia(file: string, why: string, start: typeof spawn = spawn, opts: { args?: string[]; env?: Record<string, string>; onChild?: (pid: number) => void; track?: boolean } = {}): { ok: boolean; status: "launched" | "FAILED"; reason: string; pid?: number } {
   try {
-    const child = start(file, ["--force-renderer-accessibility", ...(opts.args ?? [])], { detached: true, stdio: "ignore", windowsHide: false });
+    const child = start(file, ["--force-renderer-accessibility", ...(opts.args ?? [])], { detached: true, stdio: "ignore", windowsHide: false, ...(opts.env !== undefined ? { env: { ...process.env, ...opts.env } } : {}) });
     child.on("error", () => undefined);
     child.unref();
-    if (child.pid !== undefined) opts.onChild?.(child.pid);
-    return { ok: true, status: "launched", reason: why + "; started normally for Windows UI Automation" };
+    if (child.pid !== undefined) {
+      if (opts.track === true) child.on("exit", recordPlainStart(child.pid, file));
+      opts.onChild?.(child.pid);
+    }
+    return { ok: true, status: "launched", reason: why + "; started normally for Windows UI Automation", ...(child.pid !== undefined ? { pid: child.pid } : {}) };
   } catch (e) {
     return { ok: false, status: "FAILED", reason: why + "; it could not be started: " + (e as Error).message };
   }
 }
 
 /** An app started the ordinary way (for UI Automation) stays below the user's windows and does not take the focus. */
-async function startBehind(driver: DesktopDriver, file: string, why: string): Promise<ReturnType<typeof startForUia>> {
-  if (!appsHidden()) return startForUia(file, why);
+async function startBehind(driver: DesktopDriver, file: string, why: string, env: Record<string, string>): Promise<ReturnType<typeof startForUia>> {
+  if (!appsHidden()) return startForUia(file, why, spawn, { env });
   const before = await driver.foregroundInfo().catch(() => null);
   let kept: Promise<unknown> = Promise.resolve();
-  const started = startForUia(file, why, spawn, { args: BACKGROUND_ARGS, onChild: (pid) => void (kept = hideStarted(driver, pid, before?.hwnd, { behind: true, pollMs: 150, waitMs: 20_000 })) });
+  const started = startForUia(file, why, spawn, { args: BACKGROUND_ARGS, env, onChild: (pid) => void (kept = hideStarted(driver, pid, before?.hwnd, { behind: true, pollMs: 150, waitMs: 20_000 })), track: true });
   await kept;
   return started;
+}
+
+/** How often an app kept open out of sight is looked at: whether the user has opened it, and what it has started. */
+const OWN_LOOK_MS = 5_000;
+
+/** Remembers an app the harness started, with whatever it starts beside itself (a background service), until the user takes it over. */
+function keepOwn(driver: DesktopDriver, pid: number, exePath: string): void {
+  recordPlainStart(pid, exePath);
+  if (driver.startedPrograms === undefined || looking.has(pid)) return;
+  const timer = setInterval(() => void look(), OWN_LOOK_MS);
+  timer.unref();
+  setTimeout(() => void look(), 1_000).unref();
+  looking.set(pid, timer);
+  const look = async () => {
+    const s = await driver.startedPrograms!(pid).catch(() => null);
+    if (s === null) return;
+    if (s.taken) {
+      for (const p of [pid, ...s.programs.map((x) => x.pid)]) forgetStarted(p);
+      stopLooking(pid);
+    } else for (const p of s.programs) recordPlainStart(p.pid, p.name);
+  };
+}
+const looking = new Map<number, NodeJS.Timeout>();
+function stopLooking(pid: number): void {
+  clearInterval(looking.get(pid));
+  looking.delete(pid);
+}
+
+/** Closes an app the harness started, and the services it left running; one the user has opened meanwhile stays as it is. */
+async function closeOwn(driver: DesktopDriver, pid: number): Promise<void> {
+  stopLooking(pid);
+  const s = (await driver.startedPrograms?.(pid).catch(() => null)) ?? null;
+  if (s?.taken === true) {
+    for (const p of [pid, ...s.programs.map((x) => x.pid)]) forgetStarted(p);
+    return;
+  }
+  closeStartedInstance(pid, { rest: s?.programs ?? [] });
 }
 
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[], verdicts: () => Verdicts = () => ({})): () => DesktopAppInfo[] {
   return () => {
     const found = scan();
-    // Programs the registry does not know that the local model judged to be AI chat apps (discovered.ts): off until switched on.
+    // Programs the registry does not know that the local model judged to be AI chat apps (discovered.ts), plus the
+    // ones the user pointed at with "Add app by path": both are off until switched on.
     const judged = verdicts();
-    const discovered: DesktopAppInfo[] = judgeable(found).filter((a) => judged[a.path!.toLowerCase()]?.aiChat === true).map((a) => {
+    const discovered: DesktopAppInfo[] = judgeable(found).filter((a) => isWindowProgram(a.path!)).filter((a) => judged[a.path!.toLowerCase()]?.aiChat === true || a.sources.includes("added by you")).map((a) => {
       const program = resolveStarter(resolveAlias(a.path!));
       return { id: foundId(a.id), name: a.name, exe: path.basename(program), installed: true, running: a.running, desktop: { capabilities: { files: false } }, path: program };
     });
     return [...APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a): DesktopAppInfo => {
       // A product with a command line too is found twice under one id: the window's program is the one to start and drive.
       const hits = found.filter((f) => f.id === a.id);
-      const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path);
+      // Never its command-line tool or its installer: started as an app, those open a terminal or change the computer.
+      const isExe = (f: DiscoveredApp) => f.path != null && /\.exe$/i.test(f.path) && isWindowProgram(f.path);
       const hit = hits.find((f) => f.kind !== "cli" && isExe(f)) ?? hits.find(isExe) ?? hits[0];
       const program = hit !== undefined && isExe(hit) ? resolveStarter(resolveAlias(hit.path!)) : null;
       const exe = a.desktop!.exe ?? (program !== null ? path.basename(program) : null);
@@ -129,9 +174,34 @@ export function desktopManager(): DesktopManager | null {
 
 /** Programs seen to end when started with a developer port: restarting them again would only close the user's work. */
 const refusesPort = new Set<string>();
+/** The same, kept between runs, so an app is found out once and not at every start. An updated program is tried again. */
+const NO_PORT_FILE = "desktop-no-port.json";
+const versionOf = (file: string): string => {
+  try {
+    const s = fs.statSync(file);
+    return s.size + ":" + Math.round(s.mtimeMs);
+  } catch {
+    return "";
+  }
+};
+function loadRefusesPort(dataDir: string): void {
+  try {
+    const known = JSON.parse(fs.readFileSync(path.join(dataDir, NO_PORT_FILE), "utf8")) as Record<string, unknown>;
+    for (const [file, version] of Object.entries(known)) if (version !== "" && version === versionOf(file)) refusesPort.add(file);
+  } catch { /* none yet */ }
+}
+function rememberRefusesPort(dataDir: string | null, file: string): void {
+  refusesPort.add(file);
+  if (dataDir === null) return;
+  try {
+    fs.writeFileSync(path.join(dataDir, NO_PORT_FILE), JSON.stringify(Object.fromEntries([...refusesPort].map((f) => [f, versionOf(f)])), null, 2));
+  } catch { /* found out again next time */ }
+}
 
-/** How long a started app gets to open its developer port: some need two minutes on a busy computer. */
-const START_WAIT_MS = 150_000;
+/** How long an app opened for a prompt stays open, out of sight, after its last answer. */
+const KEEP_WARM_MS = 10 * 60_000;
+/** How long a started app gets to open its developer port. One that shows a window without a port is given up on sooner (hasWindow). */
+const START_WAIT_MS = 60_000;
 
 /** Where the local model's verdicts on unknown programs are kept, in the data folder. */
 export const VERDICTS_FILE = "app-judgments.json";
@@ -165,12 +235,15 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
   // Debuggable instances an earlier run started and could not end are ended now (only recorded ones, after path and port are checked).
   if (w.driver === undefined && w.dataDir !== null) {
     setLaunchRegistry(path.join(w.dataDir, "cdp-launched.json"));
+    loadRefusesPort(w.dataDir);
     void reapStaleDebuggables().catch(() => undefined);
   }
   return new DesktopManager({
     driver,
     ...(w.driver === undefined ? { launcher: async (app) => {
       if (app.path == null) return { ok: false, status: "NO_PATH", reason: "the program's path is unknown; scan the system first" };
+      if (!fs.existsSync(app.path)) return { ok: false, status: "NO_PATH", reason: "its program is no longer at " + app.path + " (moved or removed); scan the system again" };
+      const lean = leanDesktopEnv(APP_REGISTRY.find((a) => a.id === app.id)?.cli);
       // What the install folder says decides how a debuggable instance is started (flag for Electron/Chromium, the environment variable for a pure WebView2 host),
       // and an app whose folder shows a non-Chromium framework is not relaunched at all: a DevTools port would never open.
       const planned = await planForApp({ exePath: app.path }, { timeoutMs: 1500, relaunchPort: await freePort(), seed: seedOf(app) }).catch(() => null);
@@ -180,7 +253,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
         const fws = planned.evidence.frameworks.map((f) => f.framework);
         if (fws.length > 0 && !fws.some((f) => f === "electron" || f === "chromium" || f === "webview2")) {
           if (app.running) return { ok: false, status: "NOT_DEBUGGABLE", reason: "its install folder shows " + fws.join(", ") + ", not Electron, Chromium or WebView2, so a DevTools port would not open; UI Automation is the way" };
-          return startBehind(driver, app.path, "its install folder shows " + fws.join(", ") + ", not a Chromium app");
+          return startBehind(driver, app.path, "its install folder shows " + fws.join(", ") + ", not a Chromium app", lean);
         }
       }
       const wv = planned?.plan.ways.find((w) => w.mechanism === "webview2-cdp" && w.ready === "needs-relaunch");
@@ -190,6 +263,9 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // The plan's WebView2 variable allows every web origin; only the port's own loopback origin is passed on.
       const env = planEnv === undefined ? undefined : Object.fromEntries(Object.entries(planEnv).map(([k, v]) => [k, v.replace(/--remote-allow-origins=\*/g, "--remote-allow-origins=http://127.0.0.1:" + wvPort)]));
       const exeName = app.exe ?? app.path;
+      const windowsOf = () => driver.listWindows({ exe: path.basename(app.path!) }).catch(() => []);
+      // Seen before to ignore the flag or to end with it: started the ordinary way at once.
+      if (!app.running && refusesPort.has(app.path)) return startBehind(driver, app.path, "it takes no DevTools port", lean);
       // Out of sight: an app opened for a prompt never appears in front of the user. A copy the user already has open is untouched.
       const hidden = appsHidden();
       const front = hidden ? await driver.foregroundInfo().catch(() => null) : null;
@@ -203,27 +279,43 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       if (running && w.grants.restart?.() === true && !refusesPort.has(app.path)) running = !(await closeRunningCopies(app.path));
       // Hiding starts with the process, so its window barely shows while it loads.
       let early: Promise<unknown> = Promise.resolve();
-      const r = await launchDebuggable({ ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: running, waitMs: START_WAIT_MS, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
+      const r = await launchDebuggable({ extraEnv: lean, hasWindow: async () => (await windowsOf()).length > 0, ...(hidden ? { onChild: (pid: number) => void (early = hideStarted(driver, pid, front?.hwnd, { pollMs: 150, waitMs: 20_000 })) } : {}), exePath: app.path, alreadyRunning: running, waitMs: START_WAIT_MS, onExit: (port) => cdp.forget(exeName, port), ...(hidden && env === undefined ? { args: BACKGROUND_ARGS } : {}), ...(env !== undefined ? { env, noFlag: true, ...(wvPort !== undefined ? { port: wvPort } : {}) } : {}) });
+      // Its window is there, only without the port: it is used as it stands, and never waited for like this again.
+      if (r.status === "IGNORES_FLAG") {
+        rememberRefusesPort(w.dataDir, app.path);
+        if (hidden && r.pid !== undefined && driver.veilWindows === undefined && driver.hideWindows !== undefined) await driver.hideWindows([r.pid], front?.hwnd, { behind: true }).catch(() => undefined);
+        return { ok: true, status: "launched", reason: r.reason, ...(r.pid !== undefined ? { pid: r.pid } : {}) };
+      }
       if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
       await early;
-      if (r.ok && hidden && r.pid !== undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
+      if (r.ok && hidden && r.pid !== undefined && driver.veilWindows === undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
       // It ignores the DevTools flag: started the ordinary way, shown, and driven through Windows UI Automation.
       // "Running" can also mean only a background helper, or a copy in the tray: with no window to drive, starting it again does what
       // clicking its icon does (nothing the user has open is closed or restarted).
       // It ended although no other copy was running: it does not take the port, so it is not closed for that again.
-      if (!r.ok && r.status === "NOT_DEBUGGABLE" && !running) refusesPort.add(app.path);
+      if (!r.ok && r.status === "NOT_DEBUGGABLE" && !running) rememberRefusesPort(w.dataDir, app.path);
       // A start that is only slow stays as it is: a second copy beside it would take its place without the port.
-      if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await driver.listWindows({ exe: path.basename(app.path) }).catch(() => [])).length === 0)) return startBehind(driver, app.path, r.reason);
+      if (!r.ok && r.status === "NOT_DEBUGGABLE" && (!running || (await windowsOf()).length === 0)) return startBehind(driver, app.path, r.reason, lean);
       return r;
     } } : {}),
-    // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so THE-VEL's chat is found again.
+    // HARNESS_DESKTOP_PROFILES: one profile file shared by runs that use a throwaway data dir (scripts), so Harness-Studio's chat is found again.
     profiles: new ProfileStore((w.driver === undefined ? process.env.HARNESS_DESKTOP_PROFILES : undefined) || (w.dataDir === null ? null : path.join(w.dataDir, "desktop-profiles.json"))),
     grants: w.grants,
     apps: appList,
     ...(w.timing !== undefined ? { timing: w.timing } : {}),
     ...(w.onDemand !== undefined ? { onDemand: w.onDemand } : {}),
     // Only the real driver: a test's own driver gets no brain and no folder.
-    ...(w.driver === undefined ? { assist: { folder: (appId: string) => appHistoryDir({ appId }), choose: (goal: string, options: string[]) => brainChoice(goal, options), pick: brainPick } } : {}),
+    ...(w.driver === undefined ? { keepWarmMs: KEEP_WARM_MS } : {}),
+    ...(w.driver === undefined ? { assist: { folder: (appId: string) => appHistoryDir({ appId }), choose: (goal: string, options: string[]) => brainChoice(goal, options), pick: brainPick }, closeStarted: (pid: number) => void closeOwn(driver, pid), ownPid: (pid: number, exePath: string) => keepOwn(driver, pid, exePath) } : {}),
+  });
+}
+
+/** The operator over this server's desktop manager, with the programs of the Start Menu. */
+export function createDesktopOperator(manager: DesktopManager): DesktopOperator {
+  let programs: Promise<Array<{ name: string; file: string }>> | null = null;
+  return new DesktopOperator(manager, {
+    programs: () => (programs ??= startMenuPrograms().catch(() => { programs = null; return []; })),
+    start: async (file) => { const r = await startBehind(manager.driver, file, "opened for an agent", {}); return { ok: r.ok, reason: r.reason }; },
   });
 }
 
@@ -257,8 +349,19 @@ export const desktopService = {
   async connect(appId: string, opts: { signal?: AbortSignal } = {}): Promise<CalibrationResult> {
     const m = current;
     if (m === null) throw new Error("desktop apps are not available");
-    if (m.app(appId) === undefined) return { ok: false, status: "failed", reason: "not a desktop app THE-VEL knows: " + appId, stages: [], at: Date.now() };
+    if (m.app(appId) === undefined) return { ok: false, status: "failed", reason: "not a desktop app Harness-Studio knows: " + appId, stages: [], at: Date.now() };
     if (!m.allowed(appId)) return { ok: false, status: "failed", reason: "switched off by you: desktop control is off, or this app was switched off", stages: [], at: Date.now() };
     return m.connect(appId, opts);
+  },
+  /**
+   * Connects the apps the user already has open, allowed and never calibrated, one at a time, in the background.
+   * Nothing is launched and no window is brought forward: an app that is already running can just be used. A
+   * closed app is still opened only when a prompt picks it (openableApps), so start-up stays quiet. Each app gets
+   * a hard time limit, and the whole pass a budget, so a window that will not answer cannot stall the server.
+   */
+  async connectRunning(opts: { signal?: AbortSignal; budgetMs?: number; perAppMs?: number; onNote?: (line: string) => void } = {}): Promise<Array<{ id: string; name: string; ok: boolean; note: string }>> {
+    const m = current;
+    if (m === null) return [];
+    return m.connectRunning(opts);
   },
 };

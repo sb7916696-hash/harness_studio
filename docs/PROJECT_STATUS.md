@@ -1,4 +1,4 @@
-# THE-VEL — project status
+# Harness-Studio — project status
 
 As of 2026-11-09, on branch `router-cli-connection-hardening`.
 Every claim below comes from a run on this PC, the test suite, or the code. Where something is not
@@ -11,11 +11,11 @@ proved, it says so.
    - permissions, hooks, skills, subagents, MCP tools, compaction and checkpoints;
    - a web UI at `http://localhost:4747`.
    Everything stays on the user's PC: sessions, keys (vault only) and transcripts.
-2. **The Universal Router.** THE-VEL itself finds every CLI coding agent installed on the device
+2. **The Universal Router.** Harness-Studio itself finds every CLI coding agent installed on the device
    (Codex, Copilot, Claude Code, Gemini, OpenCode, Qwen, Goose, Aider and so on). It connects
    each one by itself and uses it as a "model" for a project. The user does not wire anything,
    and neither does Claude.
-3. **THE-VEL stays in charge.** A connected agent only proposes steps. THE-VEL carries out the
+3. **Harness-Studio stays in charge.** A connected agent only proposes steps. Harness-Studio carries out the
    file writes, deletes and commands itself, under its own permissions, snapshots and diffs.
 4. **Production-ready.** That means:
    - it starts with one command or a double-click and runs in the background;
@@ -33,18 +33,18 @@ proved, it says so.
 | API-key providers | Restored and working (OpenRouter answered live on 2026-11-08). |
 | Finding the CLI agents on the device | Working and automatic: 16 found on this PC in ~4–17 s. |
 | Connecting them by itself | Working and automatic. See §3. |
-| Running a real project through a connected agent | Proved end to end on 2026-11-08. Agy over ACP proposed `rm -rf` and a new `index.html`; THE-VEL carried them out, and the diff matched. |
-| Background running, no windows | Fixed today (§4). Watched for 200 s with no window from THE-VEL. |
+| Running a real project through a connected agent | Proved end to end on 2026-11-08. Agy over ACP proposed `rm -rf` and a new `index.html`; Harness-Studio carried them out, and the diff matched. |
+| Background running, no windows | Fixed today (§4). Watched for 200 s with no window from Harness-Studio. |
 | Browser pages opening by themselves | Fixed today (§4). |
 | Allowances draining | Partly fixed today (§5). The large-prompt part is still open. |
 
 ## 3. The connection ladder (all automatic)
 
-For each agent, THE-VEL reads the agent's own `--help`, a catalog of 113 agents (built from their
+For each agent, Harness-Studio reads the agent's own `--help`, a catalog of 113 agents (built from their
 GitHub READMEs) and the official ACP registry (45 agents). It then tries the best ways first:
 
 1. **CLI-ACP:** a live session over the Agent Client Protocol. The agent's own edits are refused,
-   and THE-VEL acts.
+   and Harness-Studio acts.
 2. **LOCAL-HTTP:** the agent's own server (OpenCode `serve`), with its tools switched off.
 3. **MCP-SERVER:** the agent run as an MCP tool, with read-only options taken from its schema.
 4. **CLI-HEADLESS:** a one-shot command (`-p`, `exec`, `--message`, …), in plan or read-only
@@ -55,7 +55,7 @@ GitHub READMEs) and the official ACP registry (45 agents). It then tries the bes
 Each way is proved once with a real small task. A proved connection is now kept across restarts
 for 6 hours, then proved again.
 
-**Latest result on this PC (2026-11-09, made by THE-VEL itself):**
+**Latest result on this PC (2026-11-09, made by Harness-Studio itself):**
 
 | Agent | Result | Way | Why, in the agent's own words |
 |---|---|---|---|
@@ -78,7 +78,7 @@ any agent that has an ACP mode, a server, an MCP-server mode, a one-shot flag or
 a terminal.
 
 What it cannot do is make an agent work when that agent has no working account or allowance of its
-own. In that case THE-VEL marks the agent with the agent's own reason and uses the next one.
+own. In that case Harness-Studio marks the agent with the agent's own reason and uses the next one.
 These are the user's to fix, once, in each agent:
 - signing in to Claude Code, auggie, iFlow and Gemini;
 - picking a model for Qwen that still exists;
@@ -88,37 +88,37 @@ These are the user's to fix, once, in each agent:
 
 - **The browser opened `openrouter.ai/models` by itself.** The cause is in Aider's own code:
   1. When a model call fails, Aider offers to open every link in the error message.
-  2. THE-VEL ran it with `--yes-always`, so Aider said yes to itself.
+  2. Harness-Studio ran it with `--yes-always`, so Aider said yes to itself.
   3. The OpenRouter error contains `https://openrouter.ai/models`, so that page opened.
 
-  Every agent THE-VEL runs now gets `BROWSER` set to a command that does nothing. This was checked
+  Every agent Harness-Studio runs now gets `BROWSER` set to a command that does nothing. This was checked
   with Python's own `webbrowser`: it reports success and opens nothing. Aider's
   "Login to OpenRouter" offer is now read as "not signed in".
 - **The hidden terminal could press Enter on a setup screen.** It now stops on any sign-in,
   "choose a provider", "trust this folder" or setup screen, and reports it instead.
-- **Command windows flashing.** THE-VEL ran with no console at all, so every console program an
-  agent started opened a window of its own. The background launcher now gives THE-VEL one hidden
+- **Command windows flashing.** Harness-Studio ran with no console at all, so every console program an
+  agent started opened a window of its own. The background launcher now gives Harness-Studio one hidden
   console (`scripts/run-hidden.vbs`), which every agent and its child programs share. In a 200 s
-  watch of the connection run, no window appeared from THE-VEL.
+  watch of the connection run, no window appeared from Harness-Studio.
 
   One Terminal window did appear about a minute after the first start, before that watch began,
   and closed again. Its source is not proved.
-- **Agent processes left running.** At startup, THE-VEL used to open a session for every ACP agent,
+- **Agent processes left running.** At startup, Harness-Studio used to open a session for every ACP agent,
   including signed-out and broken ones, and leave it running. Now only agents proved connected
   get live sessions.
 
 ## 5. Why the allowances drained
 
-Measured from THE-VEL's own records:
+Measured from Harness-Studio's own records:
 
 1. **Each start re-tested every agent with real prompts.** One start-up connection run sent 33
-   prompts across the agents. THE-VEL was restarted many times during development, and each
+   prompts across the agents. Harness-Studio was restarted many times during development, and each
    restart sent them again. *Fixed:* a proved connection is now kept for 6 hours across restarts.
 2. **Many agents share one OpenRouter key.** `OPENROUTER_API_KEY` is set as a Windows user
    variable, and these all draw on it:
    - Aider (default model `openrouter/deepseek/deepseek-r1:free`);
    - Qwen Code (`z-ai/glm-4.5-air:free`);
-   - THE-VEL's own OpenRouter provider.
+   - Harness-Studio's own OpenRouter provider.
 
    OpenRouter's free models have a small daily request limit per key, and every one of those
    callers spends from it.
@@ -136,7 +136,7 @@ Measured from THE-VEL's own records:
 2. Re-run the whole end-to-end build test through the connected agents with the new build.
 3. Record usage for every CLI-agent call, not only API-key calls, so the drain is visible in the
    app.
-4. Aider: have THE-VEL give it a model that exists, or pick it up from Aider's settings. Also start
+4. Aider: have Harness-Studio give it a model that exists, or pick it up from Aider's settings. Also start
    it with a console mode it accepts.
 5. Qwen Code: stop sending `--json-schema` with a file path where it expects JSON text.
 6. agy starts about 20 MCP servers from its own settings for each live session. One of them,

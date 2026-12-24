@@ -1,4 +1,4 @@
-You are taking over the UNIVERSAL-HARNESS project at C:\REA-ClaudeCode\harness-studio (branch recovery/stabilise, Windows). Claude Code built most of it and ran out of tokens.
+You are taking over the Harness-Studio project at C:\REA-ClaudeCode\harness-studio (branch recovery/stabilise, Windows). Claude Code built most of it and ran out of tokens.
 
 READ FIRST, DO NOT GUESS
 1. Read C:\REA-ClaudeCode\harness-studio\docs\engineering\HANDOFF_MASTER.md completely. Section 0 is the current state and overrides older state in later sections. Rules (section 3), environment (4), verification (8), working method (9) and file map (10) still apply.

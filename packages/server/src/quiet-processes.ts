@@ -1,8 +1,11 @@
 /**
- * Everything THE-VEL starts stays in the background: no console window flashes up and no program opens the user's browser.
+ * Everything Harness-Studio starts stays in the background: no console window flashes up and no program opens the user's browser.
  *
- * `BROWSER`: the standard setting (Python's webbrowser, xdg-open, many CLIs). The `%s` matters on Windows: without it Python treats
- * the whole string as one program name, fails to start it and falls back to the default browser (Aider opened openrouter.ai that way).
+ * `BROWSER`: the standard setting (Python's webbrowser, xdg-open, many CLIs). On Windows:
+ * - Python's `shlex.split` (POSIX mode) strips single backslashes, so forward slashes are required.
+ * - `cmd.exe` rejects forward slashes in argv[0] ("The syntax of the command is incorrect.", exit 1) and runs `&` in URLs,
+ *   causing Python's `webbrowser.open()` to see a non-zero exit and fall back to `WindowsDefault` (opening Chrome).
+ * - Spawning Node (`process.execPath`) with `-e "" %s` needs no shell, ignores the URL argument safely, and always exits 0.
  */
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
@@ -10,7 +13,7 @@ import fs from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-export const NO_BROWSER = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem %s" : "true";
+export const NO_BROWSER = process.platform === "win32" ? '"' + process.execPath.replace(/\\/g, "/") + '" -e "" %s' : "true";
 
 const guard = fileURLToPath(new URL("./no-open.cjs", import.meta.url)).replace(/\\/g, "/");
 

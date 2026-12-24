@@ -7,7 +7,7 @@
  *    single-instance lock: the second instance then hands over to the first and exits, and the port never opens. That is reported
  *    honestly (NOT_DEBUGGABLE) with what the user can do; it is not worked around by killing anything.
  *  - The instances LAUNCH did start are recorded and ended (with their child processes) when the server exits, or at the next start if
- *    it could not: their DevTools port is unauthenticated, so it must not outlive THE-VEL.
+ *    it could not: their DevTools port is unauthenticated, so it must not outlive Harness-Studio.
  *  - Callers (DesktopManager) only reach this for an app that desktop control allows and after the host/terminal/browser refusals.
  *
  * Sources for the flags and caveats are in docs/engineering/live/desktop-connections.md.
@@ -129,7 +129,7 @@ export interface LaunchedRecord {
   /** The port was opened by the command-line flag (false: through the environment, so the command line does not name it). */
   flag: boolean;
   startedAt: number;
-  /** The THE-VEL process that started it. */
+  /** The Harness-Studio process that started it. */
   owner: number;
 }
 
@@ -176,6 +176,20 @@ function drop(pid: number): void {
   writeRegistry(readRegistry().filter((x) => x.pid !== pid));
 }
 
+/**
+ * An app started the ordinary way, without a port: remembered like the others, so that one kept open out of sight never outlives the
+ * harness. The returned function forgets it (it has ended).
+ */
+export function recordPlainStart(pid: number, exePath: string): () => void {
+  if (!mine.has(pid)) record({ pid, exePath, port: 0, flag: false, startedAt: Date.now(), owner: process.pid });
+  return () => drop(pid);
+}
+
+/** The user has opened it themselves: from now on it is theirs, and nothing here ends it. */
+export function forgetStarted(pid: number): void {
+  drop(pid);
+}
+
 /** Where the started instances are kept between runs (<data dir>/cdp-launched.json); null keeps them in memory only. */
 export function setLaunchRegistry(file: string | null): void {
   registryFile = file;
@@ -186,10 +200,10 @@ export function launchedDebuggables(): LaunchedRecord[] {
   return [...mine.values()];
 }
 
-/** Ends a process and its children. */
-function killTree(pid: number): void {
+/** Ends a process and its children. With `image` only while that number still belongs to that program. */
+function killTree(pid: number, image?: string): void {
   if (process.platform === "win32") {
-    execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
+    execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), [...(image !== undefined && image !== "" ? ["/FI", "IMAGENAME eq " + image] : []), "/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 10_000 });
     return;
   }
   // Started detached, so it leads its own process group.
@@ -199,8 +213,8 @@ function killTree(pid: number): void {
 /** Ends exactly the instances this process started that have not exited. Synchronous, so it also works from the exit handler. */
 export function shutdownLaunchedDebuggables(deps: ReapDeps = {}): number[] {
   const ended: number[] = [];
-  for (const pid of [...mine.keys()]) {
-    try { (deps.kill ?? killTree)(pid); ended.push(pid); } catch { /* already gone */ }
+  for (const [pid, r] of [...mine]) {
+    try { if (deps.kill !== undefined) deps.kill(pid); else killTree(pid, path.basename(r.exePath)); ended.push(pid); } catch { /* already gone */ }
     drop(pid);
   }
   return ended;
@@ -286,6 +300,37 @@ export async function closeRunningCopies(exePath: string, deps: ReapDeps & { ask
   return (await copies()).length === 0;
 }
 
+/**
+ * Closes an instance the harness started for one prompt, once its answer is in: asked first (its own close button would do the same,
+ * so it can save), ended if it stays. Nothing is waited for, so the next app can be opened at once. Only an instance the harness
+ * started is ever passed here; a copy the user had open is never touched.
+ */
+export function closeStartedInstance(pid: number, deps: ReapDeps & { ask?: (pid: number) => void; waitMs?: number; rest?: Array<{ pid: number; name: string }> } = {}): void {
+  if (pid <= 0) return;
+  // What the app started beside itself (a service that outlives its window) goes with it.
+  const rest = deps.rest ?? [];
+  for (const p of rest) recordPlainStart(p.pid, p.name);
+  try {
+    (deps.ask ?? askToClose)(pid);
+  } catch { /* no window to ask: ended below */ }
+  // Forgotten only once it is gone: when the harness itself stops before that, its exit handler still ends it.
+  const timer = setTimeout(() => {
+    if ((deps.alive ?? isAlive)(pid)) {
+      try {
+        (deps.kill ?? killTree)(pid);
+      } catch { /* already gone */ }
+    }
+    drop(pid);
+    for (const p of rest) {
+      try {
+        if (!(deps.alive ?? isAlive)(p.pid)) continue;
+        if (deps.kill !== undefined) deps.kill(p.pid); else killTree(p.pid, p.name);
+      } catch { /* already gone */ } finally { drop(p.pid); }
+    }
+  }, deps.waitMs ?? CLOSE_MS);
+  timer.unref?.();
+}
+
 /** Why arguments or environment values must not be used: they would open the DevTools port to other machines or to any web page. */
 export function unsafeDebugArgument(values: string[]): string | null {
   for (const v of values) {
@@ -298,13 +343,14 @@ export function unsafeDebugArgument(values: string[]): string | null {
 export interface LaunchResult {
   ok: boolean;
   /** attached: it was already debuggable; launched: a new instance with the flag answered; the others say why not. */
-  status: "attached" | "launched" | "NOT_DEBUGGABLE" | "NO_PATH" | "FAILED";
+  status: "attached" | "launched" | "NOT_DEBUGGABLE" | "IGNORES_FLAG" | "NO_PATH" | "FAILED";
   port?: number;
   pid?: number;
   reason: string;
 }
 
 const EXIT_GRACE_MS = 30_000;
+const QUIT_GRACE_MS = 6_000;
 
 /** Whether a DevTools endpoint answers on the port. */
 export async function endpointAnswers(port: number, timeoutMs = 1500): Promise<boolean> {
@@ -335,12 +381,21 @@ export interface LaunchOptions {
   alreadyRunning?: boolean;
   /** Extra environment for the new instance (the WebView2 route: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=N). */
   env?: Record<string, string>;
+  /** Environment that has nothing to do with the port (the app's own tool servers switched off for this start). */
+  extraEnv?: Record<string, string>;
   /** Do not add `--remote-debugging-port` to the command line (the port is opened through `env` instead). */
   noFlag?: boolean;
   /** Enable accessibility tree in Chromium renderers from start. */
   accessibility?: boolean;
   /** Called with the child so a test can clean up exactly it. */
   onChild?: (pid: number) => void;
+  /**
+   * Whether the started program shows a window by now. Chromium opens its port before its window, so a window without a port means the
+   * program ignores the flag: that is said after a few seconds instead of after the whole wait.
+   */
+  hasWindow?: () => Promise<boolean>;
+  /** How long a program with a window still gets to open its port. */
+  windowGraceMs?: number;
   /** Called when the started process has exited. */
   onExit?: (port: number) => void;
   /** Replaced by tests, so that nothing is started and nothing is contacted. */
@@ -365,7 +420,7 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
   const flag = o.noFlag !== true;
   const start: NonNullable<LaunchOptions["spawnProcess"]> = o.spawnProcess ?? spawn;
   const a11y = o.accessibility === true ? ["--force-renderer-accessibility"] : [];
-  const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port, ...a11y] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined ? { env: { ...process.env, ...o.env } } : {}) });
+  const child = start(o.exePath, [...(flag ? ["--remote-debugging-port=" + port, "--remote-allow-origins=http://127.0.0.1:" + port, ...a11y] : []), ...(o.args ?? [])], { stdio: "ignore", detached: true, windowsHide: false, ...(o.env !== undefined || o.extraEnv !== undefined ? { env: { ...process.env, ...o.extraEnv, ...o.env } } : {}) });
   const gone = (code: number) => {
     exited = code;
     exitedAt = Date.now();
@@ -380,16 +435,25 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
     o.onChild?.(child.pid);
   }
   const deadline = Date.now() + (o.waitMs ?? 60_000);
+  let windowSince: number | null = null;
   while (Date.now() < deadline) {
     if (await probe(port, 800)) return { ok: true, status: "launched", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: "started " + path.basename(o.exePath) + " with a DevTools port on 127.0.0.1:" + port };
     // A program that ended may have started itself again with the port; that is not waited for as long as a slow start.
     if (exited !== null && (o.alreadyRunning === true || Date.now() - exitedAt >= EXIT_GRACE_MS)) break;
+    // It ended and left no window either: it quits when it is given a port, and is not coming back.
+    if (exited !== null && o.hasWindow !== undefined && Date.now() - exitedAt >= QUIT_GRACE_MS && !(await o.hasWindow().catch(() => true))) break;
+    if (exited === null && o.hasWindow !== undefined) {
+      if (windowSince === null && (await o.hasWindow().catch(() => false))) windowSince = Date.now();
+      if (windowSince !== null && Date.now() - windowSince >= (o.windowGraceMs ?? 3_000)) {
+        return { ok: false, status: "IGNORES_FLAG", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: path.basename(o.exePath) + " opened its window without a DevTools port (it ignores the flag), so its window is used through Windows UI Automation" };
+      }
+    }
     await new Promise((r) => setTimeout(r, 400));
   }
   return {
     ok: false, status: o.alreadyRunning === true || exited !== null ? "NOT_DEBUGGABLE" : "FAILED", port,
     reason: o.alreadyRunning === true
-      ? path.basename(o.exePath) + " is already running and handed the new start over to the running copy (single-instance lock), so no DevTools port opened. THE-VEL did not close your running copy: quit it yourself and press Connect again to start it with the port, or use another way."
+      ? path.basename(o.exePath) + " is already running and handed the new start over to the running copy (single-instance lock), so no DevTools port opened. Harness-Studio did not close your running copy: quit it yourself and press Connect again to start it with the port, or use another way."
       : path.basename(o.exePath) + " did not open a DevTools port within " + Math.round((o.waitMs ?? 60_000) / 1000) + " s (it may not be an Electron/Chromium app, or it ignores the flag).",
   };
 }

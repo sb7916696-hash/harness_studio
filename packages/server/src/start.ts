@@ -23,7 +23,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BIND_HOST, DEFAULT_PORT, VERSION } from "@harness-studio/shared";
-import { copyInstallSkills, ensureGlobalHome } from "@harness-studio/harness";
+import { closeVlmWorker, copyInstallSkills, ensureGlobalHome } from "@harness-studio/harness";
 import { buildApp } from "./app.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected } from "./agents.js";
 import { bridgeEntry, connectScanned, prepareAgents } from "./routes/router.js";
@@ -150,7 +150,7 @@ function printHelp(): void {
 }
 
 function helpBody(): string {
-  return `THE-VEL server ${VERSION}
+  return `Harness-Studio server ${VERSION}
 
 Usage: harness-server [workspace] [options]
 
@@ -173,6 +173,8 @@ Options:
 /** Launches the default browser; failures are warnings, never fatal. */
 function openBrowser(url: string): void {
   if (process.env.HARNESS_NO_OPEN === "1") return;
+  // Only the harness's own page is ever opened: a launch must not send the user to a provider or docs URL.
+  if (!/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(url)) return;
   try {
     // On Windows the URL goes straight to the default browser: `cmd /c start` flashed a console window.
     const [command, args] =
@@ -210,7 +212,7 @@ async function main(): Promise<void> {
     );
   }
   // Whatever the process list shows, it must not show the secret flags' values.
-  process.title = "THE-VEL server";
+  process.title = "Harness-Studio server";
   if (options.vaultPassphrase !== undefined) {
     process.env.HARNESS_VAULT_PASSPHRASE = options.vaultPassphrase;
   }
@@ -250,13 +252,14 @@ async function main(): Promise<void> {
 
   if (!ctx.workspace.path) throw new Error("No workspace resolved");
   rememberWorkspace(ctx.userHome, ctx.workspace.path);
-  // For local tools (scripts/stack.mjs, the MCP bridge). Never printed.
-  writeApiTokenFile(ctx.dataDir, apiToken);
   await app.listen({ host: options.host, port: options.port });
+  // For local tools (scripts/stack.mjs, the MCP bridge). Never printed. Only once the port is ours: a second start that fails on
+  // the port must not replace the running server's token.
+  writeApiTokenFile(ctx.dataDir, apiToken);
   const browserHost = options.host === "0.0.0.0" || options.host === "::" ? "127.0.0.1" : options.host;
   const url = `http://${browserHost.includes(":") ? `[${browserHost}]` : browserHost}:${options.port}`;
   console.log(
-    `THE-VEL server ${VERSION} listening on ${url} (workspace: ${ctx.workspace.path})`,
+    `Harness-Studio server ${VERSION} listening on ${url} (workspace: ${ctx.workspace.path})`,
   );
   if (options.uiDir !== undefined) {
     console.log(`UI: ${url}/  (serving ${options.uiDir})`);
@@ -278,37 +281,58 @@ async function main(): Promise<void> {
     let step = "starting";
     const prepared = prepareAgents(ctx, (s) => {
       step = s;
-      console.log("THE-VEL: " + s + "…");
+      console.log("Harness-Studio: " + s + "…");
     });
     const failed = (e: unknown) => console.warn("Preparing agents failed: " + (e as Error).message);
     ctx.router.setPreparation(prepared.usable.catch(failed), () => step);
-    warm = warmKeeperFor(ctx, { file: path.join(ctx.userHome, ".harness", "router-last-agent.json"), log: (line) => console.log("THE-VEL: " + line) });
-    warm.start([(l) => ctx.router.onChange(l), (l) => ctx.connections.onChange(l)]);
-    const firstConnection = prepared.done.catch(failed).then(() => {
-      console.log("THE-VEL: agents read.");
-      // Model lists are read again every 15 minutes (they were just read, so not now).
-      setInterval(() => void ctx.modelPool.refresh().catch(() => undefined), 15 * 60_000).unref();
-      // Then THE-VEL connects every CLI agent itself: from each one's --help it finds a way to use
-      // it as a model and tries it once; kept until the agent's version changes. Every 30 minutes
+    warm = warmKeeperFor(ctx, { file: path.join(ctx.userHome, ".harness", "router-last-agent.json"), log: (line) => console.log("Harness-Studio: " + line) });
+    // Laptop-friendly default: start ACP sessions on demand instead of keeping idle child processes warm at boot unless HARNESS_WARM_ACP=1.
+    if (process.env.HARNESS_WARM_ACP === "1") {
+      warm.start([(l) => ctx.router.onChange(l), (l) => ctx.connections.onChange(l)]);
+    }
+    const agentsRead = prepared.done.catch(failed).then(() => {
+      console.log("Harness-Studio: agents read.");
+    });
+    // The CLI connections start as soon as the agents are read; the autopilot does not wait for them (see below).
+    void agentsRead.then(() => {
+      // Model lists are read again every 6 hours (they were just read, so not now): each read starts every agent's program.
+      setInterval(() => void ctx.modelPool.refresh().catch(() => undefined), 6 * 60 * 60_000).unref();
+      // Then Harness-Studio connects every CLI agent itself: from each one's --help it finds a way to use
+      // it as a model and tries it once; kept until the agent's version changes. Every 60 minutes
       // agents that were busy, not signed in or new are tried again. With automatic connections off,
       // only agents the user allowed are sent a prompt.
       const connect = () =>
         connectScanned(ctx).then(() => {
-          console.log("THE-VEL: CLI connections: " + ctx.connections.view().map((c) => c.name + " " + c.state).join(", "));
+          console.log("Harness-Studio: CLI connections: " + ctx.connections.view().map((c) => c.name + " " + c.state).join(", "));
+          // Desktop apps the user already has open and allowed are connected as well: nothing is launched and
+          // no window is brought forward, so the router can simply use them from the first prompt instead of
+          // meeting an app that was granted but never calibrated.
+          if (automaticConnections(ctx.routerSettings)) {
+            const desktopPass = () =>
+              ctx.desktop
+                .connectRunning({ onNote: (line) => console.log("Harness-Studio: desktop " + line) })
+                .catch((e: unknown) => console.warn("Desktop connect pass failed: " + (e as Error).message));
+            void desktopPass();
+            // An app the user opens a moment after start-up is picked up here rather than waiting for the
+            // hourly pass (only apps with a window are touched, so a closed one is never started).
+            setTimeout(() => void desktopPass(), 5 * 60_000).unref();
+          }
           return warm?.update();
         });
-      setInterval(() => void connect(), 30 * 60_000).unref();
+      setInterval(() => void connect(), 60 * 60_000).unref();
       return connect();
     });
-    // The autopilot (new apps and models, public benchmark scores, model levels) runs after the first connections, then on its timer.
-    autopilotFor(ctx)?.schedule(firstConnection);
-    // Agents that can only work as MCP workers (Freebuff) get THE-VEL in their MCP settings,
+    // The autopilot (new apps and models, public benchmark scores, model levels) runs as soon as the agents are read, then on its
+    // timer. It does not wait for the CLI connection pass: a single probe can take minutes (an agent answering through its own
+    // model), and the startup report has to be saved before that. Its `cli-wiring` step joins the probes that are still running.
+    autopilotFor(ctx)?.schedule(agentsRead);
+    // Agents that can only work as MCP workers (Freebuff) get Harness-Studio in their MCP settings,
     // merged in with a backup of the file, so they can pull tasks as soon as they are opened.
     for (const m of automaticConnections(ctx.routerSettings) ? MCP_APPS.filter((a) => a.present !== undefined && a.present() && !mcpAppConnected(a)) : []) {
       try {
-        console.log("THE-VEL added itself to " + m.name + "'s MCP settings: " + connectMcpApp(m, bridgeEntry(options.port)));
+        console.log("Harness-Studio added itself to " + m.name + "'s MCP settings: " + connectMcpApp(m, bridgeEntry(options.port)));
       } catch (e) {
-        console.warn("Couldn't add THE-VEL to " + m.name + ": " + (e as Error).message);
+        console.warn("Couldn't add Harness-Studio to " + m.name + ": " + (e as Error).message);
       }
     }
   }
@@ -320,6 +344,7 @@ async function main(): Promise<void> {
     closing = true;
     console.log(`\n${signal} received, shutting down`);
     warm?.stop();
+    closeVlmWorker();
     void closeWarmAcp()
       .catch(() => undefined)
       .then(() => closeAllBrains())
@@ -333,9 +358,9 @@ async function main(): Promise<void> {
         process.exit(1);
       });
   };
-  // A background job (model tests, agent connections, MCP) that fails must never stop THE-VEL.
-  process.on("unhandledRejection", (reason) => console.warn("THE-VEL: a background task failed: " + (reason instanceof Error ? reason.stack ?? reason.message : String(reason))));
-  process.on("uncaughtException", (error) => console.warn("THE-VEL: an unexpected error was caught: " + (error.stack ?? error.message)));
+  // A background job (model tests, agent connections, MCP) that fails must never stop Harness-Studio.
+  process.on("unhandledRejection", (reason) => console.warn("Harness-Studio: a background task failed: " + (reason instanceof Error ? reason.stack ?? reason.message : String(reason))));
+  process.on("uncaughtException", (error) => console.warn("Harness-Studio: an unexpected error was caught: " + (error.stack ?? error.message)));
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // Closing the terminal window on Windows.
@@ -356,7 +381,7 @@ function isEntryPoint(): boolean {
 
 if (isEntryPoint()) {
   main().catch((error: unknown) => {
-    console.error(`THE-VEL server failed to start: ${(error as Error).message}`);
+    console.error(`Harness-Studio server failed to start: ${(error as Error).message}`);
     process.exit(1);
   });
 }

@@ -1,0 +1,21 @@
+{
+  "id": "desktop-apps",
+  "name": "Desktop Apps",
+  "description": "Ask desktop AI apps and operate other Windows programs in the background, through a running Harness-Studio.",
+  "categories": ["developer-tools"],
+  "enabledByDefault": false,
+  "activation": { "onStartup": true },
+  "contracts": { "tools": ["desktop_list", "desktop_ask", "desktop_look", "desktop_act", "desktop_open"] },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 4747 },
+      "tokenFile": { "type": "string", "minLength": 1, "maxLength": 4096 }
+    }
+  },
+  "uiHints": {
+    "port": { "label": "Harness-Studio port" },
+    "tokenFile": { "label": "Harness-Studio token file", "help": "Default: .harness/data/api-token in your home folder.", "advanced": true }
+  }
+}

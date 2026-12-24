@@ -52,3 +52,9 @@ vci_brain/artifacts/hf_models/
 probe.out
 *.out
 tsconfig.*.tmp.json
+
+# The published npm package: dist/ is assembled by publish/harness-studio/scripts/build-package.mjs from the workspace
+# builds and the tarball is made by `npm pack`; neither is committed (the sources are under publish/harness-studio).
+publish/harness-studio/dist/
+publish/harness-studio/node_modules/
+*.tgz

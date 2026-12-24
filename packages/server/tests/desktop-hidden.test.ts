@@ -1,4 +1,4 @@
-/** Apps THE-VEL opens stay out of sight. Fake driver (mock); the real hiding was checked on a throwaway browser window. */
+/** Apps Harness-Studio opens stay out of sight. Fake driver (mock); the real hiding was checked on a throwaway browser window. */
 import { describe, expect, it } from "vitest";
 import type { DesktopDriver } from "../src/router/desktop/driver.js";
 import { appsHidden, BACKGROUND_ARGS, hideStarted } from "../src/router/desktop/hidden-launch.js";

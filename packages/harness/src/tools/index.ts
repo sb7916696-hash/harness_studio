@@ -21,6 +21,7 @@ import { webCrawlTool } from "./webcrawl.js";
 import { todoTool } from "./todo.js";
 import { skillTool } from "./skill.js";
 import { taskTool } from "./task.js";
+import { teamTool } from "./team.js";
 import { askUserTool } from "./ask-user.js";
 import { exitPlanTool } from "./exit-plan.js";
 import { memoryTool } from "../context/auto-memory.js";
@@ -56,6 +57,8 @@ export function createBuiltinTools(extras: BuiltinToolsExtras = {}): BuiltinTool
   if (extras.subagents !== undefined) {
     const defs: AgentDef[] = extras.subagents.defs;
     tools.push(taskTool(() => defs.map((d) => ({ name: d.name }))));
+    // A team is just several Task runs at once; offered next to Task so the model can split independent work.
+    tools.push(teamTool(() => defs.map((d) => ({ name: d.name }))));
   }
   tools.push(askUserTool());
   tools.push(exitPlanTool());

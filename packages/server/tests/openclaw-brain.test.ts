@@ -262,12 +262,40 @@ describe("OpenClawService: first-call warm-up", () => {
 
   it("a dead Gateway: the warm-up resolves, never throws, and is only recorded as the warm-up result", async () => {
     const logs: string[] = [];
-    const { service } = memoryService(null, {}, logs);
+    // A dead address is retried for minutes on a real machine (the Gateway may still be booting); a test
+    // gives the same code path a short budget instead of waiting it out.
+    const { service } = memoryService(null, {}, logs, { warmUpOnStart: false, startingMaxMs: 500, startingBackoffMs: 50 });
+    // No token means no warm-up at all now (nothing to authorize with); a dead Gateway with a token is the case here.
+    await service.setToken("t0123456789");
     await expect(service.warmUp()).resolves.toBeUndefined();
     const st = await service.status();
     expect(st.warmUp).toMatchObject({ state: "failed" });
     expect(st.lastError).toBeNull();
-    expect(logs.join("\n")).toMatch(/warm-up failed/);
+    expect(logs.join("\n")).toMatch(/warm-up (failed|gave up)/);
+  });
+
+  it("a port that refuses connections is given up on after the short refusal window, not the whole startup budget", async () => {
+    const logs: string[] = [];
+    const { service } = memoryService(null, {}, logs, { warmUpOnStart: false, startingMaxMs: 60_000, startingBackoffMs: 20, refusedMaxMs: 150 });
+    await service.setToken("t0123456789");
+    const t = Date.now();
+    await service.warmUp();
+    expect(Date.now() - t).toBeLessThan(5_000);
+    const w = (await service.status()).warmUp;
+    expect(w?.state).toBe("failed");
+    expect(w?.error).toMatch(/Nothing is listening/);
+    // and the next automatic try waits (5 min back-off) instead of polling again
+    const before = logs.length;
+    await service.warmUp();
+    expect(logs).toHaveLength(before);
+  });
+
+  it("without a token the warm-up does nothing at all", async () => {
+    const logs: string[] = [];
+    const { service } = memoryService(null, {}, logs, { warmUpOnStart: false, startingMaxMs: 100, startingBackoffMs: 20 });
+    await expect(service.warmUp()).resolves.toBeUndefined();
+    expect((await service.status()).warmUp).toBeNull();
+    expect(logs.join("\n")).not.toMatch(/warm-up/);
   });
 
   it("gives the first real call a longer deadline when the warm-up has not succeeded, then the normal one", async () => {

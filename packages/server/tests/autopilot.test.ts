@@ -91,6 +91,27 @@ describe("autopilot run", () => {
     expect(step(r, "brain").status).toBe("ok");
   });
 
+  it("cli-wiring reports the state as it stands when a probe is still running (a probe capped like the live wiring)", async () => {
+    const { waitAtMost } = await import("../src/autopilot/live.js");
+    const f = fake();
+    // An agent answering through its own model took minutes live; the live wiring caps the wait and the probe continues in the background.
+    f.deps.connections = {
+      view: f.deps.connections.view,
+      connect: (a) => { f.calls.connect.push(a.id); f.set.connState[a.id] = "testing"; return waitAtMost(new Promise(() => undefined), 10); },
+    };
+    const r = await reconcile(f.deps, loadState(null), {}, { trigger: "startup", signal: live() });
+    expect(step(r, "cli-wiring").status).toBe("ok");
+    expect(step(r, "cli-wiring").summary).toMatch(/still testing/);
+    expect(f.calls.connect).toEqual(["agent-a"]);
+  });
+
+  it("waitAtMost resolves with the work's value, or undefined after the cap, and never rejects", async () => {
+    const { waitAtMost } = await import("../src/autopilot/live.js");
+    await expect(waitAtMost(Promise.resolve("done"), 1000)).resolves.toBe("done");
+    await expect(waitAtMost(Promise.reject(new Error("boom")), 1000)).resolves.toBeUndefined();
+    await expect(waitAtMost(new Promise(() => undefined), 20)).resolves.toBeUndefined();
+  });
+
   it("a failing step does not stop the others", async () => {
     const f = fake({ inventory: async () => { throw new Error("inventory exploded"); } });
     const r = await run(f, loadState(null));
@@ -183,6 +204,26 @@ describe("autopilot run", () => {
     const r5 = await reconcile(f.deps, r4.state, cache, { trigger: "schedule", force: true, signal: live() });
     expect(step(r5, "benchmarks").summary).toMatch(/older than 24 h/);
     expect(f.calls.refresh).toBe(3);
+  });
+
+  it("keeps the saved scan and inventory across a restart: a new Autopilot within 3 h does not walk the machine again", async () => {
+    const file = path.join(tmp(), "autopilot-state.json");
+    const f = fake({}, file);
+    const first = await new Autopilot(f.deps).run("startup").done;
+    expect(first?.steps.find((s) => s.step === "scan")?.status).toBe("ok");
+    expect(f.calls.scan).toBe(1);
+    // Restart: a new instance reads the state file; its scheduled run reuses the saved scan and inventory.
+    const g = fake({}, file);
+    const restarted = new Autopilot(g.deps);
+    const second = await restarted.run("schedule").done;
+    expect(g.calls.scan).toBe(0);
+    expect(g.calls.inventory).toBe(0);
+    expect(second?.steps.find((s) => s.step === "scan")?.status).toBe("skipped");
+    expect(second?.steps.find((s) => s.step === "inventory")?.status).toBe("skipped");
+    // Run Now still looks at the machine afresh.
+    await restarted.run("manual").done;
+    expect(g.calls.scan).toBe(1);
+    expect(g.calls.inventory).toBe(1);
   });
 
   it("wires only new or changed CLI agents, never an unchanged one", async () => {
@@ -341,6 +382,13 @@ describe("autopilot loop", () => {
       expect(ap.status().scheduled).toBe(true);
       expect(ap.status().nextRunAt).not.toBeNull();
       await vi.advanceTimersByTimeAsync(61_000);
+      // A scheduled run within the freshness window reuses the saved scan and inventory: no second walk of the machine.
+      expect(f.calls.scan).toBe(1);
+      expect(f.calls.inventory).toBe(1);
+      expect(ap.status().report?.trigger).toBe("schedule");
+      // Once the saved results are stale, the next scheduled run scans again.
+      f.clock.t += 3 * H + 1;
+      await vi.advanceTimersByTimeAsync(61_000);
       expect(f.calls.scan).toBe(2);
       ap.stop();
       await vi.advanceTimersByTimeAsync(300_000);
@@ -459,7 +507,9 @@ describe("autopilot at start-up", () => {
       const bp = new Autopilot(g.deps, { startDelayMs: 10, intervalMs: 1000 });
       bp.schedule(Promise.resolve());
       await vi.advanceTimersByTimeAsync(5000);
-      expect(g.calls.scan).toBeGreaterThan(1);
+      // The loop runs on its interval, but the saved scan is fresh: the machine is walked once, not on every pass.
+      expect(g.calls.scan).toBe(1);
+      expect(bp.status().lastRunAt).toBeGreaterThan(0);
       expect(g.calls.desktopConnect).toEqual([]);
       g.set.consent = true;
       await vi.advanceTimersByTimeAsync(2500);

@@ -60,7 +60,7 @@ only when the agent's own `--help` lists them (connect.ts `waysFromHelp`).
 - No built-in `CLI_AGENTS` args contain a resume flag (test iterates them and every `waysFromHelp` way).
 
 (b) Writes to the user's config or state
-- `agents.ts:742-758` `connectMcpApp` writes THE-VEL into Cursor/Claude Desktop/etc. MCP files (with a `.before-the-vel.bak`). Called only from `routes/router.ts:249` and `start.ts:244` (the user-approved "MCP worker" feature), never from a routing call. Unchanged.
+- `agents.ts:742-758` `connectMcpApp` writes Harness-Studio into Cursor/Claude Desktop/etc. MCP files (with a `.before-the-vel.bak`). Called only from `routes/router.ts:249` and `start.ts:244` (the user-approved "MCP worker" feature), never from a routing call. Unchanged.
 - `agents.ts:611-625` `leanConfig` only READS the user's OpenCode configs and answers through an env var; nothing written.
 - `agents.ts:146` (aider) writes `.aider.chat.history.md` etc. into the project folder: now redirected into the sandbox by env.
 - Agents themselves keep their own history (claude-code, codex, gemini write session files). Not preventable without hiding login; see limits.
@@ -79,7 +79,7 @@ only when the agent's own `--help` lists them (connect.ts `waysFromHelp`).
 ## Limits (cannot be isolated)
 
 - Login state. `HOME`, `XDG_*`, `CODEX_HOME`, `APPDATA` are NOT redirected: the agent would lose the user's sign-in. So an agent may still record the call in its own history store (claude-code, codex, gemini write sessions; OpenCode ACP stores sessions in its own database). New session, yes; invisible, only where the agent has an ephemeral flag (claude-code, codex) or we delete it (OpenCode server).
-- OpenCode's one shared server process takes its environment at start, so the config file is per server, not per call; per-call isolation there is the new session plus its deletion. A crash can leave a session titled `THE-VEL call <sandbox id>`; `record.json` has its id until the stale sweep.
+- OpenCode's one shared server process takes its environment at start, so the config file is per server, not per call; per-call isolation there is the new session plus its deletion. A crash can leave a session titled `Harness-Studio call <sandbox id>`; `record.json` has its id until the stale sweep.
 - A process killed hard cannot dispose; the 24 h sweep cleans its directory.
 - Agents' own telemetry/cache directories (outside any variable we know) are untouched and unmanaged.
 

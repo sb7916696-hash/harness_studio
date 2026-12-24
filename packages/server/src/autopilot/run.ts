@@ -7,14 +7,11 @@ import { APP_REGISTRY } from "../desktop-scan.js";
 import {
   BENCHMARK_FRESH_MS, BENCHMARK_RETRY_MS, DEFAULT_TIMEOUTS, DESKTOP_RETRY_MS, FAILING_SOURCE_AFTER, INVENTORY_FRESH_MS, SCAN_FRESH_MS,
   type AutopilotDeps, type AutopilotState, type CliAgentRef, type ConnectionRow, type InventoryApp, type LevelCounts, type NewSince, type Report, type ReportFacts,
-  type ScanOutput, type StepId, type StepResult, type Trigger,
+  type ScanOutput, type StepId, type StepResult, type StoredRunCache, type Trigger,
 } from "./types.js";
 
-/** In-memory results of earlier runs, used when a step is fresh and skipped. Lost on restart (then the step runs). */
-export interface RunCache {
-  scan?: { at: number; out: ScanOutput };
-  inventory?: { at: number; out: InventoryApp[] };
-}
+/** Results of earlier runs, used when a step is fresh and skipped. Saved with the state, so a restart reuses them too. */
+export type RunCache = StoredRunCache;
 
 export interface RunOptions {
   trigger: Trigger;
@@ -179,7 +176,9 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     facts.paymentNeeded = [];
     noteBlocked(facts, scan.agents, deps.connections.view());
     const bad = results.filter((r) => !r.ok);
-    return { status: bad.length === results.length ? "failed" : "ok", summary: results.length - bad.length + " of " + results.length + " connected through the usual ladder: " + todo.map((a) => a.name + " " + (after.get(a.id) ?? "?")).join(", "), details: { states: Object.fromEntries(todo.map((a) => [a.id, after.get(a.id) ?? null])) } };
+    const wiredOk = todo.filter((a) => after.get(a.id) === "connected").length;
+    const stillTesting = todo.filter((a) => after.get(a.id) === "testing").length;
+    return { status: bad.length === results.length ? "failed" : "ok", summary: (stillTesting > 0 ? "wiring " + results.length + " command-line agent(s), " + stillTesting + " still testing in the background" : wiredOk + " of " + results.length + " connected through the usual ladder") + ": " + todo.map((a) => a.name + " " + (after.get(a.id) ?? "?")).join(", "), details: { states: Object.fromEntries(todo.map((a) => [a.id, after.get(a.id) ?? null])) } };
   });
   noteBlocked(facts, scan.agents, deps.connections.view());
 
@@ -278,6 +277,8 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
   const finalSteps = steps.slice();
   const report: Report = { ...reportBase, finishedAt: deps.now(), durationMs: Math.max(0, deps.now() - startedAt), steps: finalSteps };
   next.lastReport = report;
+  // Kept with the state (not only in memory), so the freshness windows still hold after a restart.
+  next.cache = { ...(cache.scan !== undefined && !aborted ? { scan: cache.scan } : {}), ...(cache.inventory !== undefined && !aborted ? { inventory: cache.inventory } : {}) };
   if (!aborted) {
     try { saveState(deps.stateFile, next); } catch (e) { deps.log("warn", "autopilot state not saved: " + (e as Error).message); }
   }

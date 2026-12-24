@@ -32,6 +32,7 @@ import { version } from "./meta.js";
 import { loadPermissionRules } from "./permissions/load.js";
 import type { PermissionMode } from "./permissions/modes.js";
 import { WorkspaceTrustStore, permissionRuleSources } from "./permissions/workspace-trust.js";
+import { additionalDirectoryRoots } from "./permissions/additional-dirs.js";
 import { enabledPluginComponents } from "./plugins/plugins.js";
 import { assembleSystemPrompt, initAgentsMd } from "./prompts/assembly.js";
 import { SessionStore, defaultDbPath } from "./sessions/sqlite-store.js";
@@ -185,7 +186,8 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
     ...opts.deny.map((toolPattern) => ({ toolPattern, effect: "deny" as const, source: "session" as const })),
     ...managedDenyRules().map((toolPattern) => ({ toolPattern, effect: "deny" as const, source: "user" as const })),
   ];
-  const extraRoots: string[] = [];
+  // `additionalDirectories` in settings (plus anything added with /add-dir during the session)
+  const extraRoots: string[] = additionalDirectoryRoots(cwd, home, trusted);
   const makeEngine = (): PermissionEngine => new PermissionEngine({
     workspaceRoot: cwd,
     mode,
@@ -249,19 +251,21 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
   });
   if (Object.keys(mcpConfigs).length > 0) await mcp.connectAll();
 
-  const buildLoop = (): AgentLoop =>
-    new AgentLoop({
+  const buildLoop = (): AgentLoop => {
+    const tools = [
+      ...createBuiltinTools({ skillBodies: skills.bodies, subagents: { defs: agents.defs, bodies: agents.bodies }, memory: userDoc.autoMemory !== false }),
+      ...(userDoc.desktopControl === true ? [createComputerTool()] : []),
+      ...mcp.bridgedTools(),
+    ];
+    return new AgentLoop({
       ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       provider,
       auth,
       model,
-      tools: [
-        ...createBuiltinTools({ skillBodies: skills.bodies, subagents: { defs: agents.defs, bodies: agents.bodies }, memory: userDoc.autoMemory !== false }),
-        ...(userDoc.desktopControl === true ? [createComputerTool()] : []),
-        ...mcp.bridgedTools(),
-      ],
-      systemPrompt: assembleSystemPrompt({ workspaceRoot: cwd, mode, skillBodies: skills.bodies }).systemPrompt,
+      tools,
+      systemPrompt: assembleSystemPrompt({ workspaceRoot: cwd, mode, skillBodies: skills.bodies, hasTodos: tools.some((t) => t.name === "TodoWrite") }).systemPrompt,
       workspaceRoot: cwd,
+      home,
       config: { maxTurns: opts.maxTurns },
       history,
       permissions: engine,
@@ -275,6 +279,7 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
       depth: 0,
       onEvent,
     });
+  };
 
   let loop = buildLoop();
   let running = false;
@@ -304,7 +309,7 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
   };
 
   stdout.write(
-    "THE-VEL · " + providerName + " · " + model.id + " · " + mode + " · " + path.resolve(cwd) +
+    "Harness-Studio · " + providerName + " · " + model.id + " · " + mode + " · " + path.resolve(cwd) +
       (trusted ? "" : "\nThis folder's hooks, MCP servers and rules are off. Run `thevel trust` after reviewing them.") +
       "\nType /help for commands, /exit to quit.\n",
   );
@@ -441,7 +446,7 @@ export async function startRepl(opts: ReplOptions): Promise<void> {
           const verdict = safeExportTarget([cwd], parsed.file ?? "thevel-" + sessionId + ".md", { overwrite: parsed.overwrite });
           if (!verdict.ok) return verdict.error;
           try {
-            writeExportFile(verdict.target, exportTranscript(history, "THE-VEL session " + sessionId), parsed.overwrite);
+            writeExportFile(verdict.target, exportTranscript(history, "Harness-Studio session " + sessionId), parsed.overwrite);
           } catch (e) {
             return "/export failed: " + (e instanceof Error ? e.message : String(e));
           }

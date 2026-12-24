@@ -1,4 +1,4 @@
-# Final acceptance report — UNIVERSAL-HARNESS (recovered and hardened)
+# Final acceptance report — Harness-Studio (recovered and hardened)
 
 Date: 2026-11-26. Branch `recovery/stabilise`. Detail reports: see `docs/engineering/live/` and `docs/engineering/SECURITY_HARDENING_PLAN.md`.
 
@@ -32,7 +32,7 @@ Date: 2026-11-26. Branch `recovery/stabilise`. Detail reports: see `docs/enginee
 - **Routing / quota / fallback** (`ROUTING_AND_FALLBACK_REPORT.md`, `QUOTA_MANAGEMENT_REPORT.md`): task analysis (six factors), brain advice bounded by rules, prompt builder with version+hash, quota policy (six scopes, unknown stays unknown), 3-tier fallback + downgrade policy, persistent task state with leases/fencing/dedup, `TaskRunner`, `POST /api/router/analyze`. **Gap:** `TaskRunner`/`TaskStore` are implemented and tested with simulated quota but NOT yet wired into `SessionRuntime.runRouted`/`context.ts`; the live `ModelRouter.run` still uses its own fallback and `taskBrief`.
 - **Browser** (`BROWSER_INTEGRATION_REPORT.md`): malformed address → DuckDuckGo search, navigation notice, `WorkPanel` now uses the redacting `BrowserSelectionCard`, redaction extended (client secrets, URL credentials, data: URIs, page URL/title), adversarial + flow tests. No new-tab/close-tab/loading-state controls (would be new architecture); no real-internet DuckDuckGo check.
 - **ACP / security** (`ACP_REGRESSION_REPORT.md`, `SECURITY_VERIFICATION.md`): three layers documented (the "three phases" are not defined anywhere in code/docs: **please confirm**), new `acp-fs-guard` test. Open gaps: ACP file access follows symlinks/junctions inside the workspace; no `.env`/key deny list on ACP reads; `THEVEL_ACP_LOG` unredacted when on.
-- **Branding**: user-facing strings in `packages/web` and the page title now read UNIVERSAL-HARNESS. Not renamed (by rule): `@harness-studio/*`, the `harness-studio` folder, `HARNESS_*`, `.harness/`, server-originated status strings (which e2e asserts), recovery documents, the OpenClaw-visible MCP client identity.
+- **Branding**: user-facing strings in `packages/web` and the page title now read Harness-Studio. Not renamed (by rule): `@harness-studio/*`, the `harness-studio` folder, `HARNESS_*`, `.harness/`, server-originated status strings (which e2e asserts), recovery documents, the OpenClaw-visible MCP client identity.
 - **Cleanup**: see `CLEANUP_COMPLETED.md` (5 repo files/folders removed, each proven unreferenced and backed up).
 
 ## BotPsy configuration (actual)

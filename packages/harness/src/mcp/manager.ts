@@ -14,6 +14,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { WebSocketClientTransport } from "@modelcontextprotocol/sdk/client/websocket.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { BuiltinTool, ToolContext, ToolOut } from "../tools/registry.js";
 import { errorOut } from "../tools/registry.js";
@@ -25,6 +26,10 @@ import type { McpPromptCommand } from "../commands/router.js";
 
 const CLIENT_NAME = "the-vel";
 const CLIENT_VERSION = "0.1.0";
+/** A server that stayed connected this long is started again when it closes, however often that happens. */
+const STEADY_MS = 5 * 60_000;
+/** How long a call waits for its server while that is being started again. */
+const RECONNECT_WAIT_MS = 20_000;
 
 export type McpServerStatus = "connected" | "error" | "connecting" | "needs_auth";
 
@@ -64,6 +69,8 @@ interface ServerEntry {
   /** stdio lifecycle: exactly ONE auto-reconnect (spec 8) */
   reconnectUsed: boolean;
   reconnectTimer: NodeJS.Timeout | null;
+  /** When it last connected (0: never). */
+  connectedAt: number;
   intentionallyClosed: boolean;
 }
 
@@ -93,6 +100,8 @@ const ToolListItem = z.object({
 const ToolContentPart = z.union([
   z.object({ type: z.literal("text"), text: z.string() }).passthrough(),
   z.object({ type: z.literal("image"), data: z.string(), mimeType: z.string() }).passthrough(),
+  // Files, links and sound: one such part must not make the whole answer unreadable.
+  z.object({ type: z.string().refine((t) => t !== "text" && t !== "image") }).passthrough(),
 ]);
 
 const ToolCallResponse = z.object({
@@ -120,6 +129,7 @@ export class McpManager {
         prompts: [],
         reconnectUsed: false,
         reconnectTimer: null,
+        connectedAt: 0,
         intentionallyClosed: false,
       });
     }
@@ -167,7 +177,7 @@ export class McpManager {
     entry.reason = undefined;
     entry.pendingSignIn = null;
     // A stdio server started with npx can need over 30 s cold, more when several start at once
-    // with THE-VEL's agents (all four timed out at 30 s on 2026-11-09, then connected alone).
+    // with Harness-Studio's agents (all four timed out at 30 s on 2026-11-09, then connected alone).
     const timeoutMs = cfg.timeoutMs ?? (cfg.type === "stdio" ? 120_000 : 30_000);
     // A server given its own Authorization header doesn't need signing in to.
     const hasOwnAuth = cfg.type !== "stdio" && Object.keys(cfg.headers ?? {}).some((h) => h.toLowerCase() === "authorization");
@@ -176,19 +186,26 @@ export class McpManager {
       ? new McpOAuthProvider(entry.name, oauth.redirectUrl, oauth.store)
       : undefined;
     let transport: ReturnType<McpManager["buildTransport"]> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       const client = new Client({ name: CLIENT_NAME, version: CLIENT_VERSION }, { capabilities: {} });
       transport = this.buildTransport(cfg, provider);
       await Promise.race([
-        client.connect(transport),
-        new Promise<never>((_r, reject) =>
-          setTimeout(() => reject(new Error("connect timeout after " + timeoutMs + "ms")), timeoutMs)),
+        client.connect(transport, { timeout: timeoutMs }),
+        new Promise<never>((_r, reject) => {
+          connectTimer = setTimeout(() => reject(new Error("connect timeout after " + timeoutMs + "ms")), timeoutMs);
+        }),
       ]);
       // Only after a successful connect: a failed attempt must not use up the one auto-reconnect.
       client.onclose = () => this.onClientClosed(entry);
       entry.client = client;
-      await this.refreshEntry(entry, client);
+      await this.refreshEntry(entry, client, timeoutMs);
       entry.status = "connected";
+      entry.connectedAt = Date.now();
+      // A server that adds or removes tools while it runs says so.
+      client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+        if (entry.client === client) void this.refreshEntry(entry, client, timeoutMs).catch(() => undefined);
+      });
     } catch (e) {
       entry.client = null;
       if (provider?.authUrl != null && (transport instanceof StreamableHTTPClientTransport || transport instanceof SSEClientTransport)) {
@@ -196,6 +213,9 @@ export class McpManager {
         entry.reason = "Sign in to connect this server.";
         entry.pendingSignIn = { provider, transport };
         return;
+      }
+      if (transport !== null) {
+        try { await transport.close(); } catch { /* ignore */ }
       }
       if (e instanceof UnauthorizedError) {
         entry.status = "needs_auth";
@@ -205,6 +225,8 @@ export class McpManager {
       entry.status = "error";
       entry.reason = describeSignInFailure((e as Error).message);
       this.log("error", "mcp " + entry.name + ": failed to connect — " + entry.reason);
+    } finally {
+      if (connectTimer !== undefined) clearTimeout(connectTimer);
     }
   }
 
@@ -246,26 +268,37 @@ export class McpManager {
       : new SSEClientTransport(url, options);
   }
 
-  private async refreshEntry(entry: ServerEntry, client: Client): Promise<void> {
+  private async refreshEntry(entry: ServerEntry, client: Client, timeoutMs?: number): Promise<void> {
+    const caps = client.getServerCapabilities();
     // tools/list (annotation readOnlyHint honored, default false — spec 8)
     let bridged: BridgedToolInfo[] = [];
-    try {
-      const res = await client.listTools();
-      bridged = (res.tools ?? []).map((raw) => {
-        const parsed = ToolListItem.safeParse(raw);
-        const name = parsed.success ? parsed.data.name : String((raw as { name?: unknown }).name ?? "unknown");
-        const ann = parsed.success ? parsed.data.annotations : undefined;
-        return {
-          server: entry.name,
-          originalName: name,
-          bridgedName: bridgedToolName(entry.name, name),
-          description: parsed.success && parsed.data.description !== undefined ? parsed.data.description : "",
-          inputSchema: (raw as { inputSchema?: unknown }).inputSchema ?? { type: "object", properties: {} },
-          readOnlyHint: ann?.readOnlyHint === true,
-        };
-      });
-    } catch (e) {
-      this.log("warn", "mcp " + entry.name + ": tools/list failed — " + (e as Error).message);
+    if (caps === undefined || caps.tools !== undefined) {
+      try {
+        const listed: unknown[] = [];
+        // A server may give its tools in pages.
+        let cursor: string | undefined;
+        for (let page = 0; page < 50; page++) {
+          const res = await client.listTools(cursor !== undefined ? { cursor } : undefined, timeoutMs !== undefined ? { timeout: timeoutMs } : undefined);
+          listed.push(...(res.tools ?? []));
+          if (res.nextCursor === undefined || res.nextCursor === "" || res.nextCursor === cursor) break;
+          cursor = res.nextCursor;
+        }
+        bridged = listed.map((raw) => {
+          const parsed = ToolListItem.safeParse(raw);
+          const name = parsed.success ? parsed.data.name : String((raw as { name?: unknown }).name ?? "unknown");
+          const ann = parsed.success ? parsed.data.annotations : undefined;
+          return {
+            server: entry.name,
+            originalName: name,
+            bridgedName: bridgedToolName(entry.name, name),
+            description: parsed.success && parsed.data.description !== undefined ? parsed.data.description : "",
+            inputSchema: (raw as { inputSchema?: unknown }).inputSchema ?? { type: "object", properties: {} },
+            readOnlyHint: ann?.readOnlyHint === true,
+          };
+        });
+      } catch (e) {
+        this.log("warn", "mcp " + entry.name + ": tools/list failed — " + (e as Error).message);
+      }
     }
     // collisions across servers: first-registered wins (spec 8). First, drop
     // this server's own previous registrations so a reconnect can re-claim
@@ -285,14 +318,16 @@ export class McpManager {
     entry.tools = kept;
     // prompts (surface as slash commands `/mcp__<server>__<prompt>`, spec 7)
     let prompts: Array<{ name: string; description: string }> = [];
-    try {
-      const res = await client.listPrompts();
-      prompts = (res.prompts ?? []).map((p) => ({
-        name: "mcp__" + sanitizeMcpName(entry.name) + "__" + sanitizeMcpName(p.name),
-        description: p.description ?? "",
-      }));
-    } catch {
-      prompts = []; // prompts capability is optional
+    if (caps === undefined || caps.prompts !== undefined) {
+      try {
+        const res = await client.listPrompts(undefined, timeoutMs !== undefined ? { timeout: timeoutMs } : undefined);
+        prompts = (res.prompts ?? []).map((p) => ({
+          name: "mcp__" + sanitizeMcpName(entry.name) + "__" + sanitizeMcpName(p.name),
+          description: p.description ?? "",
+        }));
+      } catch {
+        prompts = []; // prompts capability is optional
+      }
     }
     entry.prompts = prompts;
   }
@@ -300,6 +335,8 @@ export class McpManager {
   private onClientClosed(entry: ServerEntry): void {
     if (entry.intentionallyClosed) return;
     entry.client = null;
+    // One that had been working for a while may be started again: the limit is for a server that keeps crashing.
+    if (Date.now() - entry.connectedAt >= STEADY_MS) entry.reconnectUsed = false;
     if (entry.reconnectUsed || entry.reconnectTimer !== null) {
       entry.status = "error";
       entry.reason = "server closed; the single auto-reconnect was already used — restart manually";
@@ -349,10 +386,11 @@ export class McpManager {
         }
         return { ok: true as const, args: input };
       },
-      async execute(input: unknown, _ctx: ToolContext): Promise<ToolOut> {
-        void _ctx;
+      execute: async (input: unknown, ctx: ToolContext): Promise<ToolOut> => {
         const gate = validateDraft07(input, schema);
         if (!gate.ok) return errorOut("Invalid input for " + info.bridgedName + ": " + gate.message);
+        // It closed a moment ago and is being started again: waited for instead of failing the call.
+        for (let until = Date.now() + RECONNECT_WAIT_MS; entry.client === null && (entry.reconnectTimer !== null || entry.status === "connecting") && Date.now() < until && !ctx.signal.aborted; ) await new Promise((resolve) => setTimeout(resolve, 100));
         const client = entry.client;
         if (client === null) {
           return errorOut("MCP server \"" + entry.name + "\" is not connected (status: " + entry.status + ").");
@@ -361,16 +399,22 @@ export class McpManager {
           const res = await client.callTool(
             { name: info.originalName, arguments: (input ?? {}) as Record<string, unknown> },
             undefined,
-            { timeout: entry.config.timeoutMs ?? 120_000 },
+            // Stop reaches the server; a long call that reports progress is not cut off.
+            { timeout: entry.config.timeoutMs ?? 120_000, resetTimeoutOnProgress: true, onprogress: () => undefined, signal: ctx.signal },
           );
           const parsedRes = ToolCallResponse.safeParse(res);
           if (!parsedRes.success) return errorOut("MCP server returned an unexpected response shape.");
           const r = parsedRes.data;
           let text = "";
+          const say = (line: string) => { text += (text.length > 0 ? "\n" : "") + line; };
           let image: ToolOut["image"];
-          for (const part of (r.content ?? []) as Array<{ type: string; text?: string; data?: string; mimeType?: string }>) {
+          for (const part of (r.content ?? []) as Array<{ type: string; text?: string; data?: string; mimeType?: string; uri?: string; name?: string; resource?: { uri?: string; text?: string; mimeType?: string } }>) {
             if (part.type === "text" && typeof part.text === "string") {
-              text += (text.length > 0 ? "\n" : "") + part.text;
+              say(part.text);
+            } else if (part.type === "resource" && part.resource !== undefined) {
+              say(typeof part.resource.text === "string" ? part.resource.text : "[file " + (part.resource.uri ?? "") + " (" + (part.resource.mimeType ?? "binary") + ")]");
+            } else if (part.type === "resource_link" && typeof part.uri === "string") {
+              say("[" + (part.name ?? "file") + ": " + part.uri + "]");
             } else if (part.type === "image" && typeof part.data === "string") {
               const mt = typeof part.mimeType === "string" && ["image/png", "image/jpeg", "image/webp"].includes(part.mimeType)
                 ? part.mimeType
@@ -378,12 +422,13 @@ export class McpManager {
               image = { mediaType: mt as "image/png" | "image/jpeg" | "image/webp", data64: part.data };
             }
           }
+          // Some servers answer with data only.
+          const data = (res as { structuredContent?: unknown }).structuredContent;
+          if (text === "" && data !== undefined && data !== null) say(JSON.stringify(data, null, 1));
           if (r.isError === true) {
             return errorOut("MCP tool reported an error: " + (text !== "" ? text : "no content returned"));
           }
-          if (text === "" && image === undefined) {
-            return errorOut("MCP tool returned no content.");
-          }
+          if (text === "" && image === undefined) return makeOut("Done. The tool returned no text.", false);
           const out = makeOut(text, false);
           out.image = image;
           return out;

@@ -152,7 +152,7 @@ export class CliControl implements AppControl {
   async capabilities(): Promise<AppCapabilities> {
     const way = this.deps.way();
     // Files and terminal are the app's own only when it is used in its acting mode AND the user allowed direct access; otherwise it is
-    // in text-command mode and THE-VEL does every file and command (the bridge).
+    // in text-command mode and Harness-Studio does every file and command (the bridge).
     const acting = way?.acts === true && this.deps.mayActDirectly();
     return { files: acting, terminal: acting, web: false, images: false, structuredTools: way?.structured === true, maxInputChars: way?.inline === true ? 28_000 : null, persistentChat: false, source: "help" };
   }

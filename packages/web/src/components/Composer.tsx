@@ -58,6 +58,8 @@ export function Composer() {
   const setModelPickerOpen = useApp((s) => s.setModelPickerOpen);
   const composerInsert = useApp((s) => s.composerInsert);
   const clearComposerInsert = useApp((s) => s.clearComposerInsert);
+  const inspectorOpen = useApp((s) => s.inspectorOpen);
+  const workPanel = useApp((s) => s.workPanel);
 
   const detail = useSession((s) => s.detail);
   const sessionId = useSession((s) => s.id);
@@ -65,6 +67,7 @@ export function Composer() {
   const send = useSession((s) => s.send);
   const abort = useSession((s) => s.abort);
   const queued = useSession((s) => s.queued);
+  const todos = useSession((s) => s.todos);
   const cancelQueued = useSession((s) => s.cancelQueued);
   const sendQueuedNow = useSession((s) => s.sendQueuedNow);
   const takeBackQueued = useSession((s) => s.takeBackQueued);
@@ -402,7 +405,7 @@ export function Composer() {
 
   return (
     <div
-      className="shrink-0 px-4 pb-3 pt-1"
+      className="relative shrink-0 px-4 pb-4 pt-2"
       data-testid="composer"
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
@@ -480,6 +483,40 @@ export function Composer() {
           </div>
         )}
 
+        {!(inspectorOpen && workPanel === null) && todos.length > 0 && (
+          <div className="mb-1.5 rounded-lg border border-line bg-surface-2/80 px-2.5 py-1.5" data-testid="live-plan">
+            <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-faint">
+              <span>Plan · {todos.filter((t) => t.status === "completed").length}/{todos.length}</span>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {todos.map((todo) => (
+                <div
+                  key={todo.id}
+                  data-testid="todo-item"
+                  data-status={todo.status}
+                  className="flex items-start gap-1.5 text-[11px]"
+                >
+                  <span
+                    className={
+                      "mt-0.5 inline-flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border " +
+                      (todo.status === "completed"
+                        ? "border-ok/50 bg-ok/15 text-ok"
+                        : todo.status === "in_progress"
+                          ? "border-accent/60 bg-accent/15 text-accent"
+                          : "border-line text-transparent")
+                    }
+                  >
+                    {todo.status === "completed" ? <Icon name="check" size={8} /> : null}
+                  </span>
+                  <span className={todo.status === "completed" ? "text-faint line-through" : "text-fg"}>
+                    {todo.content}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {queued.length > 0 && (
           <div className="mb-1 flex flex-col gap-1" data-testid="queued-messages">
             {queued.map((item) => (
@@ -500,7 +537,7 @@ export function Composer() {
           </div>
         )}
 
-        <div className="rounded-md border border-line bg-surface focus-within:border-line-strong">
+        <div className="rounded-xl border border-line bg-surface shadow-[var(--hs-shadow-sm)] transition-[border-color,box-shadow] focus-within:border-line-strong focus-within:shadow-[var(--hs-glow)]">
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-1 border-b border-line px-2 py-1">
               {attachments.map((attachment) => (
@@ -550,7 +587,7 @@ export function Composer() {
             }}
             placeholder={busy
               ? "Working… type here to add to it. The agent reads this at its next step, or now with Ctrl+Enter."
-              : "Ask UNIVERSAL-HARNESS…  ( / commands · @ files · ! shell · Shift+Enter newline )"}
+              : "Ask Harness-Studio…  ( / commands · @ files · ! shell · Shift+Enter newline )"}
             rows={1}
             className="hs-scroll block w-full resize-none bg-transparent px-2.5 py-2 text-[13px] leading-5 text-fg outline-none placeholder:text-faint"
             data-testid="composer-input"

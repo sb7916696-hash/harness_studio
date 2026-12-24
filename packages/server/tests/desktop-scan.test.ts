@@ -58,6 +58,18 @@ describe("desktop scan", () => {
     expect(apps.some((a) => a.sources.includes("added by you"))).toBe(true);
   });
 
+  it("a program the user added by path is a desktop candidate even when its name says nothing about AI", async () => {
+    const m = fakeMachine();
+    const folder = path.join(m.local, "Programs", "freecode");
+    exe(path.join(folder, "freecode.exe"));
+    const apps = await scanDesktopApps(undefined, { env: m.env, home: m.home, filesOnly: true, extraPaths: [folder] });
+    const found = apps.find((a) => a.name === "freecode");
+    expect(found?.status).toBe("candidate");
+    // Its folder is looked into for the program itself.
+    expect(found?.path).toBe(path.join(folder, "freecode.exe"));
+    expect(found?.sources).toContain("added by you");
+  });
+
   it("a settings folder without the app says the app is missing", async () => {
     const m = fakeMachine();
     fs.mkdirSync(path.join(m.env.APPDATA!, "Freebuff"), { recursive: true });
@@ -73,6 +85,21 @@ describe("desktop scan", () => {
     exe(path.join(m.local, "Programs", "Copilot", "app-2.0", "Copilot.exe"));
     const real = await scanDesktopApps(undefined, { env: m.env, home: m.home, filesOnly: true });
     expect(real.find((a) => a.id === "copilot")?.reasonCode).toBe("GUI_ONLY_NO_PROGRAMMATIC_INTERFACE");
+  });
+
+  it("a command of the same name on PATH is not the app, and an empty folder is no app at all", async () => {
+    const m = fakeMachine();
+    // The smallest header Windows would read, saying "console program" (subsystem 3).
+    const console3 = Buffer.alloc(400);
+    console3.write("MZ", 0, "latin1");
+    console3.writeUInt32LE(64, 0x3c);
+    console3.write("PE\0\0", 64, "latin1");
+    console3.writeUInt16LE(3, 64 + 24 + 68);
+    fs.writeFileSync(path.join(m.env.PATH!, "copilot.exe"), console3);
+    fs.writeFileSync(path.join(m.env.PATH!, "opencode.cmd"), "@echo off");
+    fs.mkdirSync(path.join(m.local, "Zorblax AI Chat", "Cache"), { recursive: true });
+    const apps = await scanDesktopApps(undefined, { env: m.env, home: m.home, filesOnly: true });
+    expect(apps.filter((a) => ["copilot", "opencode-desktop"].includes(a.id) || /zorblax/i.test(a.name)).map((a) => a.id + " " + a.reasonCode)).toEqual([]);
   });
 
   it("a local runtime's test result changes its reason", async () => {

@@ -1,6 +1,6 @@
 /**
- * Read-only diagnosis of every CLI agent THE-VEL finds: where it is, what flags its own help gives
- * (the ways THE-VEL would try), and whether its ACP server answers `initialize` + `session/new`.
+ * Read-only diagnosis of every CLI agent Harness-Studio finds: where it is, what flags its own help gives
+ * (the ways Harness-Studio would try), and whether its ACP server answers `initialize` + `session/new`.
  * NO PROMPT IS SENT (nothing spends quota); API-key and token variables are removed from this process.
  *   npx vite-node scripts/live/cli-handshake.ts [agentId ...]
  * Raw protocol lines go to $CLI_HANDSHAKE_OUT (default: OS temp/cli-handshake) as <id>.acp.log.

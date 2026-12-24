@@ -1,6 +1,6 @@
 # Desktop connections: consent default, ease ranking, `electron-cdp`
 
-Written 2026-11-25. Evidence classes: **unit** (no external process), **mock**, **local live** (a real local process THE-VEL started, never an AI app), **real external app**, **real internet**. Status words: PASS / FAIL / NOT TESTED / BLOCKED.
+Written 2026-11-25. Evidence classes: **unit** (no external process), **mock**, **local live** (a real local process Harness-Studio started, never an AI app), **real external app**, **real internet**. Status words: PASS / FAIL / NOT TESTED / BLOCKED.
 
 ## 1. Owner decision A: desktop control is allowed by default
 
@@ -35,7 +35,7 @@ Where it is used:
 ### Research (accessed 2026-11-25)
 - Electron's own tutorial shows `--remote-debugging-port=9222` to expose a DevTools endpoint on the app ([Electron docs](https://www.electronjs.org/docs/latest/tutorial/tutorial-first-app)); [VS Code debug recipes](https://vscode-debug-specs.github.io/javascript_electron/) and a [community gist on debugging Electron](https://gist.github.com/0xdevalias/428e56a146e3c09ec129ee58584583ba) use the same flag.
 - Since Chrome 111 the DevTools WebSocket rejects any `Origin` not listed by `--remote-allow-origins` (HTTP 403) ([Chromium issue 40096993](https://issues.chromium.org/issues/40096993), [SublimeWebInspector #126](https://github.com/sokolovstas/SublimeWebInspector/issues/126)). A wildcard `*` is a known risk ([tidal-hifi #1017](https://github.com/Mastermindzh/tidal-hifi/issues/1017)), so the launcher passes only `http://127.0.0.1:<port>`, and the client sends no `Origin` header.
-- Single-instance lock: apps that call `app.requestSingleInstanceLock()` hand a second launch over to the running copy and exit, so a second instance with the flag never opens a port ([remoteit/desktop #1379](https://github.com/remoteit/desktop/pull/1379), [rox-one #80](https://github.com/rox-one/rox-one/pull/80)). THE-VEL does **not** work around it by killing anything: it reports `NOT_DEBUGGABLE` and what the user can do (quit the app and Connect again, or fall down to UI Automation).
+- Single-instance lock: apps that call `app.requestSingleInstanceLock()` hand a second launch over to the running copy and exit, so a second instance with the flag never opens a port ([remoteit/desktop #1379](https://github.com/remoteit/desktop/pull/1379), [rox-one #80](https://github.com/rox-one/rox-one/pull/80)). Harness-Studio does **not** work around it by killing anything: it reports `NOT_DEBUGGABLE` and what the user can do (quit the app and Connect again, or fall down to UI Automation).
 - Packaged (Store/MSIX) apps cannot take arbitrary argv via a plain path; they start through `shell:AppsFolder\<AUMID>` and some ignore flags. This launch path is NOT IMPLEMENTED (see section 6): only a program path found by the scan is started.
 
 ### Design (no new protocol system; implements the existing `DesktopDriver` / `AppControl`)
@@ -55,7 +55,7 @@ Where it is used:
 | Same script, Notepad: window found, way reported `uia`, snapshot and value read worked. Notepad (Windows 11) reopened a previously saved document in the new window, so the harness correctly **refused to overwrite the non-empty box** ("the message box already holds text; it is not overwritten"). The marker text was therefore not typed | local live | PARTIAL: safeguard PASS, typing into an empty Notepad NOT TESTED |
 | Hybrid way selection is `electron-cdp` for the Edge fixture and `uia` for Notepad/Calculator | local live | PASS |
 
-Incident to report honestly: in the first run of the Notepad/Calculator script the cleanup closed the processes of the windows it had found, and Windows 11 Notepad had reused its session, so a Notepad window that held restored text was closed (Notepad normally restores its tabs on next start; no file was written or modified by THE-VEL). The script now records every pre-existing process and never closes one. Not re-run against Notepad for that reason.
+Incident to report honestly: in the first run of the Notepad/Calculator script the cleanup closed the processes of the windows it had found, and Windows 11 Notepad had reused its session, so a Notepad window that held restored text was closed (Notepad normally restores its tabs on next start; no file was written or modified by Harness-Studio). The script now records every pre-existing process and never closes one. Not re-run against Notepad for that reason.
 
 `tsc --noEmit` (server): my files clean; the only error is `src/connectors/text.ts(4,134)` from the parallel connector-layer agent.
 

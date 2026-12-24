@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { BenchmarkPlanRow, BenchmarkRunReport, BenchmarkTargetResult, BenchmarksResponse, RouterCandidateView } from "../../lib/routing-types";
 import { api } from "../../lib/api";
+import { askConfirm } from "../../lib/confirm";
+import { openInHarnessBrowser } from "../../lib/harness-browser";
 import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
 import { BenchmarkFilePanel } from "./BenchmarkFilePanel";
@@ -20,6 +22,8 @@ function when(at: number): string {
 
 export function BenchmarksTab({ onImported, onReset }: { onImported: () => void; onReset: () => void }) {
   const toastNow = useApp((s) => s.toastNow);
+  const insertIntoComposer = useApp((s) => s.insertIntoComposer);
+  const setSettingsOpen = useApp((s) => s.setSettingsOpen);
   const [data, setData] = useState<BenchmarksResponse | null>(null);
   const [apps, setApps] = useState<RouterCandidateView[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -46,10 +50,35 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
       .finally(() => setBusy(null));
   };
 
+  const askAgent = () => {
+    const ids = (data?.status.sourceStatus ?? []).map((s) => s.id);
+    const pages = ids.length > 0 ? " (" + ids.join(", ") + ")" : "";
+    insertIntoComposer(
+      "Check the public model benchmark leaderboards" + pages + " in the harness browser and tell me where my configured models stand and whether any routing level should change. " +
+        "Use the Browser tool for every page — do not open my system browser or another app — and cite each figure with its source and date.",
+    );
+    setSettingsOpen(false);
+    toastNow("Added a leaderboard check to the composer.", "info");
+  };
+
   const chosen = (apps ?? []).filter((a) => picked[a.app] === true);
-  const measure = (dryRun: boolean) => {
+  const measure = async (dryRun: boolean) => {
     if (chosen.length === 0) return;
-    if (!dryRun && !window.confirm("Send " + (data?.prompts.length ?? 3) + " tiny read-only prompts to " + chosen.map((c) => c.appName).join(", ") + "? Apps on a subscription or a daily allowance spend a little of it. No files are written and no sign-in screen is opened.")) return;
+    if (
+      !dryRun &&
+      !(await askConfirm({
+        title: "Run the benchmark?",
+        message:
+          "Send " +
+          (data?.prompts.length ?? 3) +
+          " tiny read-only prompts to " +
+          chosen.map((c) => c.appName).join(", ") +
+          "? Apps on a subscription or a daily allowance spend a little of it. No files are written and no sign-in screen is opened.",
+        confirmLabel: "Run benchmark",
+      }))
+    ) {
+      return;
+    }
     setBusy(dryRun ? "plan" : "run");
     void api.runBenchmarks({ targets: chosen.map((c) => ({ kind: "cli" as const, agentId: c.app, ...(dryRun ? {} : { confirmPaid: true }) })), dryRun })
       .then(setReport)
@@ -59,13 +88,15 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
 
   if (data === null) return <Skeleton label="Reading the benchmark data…" rows={5} testId="benchmarks-skeleton" error={failure} onRetry={load} />;
   const { status } = data;
+  const sourceUrlById = new Map(status.sources.map((s) => [s.id, s.sourceUrl]));
 
   return (
     <div className="flex flex-col gap-3" data-testid="routing-benchmarks">
       <section className="flex flex-col gap-1.5" data-testid="benchmarks-public">
         <div className="flex items-center gap-2">
           <h3 className="text-[12px] text-fg">Public benchmark data</h3>
-          <button type="button" className={BUTTON + " ml-auto"} disabled={busy !== null} onClick={() => refresh(false)} data-testid="benchmarks-refresh">{busy === "refresh" ? "Fetching…" : "Refresh"}</button>
+          <button type="button" className={BUTTON + " ml-auto"} onClick={askAgent} data-testid="benchmarks-ask-agent" title="Put a leaderboard check in the composer; the agent reads each page in the harness browser">Check with the agent</button>
+          <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => refresh(false)} data-testid="benchmarks-refresh">{busy === "refresh" ? "Fetching…" : "Refresh"}</button>
         </div>
         <p className="text-[11px] leading-4 text-muted">
           Where models stand on several public leaderboards (general and coding); a model's score is the mean of its standing in each one that lists it clearly. It is fetched by itself on start and once a day (and when you press Refresh); a saved copy that ships with the app is used until then. The scores are kept as numbers with their source and used to
@@ -79,6 +110,17 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
             {s.ok === null ? <span className="text-faint">not fetched yet</span> : <Badge tone="neutral">{s.entries} models</Badge>}
             {s.ok === false && <span className="text-warn">{s.error ?? "failed"}{s.entries > 0 ? " (earlier data kept)" : ""}</span>}
             {s.metric !== undefined && <span className="text-faint">{s.metric}{s.publishedAt !== undefined ? " · published " + s.publishedAt : ""}{s.ageHours !== undefined ? " · fetched " + (s.ageHours < 1 ? "just now" : s.ageHours + " h ago") : ""}</span>}
+            {sourceUrlById.get(s.id) !== undefined && (
+              <button
+                type="button"
+                className="ml-auto font-mono text-[10px] text-accent hover:underline"
+                title="Open this leaderboard in the harness browser; the agent reads it from the same page"
+                onClick={() => openInHarnessBrowser(sourceUrlById.get(s.id)!)}
+                data-testid={"benchmarks-open-" + s.id}
+              >
+                open
+              </button>
+            )}
           </div>
         ))}
         {status.lastAttempt !== null && !status.lastAttempt.ok && (
@@ -105,8 +147,8 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
           ))}
         </div>
         <div className="flex gap-1.5">
-          <button type="button" className={BUTTON} disabled={busy !== null || chosen.length === 0} onClick={() => measure(true)} data-testid="benchmarks-preview">{busy === "plan" ? "Planning…" : "Preview"}</button>
-          <button type="button" className={BUTTON} disabled={busy !== null || chosen.length === 0} onClick={() => measure(false)} data-testid="benchmarks-run">{busy === "run" ? "Measuring…" : "Measure…"}</button>
+          <button type="button" className={BUTTON} disabled={busy !== null || chosen.length === 0} onClick={() => void measure(true)} data-testid="benchmarks-preview">{busy === "plan" ? "Planning…" : "Preview"}</button>
+          <button type="button" className={BUTTON} disabled={busy !== null || chosen.length === 0} onClick={() => void measure(false)} data-testid="benchmarks-run">{busy === "run" ? "Measuring…" : "Measure…"}</button>
         </div>
         {report !== null && (
           <div className="flex flex-col gap-0.5" data-testid="benchmarks-report" data-dry-run={report.dryRun}>

@@ -1,6 +1,6 @@
 /**
  * A chat app cannot write files on this computer. It gives each file in its reply as a line naming it followed by a code block, and
- * THE-VEL writes it with its own Write tool (its permissions, checkpoints and checks apply). Only a block that is named as a file is
+ * Harness-Studio writes it with its own Write tool (its permissions, checkpoints and checks apply). Only a block that is named as a file is
  * taken, only inside the workspace, and nothing in a file's content is ever read as a command.
  */
 
@@ -46,8 +46,21 @@ export function parseFileBlocks(reply: string): { files: ReplyFile[]; rest: stri
       continue;
     }
     const mark = open[1]!;
-    let end = i + 1;
-    while (end < lines.length && !(lines[end]!.trim().startsWith(mark) && lines[end]!.trim().replace(new RegExp("^" + mark[0] + "+"), "") === "")) end++;
+    const closes = (line: string): boolean => line.trim().startsWith(mark) && line.trim().replace(new RegExp("^" + mark[0] + "+"), "") === "";
+    const endFrom = (nested: boolean): number => {
+      let inside = 0;
+      for (let at = i + 1; at < lines.length; at++) {
+        if (closes(lines[at]!)) {
+          if (inside === 0) return at;
+          inside--;
+        } else if (nested && lines[at]!.trim().startsWith(mark) && FENCE.test(lines[at]!)) inside++;
+      }
+      return lines.length;
+    };
+    // A README holds code blocks of its own, and many models fence it with the same three marks: those pairs belong to the file.
+    const before = rest.filter((l) => l.trim() !== "").slice(-2).join("\n");
+    let end = endFrom(/\.(?:md|mdx|markdown)\W*$/im.test(before) || /^\s*[`~]{3,}\s*(?:md|mdx|markdown)\b/i.test(lines[i]!));
+    if (end >= lines.length) end = endFrom(false);
     if (end >= lines.length) {
       // A block that is never closed may be cut off: it is not written.
       rest.push(...lines.slice(i));
@@ -77,7 +90,7 @@ export function parseFileBlocks(reply: string): { files: ReplyFile[]; rest: stri
 
 /** What a text-only app is told, on top of the command instructions. */
 export const FILE_INSTRUCTIONS = [
-  "You cannot create files on this computer and are not asked to: THE-VEL writes them from your reply.",
+  "You cannot create files on this computer and are not asked to: Harness-Studio writes them from your reply.",
   "For every file to create or replace, write a line `File: " + EXAMPLE_PATH + "` (the real relative path) and directly under it ONE code block holding the complete file, never shortened. Do not also send a Write command for it.",
   "If a file itself contains ``` , fence its block with ```` instead. Give all files in one reply.",
   "When the results show the files were written, answer in one or two sentences without repeating them.",

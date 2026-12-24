@@ -120,12 +120,12 @@ export const CALIBRATION_TASKS: CalibrationTask[] = [
   {
     id: "format-json",
     axis: "toolUse",
-    prompt: 'Reply with only a JSON object, no other text, with exactly these keys: "name" (the string "THE-VEL"), "version" (the number 2), and "tags" (an array of the strings "router" and "agent", in that order).',
+    prompt: 'Reply with only a JSON object, no other text, with exactly these keys: "name" (the string "Harness-Studio"), "version" (the number 2), and "tags" (an array of the strings "router" and "agent", in that order).',
     grade: (text) => {
       const doc = extractJson(text) as Record<string, unknown> | undefined;
       if (doc === undefined) return 0;
       const keys = Object.keys(doc).sort().join();
-      const right = doc.name === "THE-VEL" && doc.version === 2 && JSON.stringify(doc.tags) === '["router","agent"]';
+      const right = doc.name === "Harness-Studio" && doc.version === 2 && JSON.stringify(doc.tags) === '["router","agent"]';
       return (right ? 0.7 : 0) + (keys === "name,tags,version" ? 0.3 : 0);
     },
   },

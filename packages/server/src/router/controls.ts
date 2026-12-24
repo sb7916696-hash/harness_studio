@@ -22,7 +22,7 @@ import { APP_REGISTRY } from "../desktop-scan.js";
 export interface ControlDeps {
   /** The models the pool lists for a CLI agent. */
   poolModels: (agentId: string) => PoolModel[];
-  /** The way THE-VEL proved for the agent, or null. */
+  /** The way Harness-Studio proved for the agent, or null. */
   way: (agentId: string) => (Pick<Way, "inline" | "structured"> & Partial<Way> & { actsItself?: boolean }) | null;
   /** "Require harness-owned writes" allows the agent to edit files itself. */
   mayActDirectly: (agentId: string) => boolean;

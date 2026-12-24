@@ -10,7 +10,7 @@ measured and what is still open.
 
 ## 1. What it is, in one paragraph
 
-VCI BRAIN is a small language model (13,902,080 parameters) that makes **control decisions for UNIVERSAL-HARNESS**: given a user's
+VCI BRAIN is a small language model (13,902,080 parameters) that makes **control decisions for Harness-Studio**: given a user's
 request and a list of the coding agents (applications) that are currently available, it writes a short structured answer that says
 what kind of task it is, how hard, which applications to try in what order, and what to do (run it, split it, wait, reroute, refuse,
 or ask a question). It also reads provider error messages and extracts structured fields from a request. It is trained **from random

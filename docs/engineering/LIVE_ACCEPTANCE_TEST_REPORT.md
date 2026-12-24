@@ -1,4 +1,4 @@
-# Live acceptance test report — UNIVERSAL-HARNESS
+# Live acceptance test report — Harness-Studio
 
 Compiled 2026-11-24 on branch `recovery/stabilise`. Machine: Windows 11, 15.7 GB RAM, CPU only (no GPU), llama.cpp build 10991, OpenClaw 2026.11.3, Node 24, Python 3.14. Per-test detail (Test ID, feature, environment, configuration, steps, expected, actual, evidence, duration, status, class) is in the files under `docs/engineering/live/`; this file is the index plus the consolidated verdict.
 

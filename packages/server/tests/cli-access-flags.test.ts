@@ -3,9 +3,10 @@
  * No process is started: argument lists only.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CLI_AGENTS, type CliAgentDef } from "../src/agents.js";
+import { CLI_AGENTS, runCliAgent, type CliAgentDef } from "../src/agents.js";
 import { assertNoDangerousFlag, dangerousFlags, runHeadless } from "../src/router/transports.js";
 
 const HELP = "--approval-mode --yolo --force --allow-all-tools --allow-tool --auto --yes-always --no-auto-commits --no-suggest-shell-commands --dry-run --dangerously-allow-all --mode --permission-mode";
@@ -84,6 +85,69 @@ describe("F7: access levels and approval-skipping flags", () => {
       await expect(run.next()).rejects.toThrow(/Refusing to run with --dangerously-skip-permissions/);
     } finally {
       CLI_AGENTS.splice(CLI_AGENTS.findIndex((d) => d.id === id), 1);
+    }
+  });
+
+  it("runHeadless: a directly started program gets the prompt's quotes and shell characters as they are, with the way's reply schema", async () => {
+    // agy's way keeps its flags on the command line and only the prompt goes in a file; those flags include a JSON
+    // schema with quotes. A direct spawn is not a shell, so the schema must not turn a working way into a refusal.
+    const id = "test-direct-agent";
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-direct-"));
+    CLI_AGENTS.push({ id, name: "Direct test agent", commands: [process.execPath], helpArgs: ["--version"], requires: [], args: () => [] });
+    try {
+      const task = 'He said "hi" & <left> 100% ! ^ok^ | pipe';
+      const schema = '{"answer":"string"}';
+      let text = "";
+      let code: number | null = -1;
+      const run = runHeadless({
+        agentId: id, model: null, task, cwd: dir, access: "read", signal: new AbortController().signal,
+        way: { args: ["-e", "process.stdout.write(process.argv.slice(1).join('|'))", "{prompt}", "{schemaJson}"], inline: true },
+        schema: { file: "", json: schema },
+      });
+      for await (const c of run) {
+        if (c.type === "text") text += c.text;
+        if (c.type === "exit") code = c.code;
+      }
+      expect(code).toBe(0);
+      expect(text).toBe(task + "|" + schema);
+    } finally {
+      CLI_AGENTS.splice(CLI_AGENTS.findIndex((d) => d.id === id), 1);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runHeadless still refuses shell characters when the program is a .cmd shim (cmd would read them)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-shim-"));
+    const shim = path.join(dir, "fake-agent.cmd");
+    fs.writeFileSync(shim, "@echo off\r\necho hi\r\n");
+    const id = "test-shim-agent";
+    CLI_AGENTS.push({ id, name: "Shim test agent", commands: [shim], helpArgs: [], requires: [], args: () => [] });
+    try {
+      const run = runHeadless({ agentId: id, model: null, task: "t", cwd: dir, access: "read", signal: new AbortController().signal, way: { args: ["& echo hi", "{prompt}"], inline: true } });
+      await expect(run.next()).rejects.toThrow(/Refusing to pass shell characters/);
+    } finally {
+      CLI_AGENTS.splice(CLI_AGENTS.findIndex((d) => d.id === id), 1);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runCliAgent: a direct program gets its arguments as they are; a .cmd shim still refuses them", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-runcli-"));
+    const raw = '"%&|<>^!"';
+    const directId = "test-runcli-direct";
+    const shimId = "test-runcli-shim";
+    const shim = path.join(dir, "fake-agent.cmd");
+    fs.writeFileSync(shim, "@echo off\r\necho hi\r\n");
+    CLI_AGENTS.push({ id: directId, name: "runCliAgent direct", commands: [process.execPath], helpArgs: ["--version"], requires: [], args: () => ["-e", "process.stdout.write(process.argv[1])", raw] });
+    CLI_AGENTS.push({ id: shimId, name: "runCliAgent shim", commands: [shim], helpArgs: [], requires: [], args: () => ["echo", raw] });
+    try {
+      const ok = await runCliAgent(directId, "task", dir, "read", new AbortController().signal);
+      expect(ok.exitCode).toBe(0);
+      expect(ok.output).toBe(raw);
+      await expect(runCliAgent(shimId, "task", dir, "read", new AbortController().signal)).rejects.toThrow(/Refusing to pass shell characters/);
+    } finally {
+      for (const id of [directId, shimId]) CLI_AGENTS.splice(CLI_AGENTS.findIndex((d) => d.id === id), 1);
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

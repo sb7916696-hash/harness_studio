@@ -18,7 +18,7 @@ Settings are stored on disk; no secret value ever leaves the vault.
 | `HARNESS_DATA_DIR` | `~/.harness/data` | Root for `harness.db`, the vault, scratch state. |
 | `HARNESS_VAULT_PASSPHRASE` | unset | Enables the encrypted-file vault (`vault.enc`) when no OS keyring is available. |
 | `HARNESS_VAULT_PATH` | unset | Explicit `vault.enc` path (default `<dataDir>/vault.enc`). |
-| `THEVEL_GIT_BASH_PATH` | unset | Windows: the `bash.exe` to run commands in, when it isn't somewhere THE-VEL looks. |
+| `THEVEL_GIT_BASH_PATH` | unset | Windows: the `bash.exe` to run commands in, when it isn't somewhere Harness-Studio looks. |
 | `THEVEL_DISABLE_BACKGROUND_TASKS` | unset | Set `1` to turn off background commands: a command that reaches its timeout is stopped, it can't be moved by hand, and `run_in_background` is refused. |
 | `THEVEL_BACKGROUND_LIMIT_MS` | `600000` | How long a `-p` or `bg` run stays open after its result for each background command, counted from when it entered the background. It's stopped at this limit. |
 

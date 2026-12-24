@@ -51,9 +51,9 @@ under about 100M parameters trained on programmatically generated, deterministic
 can plausibly learn the structured decisions in the prompt. Whether it meets the 95% targets is
 exactly what the evaluation would show; I am not predicting it.
 
-**Q3. Rename scope (THE-VEL → UNIVERSAL-HARNESS).** `AGENTS.md` says the internal names stay
+**Q3. Rename scope (Harness-Studio → Harness-Studio).** `AGENTS.md` says the internal names stay
 (`HarnessStudio` keyring service, `.harness/`, `HARNESS_*`, `@harness-studio/*`), because changing them
-orphans saved keys and sessions. Occurrences of the user-visible name `THE-VEL` today:
+orphans saved keys and sessions. Occurrences of the user-visible name `Harness-Studio` today:
 
 | Area | Files / hits |
 |---|---|
@@ -65,7 +65,7 @@ orphans saved keys and sessions. Occurrences of the user-visible name `THE-VEL` 
 | `scripts` | 4 / 15 |
 | root | `AGENTS.md`, `CHANGELOG.md`, `README.md`, `THIRD_PARTY_NOTICES.md`, `report.md`, `package.json`, `start-thevel.vbs` |
 
-Proposal: all **new** documents use UNIVERSAL-HARNESS (done here); a separate, approved change
+Proposal: all **new** documents use Harness-Studio (done here); a separate, approved change
 renames the user-visible strings, the launcher and the shared `APP_NAME` constant, and keeps every
 internal identifier. I have not done that rename.
 

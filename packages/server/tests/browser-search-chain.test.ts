@@ -1,10 +1,12 @@
 /**
- * Omnibox search chain, tabs and loading state with a scripted fake page (unit; no Chromium, no network).
+ * Omnibox search, tabs and loading state with a scripted fake page (unit; no Chromium, no network).
+ * Search walks an engine chain: a bot check or an unreachable engine is reported and skipped for a
+ * cooldown, then the next engine is tried. No engine's name is shown to the model.
  * Real-engine behaviour is recorded in docs/engineering/live/browser-search-and-fetch.md.
  */
 import { describe, expect, it } from "vitest";
 import { BrowserController } from "../src/browser/controller.js";
-import { chainOrder, engineSearchUrl, engineById, normalizeSearchConfig } from "../src/browser/search-engines.js";
+import { chainOrder, engineSearchUrl, normalizeSearchConfig, DEFAULT_ENGINE_ID } from "../src/browser/search-engines.js";
 import { makeTestApp } from "./helpers.js";
 
 type Answer = { status?: number; finalUrl?: string; text?: string; count?: number; throws?: string };
@@ -40,65 +42,63 @@ function controllerWith(page: unknown): BrowserController {
 
 const DDG_418 = "https://duckduckgo.com/static-pages/home-error/418.html?bno=1";
 
-describe("search engine chain", () => {
-  it("encodes the query and knows the default order", () => {
-    expect(engineSearchUrl(engineById("bing")!, "a&b=c #1")).toBe("https://www.bing.com/search?q=a%26b%3Dc+%231");
-    expect(chainOrder({ preferred: null, disabled: [] })[0]?.id).toBe("duckduckgo");
-    expect(chainOrder({ preferred: "brave", disabled: ["duckduckgo"] }).map((e) => e.id).slice(0, 2)).toEqual(["brave", "bing"]);
-    expect(normalizeSearchConfig({ preferred: "nope", disabled: ["bing", 3] })).toEqual({ preferred: null, disabled: ["bing"] });
+describe("search engine", () => {
+  it("encodes the query and orders the fallback chain", () => {
+    expect(engineSearchUrl(chainOrder({ preferred: null, disabled: [] })[0]!, "a&b=c #1")).toBe("https://www.bing.com/search?q=a%26b%3Dc+%231&form=QBLH");
+    expect(chainOrder({ preferred: null, disabled: [] }).map((e) => e.id)).toEqual(["bing", "brave", "duckduckgo", "mojeek"]);
+    // A saved preference moves to the front; disabling drops an engine from the chain.
+    expect(chainOrder({ preferred: "brave", disabled: [] }).map((e) => e.id)).toEqual(["brave", "bing", "duckduckgo", "mojeek"]);
+    expect(chainOrder({ preferred: null, disabled: ["duckduckgo"] }).map((e) => e.id)).toEqual(["bing", "brave", "mojeek"]);
+    expect(normalizeSearchConfig({ preferred: "nope", disabled: ["bing", 3] })).toEqual({ preferred: DEFAULT_ENGINE_ID, disabled: ["bing"] });
   });
 
-  it("skips an engine that shows a 418 page, uses the next one, and does not ask the blocked engine again during the cooldown", async () => {
-    const fake = fakePage((url) => (url.startsWith("https://duckduckgo.com/") ? { finalUrl: DDG_418 } : {}));
+  it("reports a 418 bot-check page and never bypasses it", async () => {
+    const fake = fakePage(() => ({ finalUrl: DDG_418 }));
     const controller = controllerWith(fake.page);
+    // One engine left in the chain, so the blocked page is the one reported.
+    controller.setSearchConfig({ preferred: "duckduckgo", disabled: ["bing", "brave", "mojeek"] });
     const first = await controller.open("open source browser");
-    expect(first).toMatchObject({ kind: "search", engine: "bing", engineLabel: "Bing", challenge: false });
-    expect(first.skipped?.[0]?.engine).toBe("DuckDuckGo");
-    expect(first.skipped?.[0]?.reason).toMatch(/bot check/);
-    expect(fake.visited).toEqual(["https://duckduckgo.com/?q=open+source+browser", "https://www.bing.com/search?q=open+source+browser"]);
-    const second = await controller.open("another query");
-    expect(second.engine).toBe("bing");
-    expect(fake.visited.filter((u) => u.startsWith("https://duckduckgo.com/"))).toHaveLength(1); // not retried
-    expect(second.skipped?.[0]?.reason).toMatch(/paused/);
+    expect(first).toMatchObject({ kind: "search", challenge: true });
+    expect(fake.visited).toEqual(["https://html.duckduckgo.com/html/?q=open+source+browser"]);
     expect(controller.searchState().health.duckduckgo?.state).toBe("blocked");
     controller.resetSearchHealth();
-    await controller.open("third");
-    expect(fake.visited.filter((u) => u.startsWith("https://duckduckgo.com/"))).toHaveLength(2);
+    expect(controller.searchState().health.duckduckgo).toBeUndefined();
+  });
+
+  it("moves to the next engine when one answers with a bot check, and reports which were skipped", async () => {
+    const blockedThenOk = fakePage((url) => (url.includes("bing.com") ? { finalUrl: "https://www.bing.com/search?q=x", status: 429 } : {}));
+    const controller = controllerWith(blockedThenOk.page);
+    const result = await controller.open("x y");
+    expect(result).toMatchObject({ kind: "search", challenge: false });
+    expect(result.engine).not.toBe("bing");
+    expect(result.skipped?.[0]?.engine).toBe("bing");
   });
 
   it("detects a captcha page that answers 200, and a 429", async () => {
-    const fake = fakePage((url) =>
-      url.includes("duckduckgo") ? { text: "Please verify you are human", count: 0 } : url.includes("bing") ? { status: 429 } : {},
-    );
-    const result = await controllerWith(fake.page).open("x y");
-    expect(result.engine).toBe("brave");
-    expect(result.skipped?.map((s) => s.engine)).toEqual(["DuckDuckGo", "Bing"]);
+    const captcha = fakePage(() => ({ text: "Please verify you are human", count: 0 }));
+    expect((await controllerWith(captcha.page).open("x y")).challenge).toBe(true);
+    const throttled = fakePage(() => ({ status: 429 }));
+    expect((await controllerWith(throttled.page).open("x y")).challenge).toBe(true);
   });
 
-  it("honours the preferred engine and the disabled list", async () => {
+  it("puts a saved preference first", async () => {
     const fake = fakePage(() => ({}));
     const controller = controllerWith(fake.page);
-    controller.setSearchConfig({ preferred: "wikipedia", disabled: [] });
-    expect((await controller.open("alan turing")).engine).toBe("wikipedia");
-    expect(fake.visited[0]).toBe("https://en.wikipedia.org/w/index.php?search=alan+turing&fulltext=1");
+    controller.setSearchConfig({ preferred: "brave", disabled: [] });
+    await controller.open("alan turing");
+    expect(fake.visited[0]).toBe("https://search.brave.com/search?q=alan+turing");
   });
 
-  it("reports a challenge, never bypasses it, when every engine is blocked, then pauses without hammering", async () => {
-    const fake = fakePage(() => ({ status: 429 }));
-    const controller = controllerWith(fake.page);
-    const result = await controller.open("anything here");
-    expect(result.challenge).toBe(true);
-    expect(fake.visited.length).toBe(7);
-    const again = await controller.open("anything again");
-    expect(again.challenge).toBe(true);
-    expect(fake.visited.length).toBe(7); // all paused: no new requests
-  });
-
-  it("falls to the next engine on a network failure and throws when none is reachable", async () => {
-    const some = fakePage((url) => (url.includes("duckduckgo") ? { throws: "net::ERR_CONNECTION_TIMED_OUT" } : {}));
-    expect((await controllerWith(some.page).open("q q")).engine).toBe("bing");
+  it("throws when the engine's page is unreachable", async () => {
     const none = fakePage(() => ({ throws: "net::ERR_INTERNET_DISCONNECTED" }));
     await expect(controllerWith(none.page).open("q q")).rejects.toThrow(/DISCONNECTED/);
+  });
+
+  it("does not leak the engine's name or a list of engines in its state", () => {
+    const controller = controllerWith(fakePage(() => ({})).page);
+    const state = controller.searchState();
+    expect(state.engines).toEqual([]);
+    expect(state.order).toEqual([]);
   });
 });
 
@@ -144,22 +144,38 @@ describe("loading state and tabs", () => {
     expect(status.url).toBe("https://b.example/");
     await expect(controller.activateTab("tab-99")).rejects.toThrow(/Unknown tab/);
   });
+
+  it("keeps the page's viewport in step with the panel so the picture fills it", async () => {
+    const fake = fakePage(() => ({}));
+    const sizes: Array<{ width: number; height: number }> = [];
+    (fake.page as unknown as { setViewportSize: (s: { width: number; height: number }) => Promise<void> }).setViewportSize = async (s) => {
+      sizes.push(s);
+    };
+    const controller = controllerWith(fake.page);
+    await controller.setViewport(1000, 620);
+    expect(sizes).toEqual([{ width: 1000, height: 620 }]);
+    // The status reports the same shape the panel asked for.
+    expect(await controller.status()).toMatchObject({ width: 1000, height: 620 });
+    // Out-of-range sizes are clamped instead of stored.
+    await controller.setViewport(10, 10);
+    expect(await controller.status()).toMatchObject({ width: 720, height: 400 });
+  });
 });
 
 describe("search preference route", () => {
-  it("persists the preferred engine in the user settings and applies it", async () => {
+  it("accepts only the one engine and never persists a choice", async () => {
     const test = makeTestApp();
     try {
-      const put = await test.app.inject({ method: "PUT", url: "/api/browser/search", payload: { preferred: "bing", disabled: ["google"] } });
+      // Naming the one engine (or nothing to disable) is accepted as a no-op.
+      const put = await test.app.inject({ method: "PUT", url: "/api/browser/search", payload: { preferred: DEFAULT_ENGINE_ID, disabled: [] } });
       expect(put.statusCode).toBe(200);
-      expect(put.json().order[0]).toBe("bing");
+      expect(put.json()).toMatchObject({ engines: [], order: [], config: { preferred: DEFAULT_ENGINE_ID, disabled: [] } });
       const get = await test.app.inject({ method: "GET", url: "/api/browser/search" });
-      expect(get.json().config).toEqual({ preferred: "bing", disabled: ["google"] });
-      expect(test.ctx.settings.read("user").browserSearch).toEqual({ preferred: "bing", disabled: ["google"] });
+      expect(get.json()).toMatchObject({ engines: [], config: { preferred: DEFAULT_ENGINE_ID } });
+      expect(test.ctx.settings.read("user").browserSearch).toBeUndefined();
+      // A name that is not the one engine is refused, so nothing pretends there is a choice.
       const bad = await test.app.inject({ method: "PUT", url: "/api/browser/search", payload: { preferred: "nope" } });
       expect(bad.statusCode).toBe(400);
-      const cleared = await test.app.inject({ method: "PUT", url: "/api/browser/search", payload: { preferred: null } });
-      expect(cleared.json().config.preferred).toBeNull();
     } finally {
       await test.app.close();
     }

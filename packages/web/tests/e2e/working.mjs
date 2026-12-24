@@ -258,6 +258,7 @@ async function main() {
     await T("workspace-dialog").waitFor({ state: "detached" });
     check(fs.statSync(fresh).isDirectory(), "the folder should now exist");
     check(ctx.workspace.path === path.resolve(fresh), "the app should now be working there");
+    await page.locator('[data-testid="session-rail-wrapper"]').hover();
     check((await T("workspace-name").innerText()).includes("brand new project"), "the folder's name should show");
 
     // The same provider is still offered there, and Settings says where everything lives.

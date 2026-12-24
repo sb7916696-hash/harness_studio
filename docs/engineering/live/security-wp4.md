@@ -31,7 +31,7 @@ Not done on purpose: the plan's first-use confirmation (F11 c), which the owner 
 
 Plan item (c), attach only for registry apps the user allows, is met by the manager's gating plus the refusal-order fix.
 
-Behaviour change: an app that THE-VEL itself started with a port is now closed when the server exits. The user's own running copy is never touched.
+Behaviour change: an app that Harness-Studio itself started with a port is now closed when the server exits. The user's own running copy is never touched.
 
 ## Tests (mock)
 

@@ -15,6 +15,7 @@ import { buildCandidates } from "../src/inventory/candidates.js";
 import { Connections } from "../src/router/connect.js";
 import { HttpServerPool, closeHttpServers, connectorHttpStream } from "../src/router/connector-streams.js";
 import { realProfileFs, waysFromPlan } from "../src/router/connector-bridge.js";
+import { NO_BROWSER } from "../src/quiet-processes.js";
 import { openCodeServerEnv } from "../src/router/opencode-server.js";
 import type { Runner } from "../src/router/transports.js";
 import { fake } from "./fixtures/connectors/testbed.js";
@@ -254,7 +255,7 @@ describe("3. the CLI version is recorded and a change re-probes", () => {
 });
 
 describe("4. no program the connector layer starts opens a browser or a window", () => {
-  const noop = process.platform === "win32" ? "C:/Windows/System32/cmd.exe /d /c rem %s" : "true";
+  const noop = NO_BROWSER;
   const printEnv = ["-e", "process.stdout.write(String(process.env.BROWSER))"];
 
   it("exec: BROWSER is a no-op; a caller's own BROWSER is kept", async () => {

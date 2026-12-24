@@ -7,7 +7,7 @@ import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthConte
 import type { TaskHandoff } from "@harness-studio/harness";
 import type { ModelRouter, Resolve, RouteLive, RouteState } from "./models.js";
 
-export { Router, envelopeFor, type Attempt, type Candidate, type Decision } from "./router.js";
+export { Router, envelopeFor, type Attempt, type Candidate, type Decision, type RouterHooks } from "./router.js";
 export { LEVEL_TABLE, LEVELS, deriveLevel, levelResolver, levelToWire, type Level, type LevelResult, type BenchmarkScorer } from "./levels.js";
 export { ratePrompt, type Difficulty, type Rating } from "./rate.js";
 export { RouterSettings, type ThinkingChoice } from "./settings.js";
@@ -26,11 +26,17 @@ export class RouterAdapter implements ProviderAdapter {
   /** The model doing the prompt in progress, kept across its steps. */
   private readonly state: RouteState;
 
-  constructor(private readonly router: ModelRouter, private readonly cwd: string, resolve: Resolve, recordHandoff?: (handoff: TaskHandoff) => void, live?: () => RouteLive | undefined) {
+  constructor(
+    private readonly router: ModelRouter, 
+    private readonly cwd: string, 
+    resolve: Resolve, 
+    recordHandoff?: (handoff: TaskHandoff) => void, 
+    live?: () => RouteLive | undefined
+  ) {
     this.state = { key: crypto.randomUUID(), current: null, queue: [], rating: null, resolve, ...(recordHandoff !== undefined ? { recordHandoff } : {}), ...(live !== undefined ? { live } : {}) };
   }
 
-  /** THE-VEL runs the tools, so the router is a model that takes them. */
+  /** Harness-Studio runs the tools, so the router is a model that takes them. */
   static model(): ModelInfo {
     return { provider: ROUTER_PROVIDER as never, id: "auto", contextWindow: 128_000, maxOutputTokens: 0, supportsVision: false, supportsTools: true, supportsThinking: true, source: "config" } as ModelInfo;
   }

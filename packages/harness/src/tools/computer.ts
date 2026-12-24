@@ -142,10 +142,10 @@ export function scaleToRgba(src: ScreenBitmap, width: number, height: number): U
 export function describeDesktopFailure(output: string): string {
   if (/virus|malicious|potentially unwanted|application control|blocked by/i.test(output)) {
     return "Windows security software blocked desktop control on this PC, so nothing happened. " +
-      "THE-VEL does not work around security software. Check your antivirus settings if you want to allow it.";
+      "Harness-Studio does not work around security software. Check your antivirus settings if you want to allow it.";
   }
   if (/cannot find module|could not be found|cannot find the file/i.test(output)) {
-    return "The desktop automation library is missing, so nothing happened. Run npm install in THE-VEL's folder. " +
+    return "The desktop automation library is missing, so nothing happened. Run npm install in Harness-Studio's folder. " +
       "If it goes missing again, your antivirus may be removing it.";
   }
   return output.trim() !== "" ? output.trim().slice(0, 500) : "Desktop action produced no result";

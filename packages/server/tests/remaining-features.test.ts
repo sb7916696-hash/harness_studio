@@ -52,7 +52,7 @@ describe("the app-history folder", () => {
   it("never replaces the folder of a real task", () => {
     const home = freshDir("vel-history-");
     expect(folderForApp("C:/work/project", { userHome: home, env: {} })).toBe("C:/work/project");
-    expect(fs.existsSync(path.join(home, "UNIVERSAL-HARNESS"))).toBe(false);
+    expect(fs.existsSync(path.join(home, "Harness-Studio"))).toBe(false);
     expect(folderForApp(null, { userHome: home, env: {}, appId: "x" })).toBe(path.join(home, ".harness", "app-projects", "x"));
     expect(folderForApp("  ", { userHome: home, env: {} })).toBe(appHistoryRoot(home, {}));
   });
@@ -310,13 +310,14 @@ describe("the harness browser tool", () => {
     }
   }, 60_000);
 
-  it("says which engine answered a search, or that only bot checks were left", async () => {
+  it("says a web search answered, or that only bot checks were left", async () => {
     const browser = new BrowserController();
     const tool = createBrowserTool(browser);
     const open = vi.spyOn(browser, "open").mockResolvedValueOnce({ kind: "search", url: "https://example.test/", query: "cats", fellBack: false, engine: "bing", engineLabel: "Bing", challenge: false })
       .mockResolvedValueOnce({ kind: "search", url: "https://example.test/", query: "cats", fellBack: false, challenge: true });
     const call = async () => ((await tool.execute({ action: "navigate", url: "cats" }, {} as never)) as { text: string }).text;
-    expect(await call()).toContain("Searched Bing for cats.");
+    // The built-in browser never names the engine it used.
+    expect(await call()).toContain("Searched the web for cats.");
     expect(await call()).toContain("bot check");
     expect(open).toHaveBeenCalledTimes(2);
   });

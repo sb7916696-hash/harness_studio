@@ -15,6 +15,7 @@ import {
   BrowserSelectionResponseSchema,
   BrowserStatusResponseSchema,
   BrowserTabBodySchema,
+  BrowserViewportBodySchema,
   OkResponseSchema,
   TerminalCreateBodySchema,
   TerminalCreateResponseSchema,
@@ -29,24 +30,24 @@ import { isHardened } from "../middleware/auth.js";
 
 const IdParams = z.object({ id: z.string().min(1) });
 
-/** What the address bar did, in words, with the engine used and the engines skipped. */
+/** What the address bar did, in words. The search engine's name is never shown in the UI. */
 function navigationOf(opened: Awaited<ReturnType<BrowserController["open"]>>, typed: string) {
-  const label = opened.engineLabel ?? "DuckDuckGo";
+  const engineId = opened.engine ?? "auto";
   const skippedText = (opened.skipped ?? []).length > 0 ? " (" + (opened.skipped ?? []).map((x) => x.engine + ": " + x.reason).join("; ") + ")" : "";
   let notice: string | undefined;
   if (opened.challenge === true) {
-    notice = "Every search engine tried showed a bot check, so no results could be loaded" + skippedText + ". Nothing was bypassed. Try again later or pick another engine.";
+    notice = "Every search engine tried showed a bot check, so no results could be loaded" + skippedText + ". Nothing was bypassed. Try again later.";
   } else if (opened.fellBack) {
-    notice = "Could not find a website at " + typed.trim() + ", so " + label + " was searched for it instead" + skippedText + ".";
+    notice = "Could not find a website at " + typed.trim() + ", so a web search was opened for it instead" + skippedText + ".";
   } else if (opened.kind === "search") {
-    notice = "Searched " + label + " for " + (opened.query ?? typed.trim()) + (skippedText !== "" ? skippedText : "") + ".";
+    notice = "Searched the web for " + (opened.query ?? typed.trim()) + (skippedText !== "" ? skippedText : "") + ".";
   }
   return {
     kind: opened.kind,
     ...(opened.query !== undefined ? { query: opened.query } : {}),
     fellBack: opened.fellBack,
     ...(notice !== undefined ? { notice } : {}),
-    ...(opened.kind === "search" ? { engine: label, ...(opened.skipped !== undefined ? { skipped: opened.skipped } : {}), ...(opened.challenge === true ? { challenge: true } : {}) } : {}),
+    ...(opened.kind === "search" ? { engine: engineId, ...(opened.skipped !== undefined ? { skipped: opened.skipped } : {}), ...(opened.challenge === true ? { challenge: true } : {}) } : {}),
   };
 }
 
@@ -240,6 +241,19 @@ export function registerPanelRoutes(app: FastifyInstance, ctx: ServerContext): v
     const shot = await ctx.browser.screenshot();
     if (shot === null) return reply.code(204).send();
     return reply.header("Cache-Control", "no-store").type("image/jpeg").send(shot);
+  });
+
+  // The panel is open: start Chromium now so the first address is not waiting on a cold browser.
+  app.post("/api/browser/prewarm", async (_request, reply) => {
+    ctx.browser.prewarm();
+    return sendParsed(reply, OkResponseSchema, { ok: true });
+  });
+
+  // The panel's size: the page is re-sized to it so the screenshot fills the panel instead of being letterboxed.
+  app.post("/api/browser/viewport", async (request, reply) => {
+    const body = parseBody(BrowserViewportBodySchema, request.body);
+    await ctx.browser.setViewport(body.width, body.height);
+    return sendParsed(reply, OkResponseSchema, { ok: true });
   });
 
   app.delete("/api/browser", async (_request, reply) => {

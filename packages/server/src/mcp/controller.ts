@@ -40,6 +40,18 @@ export interface McpControllerOptions {
 
 type McpServerView = McpListResponse["servers"][number];
 
+/**
+ * Servers the harness runs for itself: desktop automation and the in-app
+ * browser. They start with the app, so they are not connectors the user adds,
+ * removes or counts. Keep them out of `list()` (the user-facing view) while
+ * `bridgedTools()` still hands their tools to the agent.
+ */
+export const INTERNAL_MCP_SERVERS: ReadonlySet<string> = new Set([
+  "windows-mcp",
+  "desktop-testing",
+  "playwright",
+]);
+
 export class McpController {
   private readonly opts: McpControllerOptions;
   private readonly userSettingsPath: string;
@@ -107,6 +119,7 @@ export class McpController {
   list(): McpServerView[] {
     const health = new Map((this.manager?.health() ?? []).map((h) => [h.name, h]));
     return Object.entries(this.configs)
+      .filter(([name]) => !INTERNAL_MCP_SERVERS.has(name))
       .map(([name, config]): McpServerView => {
         const live = health.get(name);
         const status: McpServerView["status"] = config.disabled === true
@@ -180,6 +193,32 @@ export class McpController {
     await this.opts.oauthStore?.remove(oauthKeyId(name));
     this.load();
     return true;
+  }
+
+  /** Switches one server off (it stays configured) or back on, in the file that defines it. */
+  async setEnabled(name: string, enabled: boolean): Promise<McpServerView> {
+    let wrote = false;
+    for (const file of [this.projectSettingsPath, this.userSettingsPath]) {
+      const doc = readSettings(file);
+      if (!isRecord(doc.mcpServers) || !(name in doc.mcpServers)) continue;
+      this.opts.trust.editByUser(this.workspaceRoot, () => {
+        writeSettings(file, (current) => {
+          const servers = isRecord(current.mcpServers) ? { ...current.mcpServers } : {};
+          const entry = isRecord(servers[name]) ? { ...servers[name] } : null;
+          if (entry === null) return current;
+          if (enabled) delete entry.disabled;
+          else entry.disabled = true;
+          servers[name] = entry;
+          return { ...current, mcpServers: servers };
+        });
+      });
+      wrote = true;
+      break;
+    }
+    if (!wrote) throw notFound(`Unknown MCP server: ${name}`);
+    this.load();
+    if (enabled) await this.connectAll();
+    return this.list().find((s) => s.name === name) ?? { name, type: "stdio", status: enabled ? "connecting" : "disabled", tools: [] };
   }
 
   async restart(name: string): Promise<McpServerView> {

@@ -4,7 +4,7 @@
  * the next (the first gave up before any output) is several invocations, one per model.
  *
  * Unknown is kept unknown: a call whose tokens weren't reported is stored with NULL counts and
- * `usageSource: "unknown"`, never as zero. THE-VEL's own estimate of what it sent is kept apart.
+ * `usageSource: "unknown"`, never as zero. Harness-Studio's own estimate of what it sent is kept apart.
  */
 import { randomUUID } from "node:crypto";
 import type { InvocationRow, SessionStore } from "../sessions/sqlite-store.js";
@@ -16,7 +16,7 @@ export interface LedgerBase {
   turnIndex: number;
   providerId: string;
   modelId: string;
-  /** THE-VEL's estimate of the request it sent (history, system prompt and tools). */
+  /** Harness-Studio's estimate of the request it sent (history, system prompt and tools). */
   estimatedInputTokens: number;
 }
 

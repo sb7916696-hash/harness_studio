@@ -13,6 +13,8 @@ import {
   ClaudeImportBodySchema,
   ClaudeImportPreviewSchema,
   ClaudeImportReportSchema,
+  ExtensionConfigFileBodySchema,
+  ExtensionConfigFileResponseSchema,
   ExtensionsResponseSchema,
   HookCreateBodySchema,
   MarketplacesResponseSchema,
@@ -29,6 +31,7 @@ import {
   applyClaudeImport,
   commandRoots,
   enabledPluginComponents,
+  globalHomePaths,
   installFromMarketplace,
   installPlugin,
   listMarketplacePlugins,
@@ -46,6 +49,7 @@ import {
 } from "@harness-studio/harness";
 import type { ServerContext } from "../context.js";
 import { badRequest, notFound, parseBody, parseParams, sendParsed } from "../errors.js";
+import { revealInFileManager } from "../reveal.js";
 import { readJson } from "../settings.js";
 import { scanSkills } from "../skill-scan.js";
 
@@ -100,6 +104,10 @@ function installSkillsFromGit(url: string, root: string): void {
   }
 }
 
+/**
+ * Opens the operating system's file manager at a file (selected) or a folder.
+ * Deliberately not a browser: configuration files are edited in the user's own editor.
+ */
 export function registerExtensionRoutes(app: FastifyInstance, ctx: ServerContext): void {
   const home = ctx.userHome;
   const workspace = (): string => ctx.workspace.path;
@@ -310,6 +318,23 @@ export function registerExtensionRoutes(app: FastifyInstance, ctx: ServerContext
     writeUserHooks((hooks) => hooks.filter((_, i) => i !== index));
     configChanged("hook", "hook removed at index " + index);
     return sendParsed(reply, OkResponseSchema, { ok: true });
+  });
+
+  // ---- configuration files ----
+
+  /** Reveals the file that holds a family's settings (creating it when missing), for editing by hand. */
+  app.post("/api/extensions/config-file", async (request, reply) => {
+    const { family } = parseBody(ExtensionConfigFileBodySchema, request.body);
+    const paths = globalHomePaths(home);
+    const target = family === "skills" ? paths.skills : paths.settings;
+    if (family === "skills") {
+      fs.mkdirSync(target, { recursive: true });
+    } else {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (!fs.existsSync(target)) fs.writeFileSync(target, "{}\n", "utf-8");
+    }
+    revealInFileManager(target);
+    return sendParsed(reply, ExtensionConfigFileResponseSchema, { path: target });
   });
 
   // ---- Claude Code import ----

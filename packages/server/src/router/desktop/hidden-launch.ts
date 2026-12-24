@@ -1,6 +1,6 @@
 /**
- * Apps THE-VEL opens for a prompt stay out of sight: their windows are hidden as soon as they appear and the user's window keeps
- * the focus. Only programs THE-VEL started are touched. HARNESS_SHOW_APPS=1 shows them.
+ * Apps Harness-Studio opens for a prompt stay out of sight: their windows are hidden as soon as they appear and the user's window keeps
+ * the focus. Only programs Harness-Studio started are touched. HARNESS_SHOW_APPS=1 shows them.
  */
 import type { DesktopDriver } from "./driver.js";
 
@@ -9,8 +9,13 @@ export const BACKGROUND_ARGS = ["--disable-backgrounding-occluded-windows", "--d
 
 export const appsHidden = (env: NodeJS.ProcessEnv = process.env): boolean => env["HARNESS_SHOW_APPS"] !== "1";
 
+/** How long the windows of a started program are watched for (a splash screen, then the main window, on a busy computer). */
+const VEIL_MS = 60_000;
+
 /** Hides the started program's windows, waiting for them to appear and looking once more for late ones (splash, then main). */
 export async function hideStarted(driver: DesktopDriver, pid: number, restore: number | undefined, opts: { waitMs?: number; pollMs?: number; behind?: boolean } = {}): Promise<number> {
+  // The driver can keep every window the program will show out of sight by itself, from its first moment: nothing to wait for.
+  if (driver.veilWindows !== undefined) return (await driver.veilWindows([pid], restore, VEIL_MS).catch(() => ({ hidden: 0 }))).hidden;
   if (driver.hideWindows === undefined) return 0;
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, opts.pollMs ?? 500));
   const deadline = Date.now() + (opts.waitMs ?? 12_000);

@@ -8,8 +8,11 @@ import type { Effect } from "./rules.js";
  * auto: decides by itself. Reading, editing in the workspace, web and MCP tools run; so do
  * ordinary commands. A command that looks destructive still asks, as does anything outside
  * the workspace or touching a protected file.
+ *
+ * dontAsk: never prompts. Anything that would have asked is denied instead; only tools an
+ * explicit allow rule (or --allowedTools) permits run, next to reading and read-only tools.
  */
-export type PermissionMode = "default" | "auto" | "acceptEdits" | "plan" | "bypass";
+export type PermissionMode = "default" | "auto" | "acceptEdits" | "plan" | "bypass" | "dontAsk";
 
 const DESTRUCTIVE_COMMAND = /\brm\s+-[a-z]*r[a-z]*f?|\brm\s+-[a-z]*f[a-z]*r|\brmdir\s+\/s|\bdel\s+\/[sq]|\bRemove-Item\b.*-Recurse|\bgit\s+(?:push\s+(?:-f|--force)|reset\s+--hard|clean\s+-[a-z]*f)|\bDROP\s+(?:TABLE|DATABASE|SCHEMA)\b|\bTRUNCATE\s+TABLE\b|\bmkfs\b|\bformat\s+[a-z]:|\bdd\s+if=|\bchmod\s+-R\s+777|\bcurl\b[^|]*\|\s*(?:ba)?sh\b|\bshutdown\b|\breg\s+delete\b/i;
 
@@ -31,7 +34,7 @@ export function categoryOf(toolName: string, isReadOnly: boolean): ToolCategory 
   if (toolName.startsWith("mcp__")) return "mcp";
   if (toolName === "Bash") return "bash";
   if (toolName === "WebFetch" || toolName === "WebSearch" || toolName === "WebCrawl" || toolName === "Browser") return "web";
-  if (toolName === "Computer") return "desktop";
+  if (toolName === "Computer" || toolName === "DesktopVlm") return "desktop";
   const sessionTools = new Set(["TodoWrite", "Task", "Skill", "AskUser", "ExitPlanMode", "BashOutput", "KillShell"]);
   if (sessionTools.has(toolName)) return "session";
   if (isReadOnly) return "read";
@@ -46,10 +49,14 @@ export function categoryOf(toolName: string, isReadOnly: boolean): ToolCategory 
 export function modeDefaultEffect(mode: PermissionMode, category: ToolCategory): Effect {
   // Operating the desktop reaches beyond the workspace, so no mode waives the
   // prompt. Only an explicit rule from the user does.
-  if (category === "desktop") return mode === "plan" ? "deny" : "ask";
+  if (category === "desktop") return mode === "plan" || mode === "dontAsk" ? "deny" : "ask";
   switch (mode) {
     case "bypass":
       return "allow";
+    case "dontAsk":
+      // Nothing is asked, so anything that would have asked is denied: only
+      // reading and read-only tools run by default; an allow rule opens more.
+      return category === "read" || category === "session" ? "allow" : "deny";
     case "auto":
       // Commands are checked one by one in the engine; this is everything else.
       return "allow";

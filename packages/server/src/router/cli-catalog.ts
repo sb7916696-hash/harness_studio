@@ -1,5 +1,5 @@
 /**
- * THE-VEL's catalog of CLI coding agents (cli-catalog.json): 123 agents from the
+ * Harness-Studio's catalog of CLI coding agents (cli-catalog.json): 123 agents from the
  * awesome-cli-coding-agents list and Termdex, each with its GitHub repo, its binary, its install
  * command and the connection templates its own README documents (one-shot prompt form, ACP
  * command, MCP-server command, RPC, own server). Built by reading every listed repo's README on

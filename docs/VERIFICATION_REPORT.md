@@ -132,7 +132,7 @@ read-only, through each agent's own login) and `testLocalHttp`:
 Notes, kept honest:
 
 - **Codex's own settings send it to OpenRouter's free model**, not to an OpenAI login. It is a
-  real, keyless-for-THE-VEL connection, but the model answering is `openrouter/free`.
+  real, keyless-for-Harness-Studio connection, but the model answering is `openrouter/free`.
 - **Claude Code is set to a model it rejects.** The model name points at the "Free Claude Code"
   tool the scan also found; Claude Code refuses it as unrecognized. Fix: pick one of Claude
   Code's own models (`/model` in a terminal) or remove that setting.
@@ -301,9 +301,9 @@ one-shot mode. Tried, with results:
 
 What was done:
 
-- THE-VEL added itself to `C:Userssb791.agentsmcp.json` (the file did not exist, so there
+- Harness-Studio added itself to `C:Userssb791.agentsmcp.json` (the file did not exist, so there
   was nothing to back up): `"the-vel": { "command": node, "args": [mcp-bridge.js, "--port", "4747"] }`.
-  At every start, THE-VEL adds itself again to any MCP-only agent that is installed and missing it.
+  At every start, Harness-Studio adds itself again to any MCP-only agent that is installed and missing it.
 - The router treats a worker that asked for work in the last 90 seconds as a candidate, and puts
   it first while its daily hours are unused (Freebuff: 5 hours, from its README).
 - `tests/mcp-worker.test.ts` (PASSED): the real `mcp-bridge.js` over stdio, driven as an agent's
@@ -356,7 +356,7 @@ and the hand-over to the next model both happened live.
 
 Problems still open:
 1. A reply that is only a raw tool call (`<tool_call>…`) is counted as an answer.
-2. `agy` in headless mode denies some tool calls it would ask about, unless THE-VEL passes its
+2. `agy` in headless mode denies some tool calls it would ask about, unless Harness-Studio passes its
    skip-permissions flag (only right in Bypass mode).
 3. OpenCode sends more than 128 tools (its MCP servers), which some models reject; its ACP
    session start is slower than 60 s on this machine.
@@ -382,14 +382,14 @@ answered over ACP), `agy` answered 2; Codex hit a real `429` on its free OpenRou
 12 minutes because a slow free model used every silence limit in turn; the per-model 5-minute budget, added
 after that run, caps it. Suites: harness 272, providers 111, server 243. Lint clean.
 
-## Phase 7: THE-VEL is the head, and connects every CLI by itself
+## Phase 7: Harness-Studio is the head, and connects every CLI by itself
 
-- **The router picks a model, THE-VEL runs every tool.** Direct models (OpenRouter, Groq,
+- **The router picks a model, Harness-Studio runs every tool.** Direct models (OpenRouter, Groq,
   Gemini, OpenCode Zen, local runtimes) come first, free and local only unless paid use is
   allowed; CLI agents join as plain models; a CLI doing the whole task itself is the last resort.
-  Real run: "create add.js…" → `openrouter · Crouton Alpha (free)` asked for `Write`, THE-VEL wrote
+  Real run: "create add.js…" → `openrouter · Crouton Alpha (free)` asked for `Write`, Harness-Studio wrote
   the file, answer in 6.8 s. Models under ~7B are ranked behind the rest (too small for tool calls).
-- **No CLI is hand-wired any more** (`router/connect.ts`). For every agent the scan finds, THE-VEL
+- **No CLI is hand-wired any more** (`router/connect.ts`). For every agent the scan finds, Harness-Studio
   reads its `--help`, builds the ways it allows (one-shot flag; read-only or plan flag; a forced
   JSON reply via `--json-schema` / `--output-schema` when offered; prompt inline or in a file) and
   tries them, best first, with one small task in an empty folder. The first way that answers with
@@ -400,8 +400,8 @@ after that run, caps it. Suites: harness 272, providers 111, server 243. Lint cl
 - Why this was needed, seen for real: agy in plan mode, pointed at a task file, reached for its
   own shell tool to read it, had it denied headless and answered nothing (186 s). With the prompt
   inline and `--json-schema`, it answered with `Write(probe…)` as structured output (70 s turn).
-  THE-VEL now finds that combination itself from agy's help, and the same for any other CLI.
-- **What THE-VEL connected by itself on this machine** (app started, no hand-wiring, every try
+  Harness-Studio now finds that combination itself from agy's help, and the same for any other CLI.
+- **What Harness-Studio connected by itself on this machine** (app started, no hand-wiring, every try
   recorded in the Router panel):
 
   | Agent | Result | Way it found | Tries |
@@ -418,15 +418,15 @@ after that run, caps it. Suites: harness 272, providers 111, server 243. Lint cl
   CLI. A saved "no way found" is dropped by itself when the help now allows an untried way, which is
   how Codex was retried and connected without anyone asking. Commands in the
   `Name<param_key>…</param_key><param_value>…` form (Codex's first answer) are read too.
-- **The model is the brain, THE-VEL the harness.** Every model, direct or CLI, now gets THE-VEL's
+- **The model is the brain, Harness-Studio the harness.** Every model, direct or CLI, now gets Harness-Studio's
   whole system prompt (identity, mode, AGENTS.md, environment, skills), and CLI models get up to
-  13k characters of it instead of 6k (start and end kept). To that THE-VEL adds a section written
+  13k characters of it instead of 6k (start and end kept). To that Harness-Studio adds a section written
   for each prompt (`router/brief.ts`): the kind of problem (bug fix, feature, refactor, tests,
-  question, setup, docs, review), its size, how THE-VEL wants it worked and the files it names.
+  question, setup, docs, review), its size, how Harness-Studio wants it worked and the files it names.
   A CLI that does the work itself as well is no longer refused: it is let act, told to say what it
   changed, and marked so in the Router panel.
   Real run after restart: "Create greet.py…" → Crouton Alpha (free) looked, wrote the file through
-  THE-VEL, then ran it to check ("Hello, World"), as the task section asks; 57 s in all.
+  Harness-Studio, then ran it to check ("Hello, World"), as the task section asks; 57 s in all.
 - Suites: server 263, harness 272. Lint and typecheck clean.
 
 ## Phase 8: connection layer hardened, proved in the user's own folder (2026-11-08)
@@ -435,7 +435,7 @@ Done in place (no new router version), following the master prompt's build order
 providers are commented out of the router (`routes/providers.ts`), not deleted; the keys stay in
 the vault. Fix hints are no longer shown.
 
-**What THE-VEL connected by itself on start** (finder v6; "connected" needs a real answer to a
+**What Harness-Studio connected by itself on start** (finder v6; "connected" needs a real answer to a
 real task on this start):
 
 | Agent | State | Transport | handshakeOk | hasUsableQuota | Evidence |
@@ -446,10 +446,10 @@ real task on this start):
 | Codex | uses an API key | API-KEY | — | — | `~/.codex/config.toml`: `model_provider = "openrouter"`, `model = "openrouter/free"` |
 | Freebuff | interactive only | INTERACTIVE-ONLY | — | — | no one-shot flag, no ACP, no server |
 
-**Real task in `C:\Users\sb791\THE-VEL Projects`** ("Create the file thevel-check/hello.txt
-containing exactly: hello from THE-VEL"), session `ses_bc8cfc0582184250b640d1af`:
+**Real task in `C:\Users\sb791\Harness-Studio Projects`** ("Create the file thevel-check/hello.txt
+containing exactly: hello from Harness-Studio"), session `ses_bc8cfc0582184250b640d1af`:
 - Router: medium → `antigravity-cli/gemini-3.8-flash-high` (requested; agy doesn't report the model).
-- agy (plan mode, own tools off) asked for `Write`; THE-VEL's Write wrote it; 360 s for two steps.
+- agy (plan mode, own tools off) asked for `Write`; Harness-Studio's Write wrote it; 360 s for two steps.
 - Message meta: `{"appId":"antigravity-cli","modelId":"gemini-3.8-flash-high","transport":"CLI-HEADLESS","modelSource":"requested"}`.
 - Usage rows, from agy's JSON `usage` field, keyed by its conversation ids:
   `antigravity-cli-d85e42e8…` 5,451 in / 21,799 out; `antigravity-cli-7e93cfd2…` 4,871 in / 11,272 out;
@@ -457,13 +457,13 @@ containing exactly: hello from THE-VEL"), session `ses_bc8cfc0582184250b640d1af`
 - Folder diff against snapshot `2026-11-08T17-30-47-430Z-79d861`: added `thevel-check/hello.txt`;
   removed none; changed none.
 - The first attempt (session `ses_ae33a479…`) FAILED: agy tried its own RunCommand, it was denied,
-  it returned an empty "SUCCESS", and THE-VEL showed the raw JSON as the reply. Fixed
+  it returned an empty "SUCCESS", and Harness-Studio showed the raw JSON as the reply. Fixed
   (`reportedFailure`), tested, and the second run above passed.
 
 **Lazy MCP tool loading** (4 servers connected from `.harness/settings.json`: playwright 25 tools,
 chrome-devtools 32, memory 9, sequential-thinking 1; sizes are the request's tool list in
 characters, tokens estimated at 4 chars each): eager with real schemas 65,087 (~16.3k); what
-THE-VEL sent before, with every MCP schema EMPTY (why Playwright calls failed) 30,888 (~7.7k);
+Harness-Studio sent before, with every MCP schema EMPTY (why Playwright calls failed) 30,888 (~7.7k);
 lazy, none loaded 16,517 (~4.1k); lazy after loading two 17,000 (~4.3k).
 
 **Availability states:** QUOTA_EXHAUSTED and AUTH observed live (above). BUSY and RATE_LIMITED
@@ -485,7 +485,7 @@ nothing is downloaded. `--help` reading now knows every ACP form (`--acp`, `acp`
 `--prompt`, `exec`, `run`, `--message`, `--execute`, `chat --no-interactive`) found in the research.
 Ladder: CLI-ACP (own changes refused) → LOCAL-HTTP → CLI-HEADLESS → INTERACTIVE-ONLY/MCP worker.
 
-**Live sessions.** One ACP session per chat and agent, kept while THE-VEL runs; a ready session per
+**Live sessions.** One ACP session per chat and agent, kept while Harness-Studio runs; a ready session per
 connected ACP agent opened at startup, health-checked every minute. Measured by hand over agy:
 start 10.6 s once; step 1 83.6 s, step 2 33.5 s (vs 70–200 s per fresh `agy -p`).
 
@@ -500,12 +500,12 @@ was deleted (now folders end in `/`); OpenAI-format requests with two user text 
 model; a provider set aside mid-prompt is skipped; an API provider's daily allowance rests all its
 models; stdio MCP servers get 120 s to start (all four timed out at 30 s at startup).
 
-**Startup connections (by THE-VEL itself):** agy CLI-ACP connected (reports `gemini-3.8-flash`), live
+**Startup connections (by Harness-Studio itself):** agy CLI-ACP connected (reports `gemini-3.8-flash`), live
 session ready; OpenCode LOCAL-HTTP connected (reports `openrouter/cohere/north-mini-code:free`);
 Claude Code not signed in; Codex no way found (its model kept trying to act in its read-only sandbox);
 Freebuff interactive only.
 
-**End-to-end, isolated folder `THE-VEL Projects\thevel-e2e`** ("Clear all files and folders in this
+**End-to-end, isolated folder `Harness-Studio Projects\thevel-e2e`** ("Clear all files and folders in this
 folder, then create index.html…", session `ses_4054096862f84c8a90b447fc`, 711 s):
 OpenRouter free models → QUOTA_EXHAUSTED ("free-models-per-day", resets 5:30 am) and one BUSY;
 XingChen (OpenRouter, free) answered step 1 (`ls -la`), then RATE_LIMITED; agy over the live ACP
@@ -529,7 +529,7 @@ nothing is downloaded. `--help` reading now knows every ACP form (`--acp`, `acp`
 `--prompt`, `exec`, `run`, `--message`, `--execute`, `chat --no-interactive`) found in the research.
 Ladder: CLI-ACP (own changes refused) → LOCAL-HTTP → CLI-HEADLESS → INTERACTIVE-ONLY/MCP worker.
 
-**Live sessions.** One ACP session per chat and agent, kept while THE-VEL runs; a ready session per
+**Live sessions.** One ACP session per chat and agent, kept while Harness-Studio runs; a ready session per
 connected ACP agent opened at startup, health-checked every minute. Measured by hand over agy:
 start 10.6 s once; step 1 83.6 s, step 2 33.5 s (vs 70–200 s per fresh `agy -p`).
 
@@ -544,12 +544,12 @@ was deleted (now folders end in `/`); OpenAI-format requests with two user text 
 model; a provider set aside mid-prompt is skipped; an API provider's daily allowance rests all its
 models; stdio MCP servers get 120 s to start (all four timed out at 30 s at startup).
 
-**Startup connections (by THE-VEL itself):** agy CLI-ACP connected (reports `gemini-3.8-flash`), live
+**Startup connections (by Harness-Studio itself):** agy CLI-ACP connected (reports `gemini-3.8-flash`), live
 session ready; OpenCode LOCAL-HTTP connected (reports `openrouter/cohere/north-mini-code:free`);
 Claude Code not signed in; Codex no way found (its model kept trying to act in its read-only sandbox);
 Freebuff interactive only.
 
-**End-to-end, isolated folder `THE-VEL Projects\thevel-e2e`** ("Clear all files and folders in this
+**End-to-end, isolated folder `Harness-Studio Projects\thevel-e2e`** ("Clear all files and folders in this
 folder, then create index.html…", session `ses_4054096862f84c8a90b447fc`, 711 s):
 OpenRouter free models → QUOTA_EXHAUSTED ("free-models-per-day", resets 5:30 am) and one BUSY;
 XingChen (OpenRouter, free) answered step 1 (`ls -la`), then RATE_LIMITED; agy over the live ACP

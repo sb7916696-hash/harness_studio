@@ -27,10 +27,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { killTree } from "@harness-studio/harness";
 import { agentEnv, agentFile, CLI_AGENTS, findCliAgents, type CliAgentDef } from "./agents.js";
+import { readCli } from "./cli-reads.js";
 import { cmdJoin } from "./connectors/cmd-args.js";
 
 let readyCache: { at: number; ready: Set<string> } | null = null;
-/** Agents whose help lists the one-shot mode THE-VEL needs (cached for a minute). */
+/** Agents whose help lists the one-shot mode Harness-Studio needs (cached for a minute). */
 async function headlessReady(agentId: string): Promise<boolean> {
   if (readyCache === null || Date.now() - readyCache.at > 60_000) {
     readyCache = { at: Date.now(), ready: new Set((await findCliAgents()).filter((a) => a.ready).map((a) => a.id)) };
@@ -170,10 +171,17 @@ export async function textOf(file: string, args: string[], timeoutMs = 60_000, e
 export type Listed = Omit<PoolModel, "key" | "firstSeen" | "lastSeen" | "gone" | "state" | "reason" | "probe">;
 
 /** How each agent lists its models, read from its own help and output. */
-const LISTERS: Record<string, (file: string) => Promise<Listed[]>> = {
+/** The line of a `--version` answer that holds the version: some programs add a hint under it ("Run 'copilot update' to check…"). */
+export function versionLine(text: string): string {
+  const lines = text.replace(/\u001b\[[0-9;]*m/g, "").trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  return (lines.find((l) => /\d+\.\d+/.test(l) && !/warn|deprecat|update available/i.test(l)) ?? lines.at(-1) ?? "?").slice(0, 60);
+}
+
+const LISTERS: Record<string, (file: string, again: boolean) => Promise<Listed[]>> = {
   // `agy models`: one "id<TAB>label" per line. Every model comes with the Antigravity sign-in.
-  "antigravity-cli": async (file) => {
-    const out = await textOf(file, ["models"]);
+  // It starts every MCP server set up in Antigravity just to print this, so what it printed is kept for a day.
+  "antigravity-cli": async (file, again) => {
+    const out = await readCli(file, ["models"], () => textOf(file, ["models"], 60_000, agentEnv("antigravity-cli")), { listing: true, again });
     return out.split(/\r?\n/).flatMap((line) => {
       const m = /^([a-z0-9][\w.-]*)\t(.+)$/i.exec(line.trim());
       if (m === null) return [];
@@ -182,8 +190,8 @@ const LISTERS: Record<string, (file: string) => Promise<Listed[]>> = {
     });
   },
   // `opencode models --verbose`: "provider/model" then that model's JSON, with its price.
-  opencode: async (file) => {
-    const out = await textOf(file, ["models", "--verbose"], 120_000);
+  opencode: async (file, again) => {
+    const out = await readCli(file, ["models", "--verbose"], () => textOf(file, ["models", "--verbose"], 120_000, agentEnv("opencode")), { listing: true, again });
     const models: Listed[] = [];
     const re = /^([\w.-]+\/[^\s{]+)\s*\r?\n(\{[\s\S]*?\r?\n\})/gm;
     for (const m of out.matchAll(re)) {
@@ -277,7 +285,7 @@ export function usageFrom(output: string): { input: number | null; output: numbe
 /**
  * An agent's program, or null when this run doesn't know the agent: the pool keeps models of agents
  * found in earlier runs (by --help or the catalog), whose ids this run may not have. Assuming they
- * exist crashed THE-VEL at startup (2026-11-09).
+ * exist crashed Harness-Studio at startup (2026-11-09).
  */
 async function locateAgent(agentId: string): Promise<string | null> {
   const def = CLI_AGENTS.find((d) => d.id === agentId);
@@ -377,7 +385,7 @@ export class ModelPool {
       m.probe = { ok: result.ok, at: this.now(), ms: result.ms, inputTokens: null, outputTokens: null, agentVersion: agent.version, ...(result.error !== undefined ? { error: result.error.slice(0, 300) } : {}) };
     }
     if (models.length === 0) return;
-    this.note(agentId, models[0]!.label + (result.ok ? " answered" : " failed") + " THE-VEL's connection test in " + Math.round(result.ms / 1000) + "s (counted as its model test)");
+    this.note(agentId, models[0]!.label + (result.ok ? " answered" : " failed") + " Harness-Studio's connection test in " + Math.round(result.ms / 1000) + "s (counted as its model test)");
     this.refreshStates(agentId);
     this.save();
   }
@@ -407,8 +415,8 @@ export class ModelPool {
     if (this.data.changes.length > 200) this.data.changes.splice(0, this.data.changes.length - 200);
   }
 
-  /** Re-reads every agent's model list. Free: no model is called. */
-  async refresh(agentIds: string[] = CLI_AGENTS.filter((d) => d.acpOnly !== true).map((d) => d.id)): Promise<void> {
+  /** Re-reads every agent's model list (one read in the last day is used again, unless `again`). Free: no model is called. */
+  async refresh(agentIds: string[] = CLI_AGENTS.filter((d) => d.acpOnly !== true).map((d) => d.id), opts: { again?: boolean } = {}): Promise<void> {
     for (const agentId of agentIds) {
       const def = CLI_AGENTS.find((d) => d.id === agentId);
       if (def === undefined) continue;
@@ -423,7 +431,7 @@ export class ModelPool {
         for (const m of Object.values(this.data.models)) if (m.agentId === agentId) delete this.data.models[m.key];
         continue;
       }
-      const version = await (this.hooks.version ?? ((_, f) => textOf(f, ["--version"], 20_000).then((t) => t.trim().split(/\r?\n/).pop()?.slice(0, 60) ?? "?").catch(() => "?")))(agentId, file);
+      const version = await (this.hooks.version ?? ((_, f) => readCli(f, ["--version"], () => textOf(f, ["--version"], 20_000)).then(versionLine).catch(() => "?")))(agentId, file);
       const registryWindow = APP_REGISTRY.find((a) => a.cli === agentId)?.quotaWindow;
       const agent: PoolAgent = this.data.agents[agentId] ?? { agentId, name: def.name, version, listedAt: null, listError: null, listing: LISTERS[agentId] !== undefined ? "listed" : "configured only", paid: "none listed", allowPaid: false, spent: { day: today(this.now()), probes: 0, tokens: 0 }, ...(registryWindow !== undefined ? { window: { minutes: registryWindow.minutes, startedAt: null, day: today(this.now()), usedUp: false } } : {}) };
       if (agent.version !== version && agent.listedAt !== null) {
@@ -435,7 +443,7 @@ export class ModelPool {
       let listed: Listed[];
       try {
         const given = this.hooks.list !== undefined ? await this.hooks.list(agentId, file) : null;
-        listed = given !== null ? given : lister !== undefined ? await lister(file) : [{ agentId, modelId: "default", label: def.name + " (the model its own settings pick)", access: "unknown", tier: "balanced", quotaGroup: agentId + ":default", contextWindow: null, tools: true, reasoning: null, released: null }];
+        listed = given !== null ? given : lister !== undefined ? await lister(file, opts.again === true) : [{ agentId, modelId: "default", label: def.name + " (the model its own settings pick)", access: "unknown", tier: "balanced", quotaGroup: agentId + ":default", contextWindow: null, tools: true, reasoning: null, released: null }];
         agent.listError = null;
       } catch (e) {
         agent.listError = (e as Error).message.slice(0, 300);
@@ -475,7 +483,7 @@ export class ModelPool {
       this.refreshStates(agentId);
     }
     this.save();
-    if (this.data.budget.autoVerify) void this.verifyGroups().catch((e: unknown) => console.warn("THE-VEL: model tests stopped: " + (e as Error).message));
+    if (this.data.budget.autoVerify) void this.verifyGroups().catch((e: unknown) => console.warn("Harness-Studio: model tests stopped: " + (e as Error).message));
   }
 
   /** Each model's state from what is known: tested, priors only, paid and untested, or gone. */

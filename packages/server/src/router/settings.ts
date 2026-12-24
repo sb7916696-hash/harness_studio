@@ -18,7 +18,7 @@ export type ThinkingChoice = "default" | "low" | "medium" | "high";
 
 /**
  * What the user allows the router to spend. Everything is off or unlimited-by-default except
- * paid use, which is OFF until the user turns it on: THE-VEL never spends money on its own.
+ * paid use, which is OFF until the user turns it on: Harness-Studio never spends money on its own.
  * Limits are in tokens, as reported by providers: there is no price table here, so there is no
  * money limit, and a call whose tokens weren't reported counts as unknown, not zero.
  */
@@ -45,24 +45,24 @@ export class RouterSettings {
   readonly profiles: ModelProfileRegistry;
   private thinkingValue: ThinkingChoice;
   /**
-   * "Require harness-owned writes" (on by default): file changes go through THE-VEL's own Write and
+   * "Require harness-owned writes" (on by default): file changes go through Harness-Studio's own Write and
    * Edit tools, which checkpoint every change. A CLI that would edit files with its own tools is only
    * used when the user has allowed that agent direct file access.
    */
   private ownedWritesValue: boolean;
   /** Agents the user has let edit files themselves (snapshot before, diff after). */
   private directValue: Record<string, boolean>;
-  /** Desktop apps the user allowed THE-VEL to bring to the front and type into (router/desktop). Off unless set here. */
+  /** Desktop apps the user allowed Harness-Studio to bring to the front and type into (router/desktop). Off unless set here. */
   private desktopValue: Record<string, boolean>;
   /**
-   * "Allow desktop control" (owner decision: ON by default, nothing asks the user). While it is on THE-VEL may bring registry desktop apps
+   * "Allow desktop control" (owner decision: ON by default, nothing asks the user). While it is on Harness-Studio may bring registry desktop apps
    * to the front and type into them; the user can turn it off and then it stays off (a saved `false` is never overridden).
    */
   private desktopConsentValue: boolean;
   /** "Restart apps to connect them" (off unless the user turns it on): a running app that cannot be driven is closed and started again with its developer port. */
   private desktopRestartValue = false;
   /**
-   * "Connect apps automatically" (owner decision: ON by default). While on THE-VEL connects agents by itself (one small test prompt each,
+   * "Connect apps automatically" (owner decision: ON by default). While on Harness-Studio connects agents by itself (one small test prompt each,
    * on that agent's quota) and opens an installed desktop app when a prompt needs it. A saved `false` is never overridden.
    */
   private autoConnectValue: boolean;
@@ -72,6 +72,15 @@ export class RouterSettings {
   private limitsValue: RouterLimits = { ...DEFAULT_LIMITS };
   /** Manual levels by model key or model id (levels.ts): the user's own say-so beats any derived level. */
   private levelOverridesValue: Record<string, Level> = {};
+  /** The provider whose key classifies prompts, chosen in the first-run dialog (null = pick a fast one). */
+  private brainProviderValue: string | null = null;
+  /**
+   * Temporary test scope: when on, the Universal Router only offers desktop apps
+   * (chat windows it can drive), never CLI agents or direct provider models.
+   * Off by default; the user can flip it from Settings → Routing while trying the
+   * desktop path.
+   */
+  private desktopOnlyValue = false;
 
   /** @param files where the benchmark file and measured stats live; left out, memory only (tests). */
   constructor(private readonly settings: SettingsController, private readonly files?: { benchmarks: string; schema: string; stats: string }) {
@@ -86,6 +95,8 @@ export class RouterSettings {
     this.highRiskApprovalValue = saved.consentHighRiskApproval === true;
     this.limitsValue = limitsFrom(saved.limits);
     this.levelOverridesValue = isRecord(saved.levelOverrides) ? Object.fromEntries(Object.entries(saved.levelOverrides).filter(([, v]) => isLevel(v)) as Array<[string, Level]>) : {};
+    this.brainProviderValue = typeof saved.brainProvider === "string" && saved.brainProvider.length > 0 ? saved.brainProvider : null;
+    this.desktopOnlyValue = saved.desktopOnly === true;
     this.profiles = new ModelProfileRegistry((snapshot) => this.saveStats(snapshot));
     if (files === undefined) return;
     try {
@@ -217,10 +228,36 @@ export class RouterSettings {
     return this.levelOverridesValue[key] ?? this.levelOverridesValue[modelId] ?? null;
   }
 
+  /** The provider whose key classifies prompts; null lets the router pick a fast one. */
+  get brainProvider(): string | null {
+    return this.brainProviderValue;
+  }
+
+  setBrainProvider(providerId: string | null): void {
+    this.brainProviderValue = providerId !== null && providerId.trim().length > 0 ? providerId.trim() : null;
+    this.save();
+    if (this.onBrainProviderChange !== undefined) {
+      this.onBrainProviderChange(this.brainProviderValue);
+    }
+  }
+
+  /** Called when brainProvider changes (wired by context.ts to update SimpleRouter). */
+  onBrainProviderChange?: (providerId: string | null) => void;
+
+  /** True while the router is restricted to desktop chat apps (a test scope). */
+  get desktopOnly(): boolean {
+    return this.desktopOnlyValue;
+  }
+
+  setDesktopOnly(on: boolean): void {
+    this.desktopOnlyValue = on;
+    this.save();
+  }
+
   private save(): void {
     const doc = this.settings.read("user");
     // Only the router's own keys are kept; the old role settings are dropped on the next save.
-    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue } });
+    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, brainProvider: this.brainProviderValue, desktopOnly: this.desktopOnlyValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue } });
   }
 
   importBenchmarks(doc: unknown): BenchmarkFile {

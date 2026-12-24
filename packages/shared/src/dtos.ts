@@ -44,6 +44,42 @@ export const WorkspaceFilesResponseSchema = z.object({
   })),
 });
 
+/** One folder of the project, for the Files panel (paths are relative to the workspace). */
+export const WorkspaceTreeQuerySchema = z.object({
+  path: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(2000).default(500),
+});
+
+export const WorkspaceTreeResponseSchema = z.object({
+  /** The folder being listed, "" for the project root. */
+  path: z.string(),
+  entries: z.array(z.object({
+    path: z.string(),
+    name: z.string(),
+    type: z.enum(["file", "directory"]),
+    size: z.number().optional(),
+    hidden: z.boolean().optional(),
+  })),
+});
+
+/** A text file's contents, bounded so a huge or binary file never floods the UI. */
+export const WorkspaceReadQuerySchema = z.object({
+  path: z.string().min(1),
+});
+
+export const WorkspaceReadResponseSchema = z.object({
+  path: z.string(),
+  size: z.number(),
+  truncated: z.boolean(),
+  binary: z.boolean(),
+  text: z.string().optional(),
+});
+
+/** Open the OS file manager at a file (selected) or a folder. */
+export const WorkspaceRevealBodySchema = z.object({
+  path: z.string().min(1),
+});
+
 // ==== Sessions ====
 export const SessionListResponseSchema = z.object({
   sessions: z.array(z.object({
@@ -62,7 +98,7 @@ export const SessionListResponseSchema = z.object({
 export const SessionCreateBodySchema = z.object({
   workspacePath: z.string().min(1),
   title: z.string().optional(),
-  mode: z.enum(["default", "auto", "acceptEdits", "plan", "bypass"]).optional(),
+  mode: z.enum(["default", "auto", "acceptEdits", "plan", "bypass", "dontAsk"]).optional(),
   providerId: z.string().optional(),
   modelId: z.string().optional(),
   agentName: z.string().optional(),
@@ -81,7 +117,7 @@ export const SessionCreateResponseSchema = z.object({
 
 export const SessionPatchBodySchema = z.object({
   title: z.string().optional(),
-  mode: z.enum(["default", "auto", "acceptEdits", "plan", "bypass"]).optional(),
+  mode: z.enum(["default", "auto", "acceptEdits", "plan", "bypass", "dontAsk"]).optional(),
   providerId: z.string().optional(),
   modelId: z.string().optional(),
   agentName: z.string().optional(),
@@ -102,7 +138,7 @@ export const SessionMessagesBodySchema = z.object({
     path: z.string().min(1),
     lineRange: z.tuple([z.number().int(), z.number().int()]).optional(),
   })).optional(),
-  modeOverride: z.enum(["default", "auto", "acceptEdits", "plan", "bypass"]).optional(),
+  modeOverride: z.enum(["default", "auto", "acceptEdits", "plan", "bypass", "dontAsk"]).optional(),
 });
 
 export const SessionMessagesResponseSchema = z.object({
@@ -372,6 +408,8 @@ export const McpAddBodySchema = McpServerConfigBodySchema.extend({
 });
 
 export const McpSecretBodySchema = z.object({ value: z.string().min(1) });
+/** Switching one configured server off keeps it in the file and stops its tools. */
+export const McpEnabledBodySchema = z.object({ enabled: z.boolean() });
 
 export const McpRestartResponseSchema = z.object({
   status: z.string(),
@@ -426,6 +464,11 @@ export type WorkspaceGetResponse = z.infer<typeof WorkspaceGetResponseSchema>;
 export type WorkspacePutBody = z.infer<typeof WorkspacePutBodySchema>;
 export type WorkspaceFilesQuery = z.infer<typeof WorkspaceFilesQuerySchema>;
 export type WorkspaceFilesResponse = z.infer<typeof WorkspaceFilesResponseSchema>;
+export type WorkspaceTreeQuery = z.infer<typeof WorkspaceTreeQuerySchema>;
+export type WorkspaceTreeResponse = z.infer<typeof WorkspaceTreeResponseSchema>;
+export type WorkspaceReadQuery = z.infer<typeof WorkspaceReadQuerySchema>;
+export type WorkspaceReadResponse = z.infer<typeof WorkspaceReadResponseSchema>;
+export type WorkspaceRevealBody = z.infer<typeof WorkspaceRevealBodySchema>;
 export type SessionListResponse = z.infer<typeof SessionListResponseSchema>;
 export type SessionCreateBody = z.infer<typeof SessionCreateBodySchema>;
 export type SessionCreateResponse = z.infer<typeof SessionCreateResponseSchema>;

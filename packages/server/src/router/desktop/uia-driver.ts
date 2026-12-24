@@ -11,6 +11,7 @@ import {
   DesktopDriverError,
   type CopyResult,
   type OcrResult,
+  type WindowCapture,
   type DesktopDriver,
   type DesktopWindow,
   type DriverSupport,
@@ -91,9 +92,14 @@ export class UiaDriver implements DesktopDriver {
       try {
         proc.stdin.end();
       } catch { /* closing anyway */ }
-      try {
-        proc.kill();
-      } catch { /* already gone */ }
+      // It ends by itself once its input closes, after putting the windows it kept out of sight back; stopped only when it hangs.
+      const kill = setTimeout(() => {
+        try {
+          proc.kill();
+        } catch { /* already gone */ }
+      }, 2000);
+      kill.unref();
+      proc.once("exit", () => clearTimeout(kill));
     }
     for (const [id, p] of this.pending) {
       clearTimeout(p.timer);
@@ -214,6 +220,14 @@ export class UiaDriver implements DesktopDriver {
     return r.windows;
   }
 
+  async listAll(): Promise<DesktopWindow[]> {
+    return (await this.call<{ windows: DesktopWindow[] }>("listWindows", { all: true })).windows;
+  }
+
+  async scroll(window: DesktopWindow, snapshot: number, id: string | undefined, direction: "up" | "down"): Promise<boolean> {
+    return (await this.call<{ moved: boolean }>("scroll", { hwnd: window.hwnd, snap: snapshot, ...(id !== undefined ? { node: id } : {}), direction })).moved;
+  }
+
   async ancestors(pid: number): Promise<Array<{ pid: number; exe: string }>> {
     return (await this.call<{ chain: Array<{ pid: number; exe: string }> }>("ancestors", { pid })).chain;
   }
@@ -230,6 +244,18 @@ export class UiaDriver implements DesktopDriver {
     return this.call<{ hidden: number }>("hide", { pids, ...(restore !== undefined && restore !== 0 ? { restore } : {}), ...(opts?.behind === true ? { behind: true } : {}) });
   }
 
+  veilWindows(pids: number[], restore: number | undefined, ms: number): Promise<{ hidden: number }> {
+    return this.call<{ hidden: number }>("veil", { pids, ms, ...(restore !== undefined && restore !== 0 ? { restore } : {}) });
+  }
+
+  holdUnseen(window: DesktopWindow): Promise<{ ok: boolean }> {
+    return this.call<{ ok: boolean }>("hold", { hwnd: window.hwnd });
+  }
+
+  letBack(window: DesktopWindow, restore?: number): Promise<{ ok: boolean }> {
+    return this.call<{ ok: boolean }>("let", { hwnd: window.hwnd, ...(restore !== undefined && restore !== 0 ? { restore } : {}) });
+  }
+
   snapshot(window: DesktopWindow, limits: SnapshotLimits = {}): Promise<WindowSnapshot> {
     return this.call<WindowSnapshot>("snapshot", { hwnd: window.hwnd, ...limits });
   }
@@ -240,6 +266,10 @@ export class UiaDriver implements DesktopDriver {
 
   insert(window: DesktopWindow, snapshot: number, id: string, text: string, mode: InsertMode): Promise<InsertResult> {
     return this.call<InsertResult>("insert", { snap: snapshot, node: id, text, mode, guard: this.guard(window) });
+  }
+
+  async nudge(window: DesktopWindow, snapshot: number, id: string): Promise<boolean> {
+    return (await this.call<{ nudged: boolean }>("nudge", { hwnd: window.hwnd, snap: snapshot, node: id })).nudged;
   }
 
   async clear(snapshot: number, id: string): Promise<boolean> {
@@ -259,6 +289,11 @@ export class UiaDriver implements DesktopDriver {
     return this.call<{ asked: number }>("wake", { hwnd: window.hwnd });
   }
 
+  /** What came of a program that was started out of sight: taken over by the user, and what it started that still runs. */
+  startedPrograms(pid: number): Promise<{ taken: boolean; programs: Array<{ pid: number; name: string }> }> {
+    return this.call("started", { pid });
+  }
+
   chooseFolder(window: DesktopWindow, folder: string): Promise<{ chosen: boolean; title?: string }> {
     return this.call<{ chosen: boolean; title?: string }>("chooseFolder", { pids: window.guardPids ?? [window.pid], folder });
   }
@@ -269,6 +304,22 @@ export class UiaDriver implements DesktopDriver {
 
   ocrWindow(window: DesktopWindow): Promise<OcrResult> {
     return this.call<OcrResult>("ocr", { hwnd: window.hwnd });
+  }
+
+  captureWindow(window: DesktopWindow): Promise<WindowCapture> {
+    return this.call<WindowCapture>("capture", { hwnd: window.hwnd });
+  }
+
+  clickPoint(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return this.call<{ clicked: string }>("click", { snap: snapshot, node: id, guard: this.guard(window), background: opts?.background === true }).then((r) => r.clicked);
+  }
+
+  clickAt(window: DesktopWindow, point: [number, number], opts?: { background?: boolean }): Promise<void> {
+    return this.call<{ clicked: boolean }>("clickat", { hwnd: window.hwnd, x: Math.round(point[0]), y: Math.round(point[1]), guard: this.guard(window), background: opts?.background === true }).then(() => undefined);
+  }
+
+  async collapse(_window: DesktopWindow, snapshot: number, id: string): Promise<boolean> {
+    return (await this.call<{ closed: boolean }>("collapse", { snap: snapshot, node: id })).closed;
   }
 
   async expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {

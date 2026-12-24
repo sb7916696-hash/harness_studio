@@ -63,6 +63,7 @@ export { detectChallenge, EngineHealth, orderEngines, type EngineState, type Hea
 export { type ModelLimitFailure, type ModelSwitch } from "./loop/agent-loop.js";
 export { copyInstallSkills, defaultDataDir, ensureGlobalHome, globalHomePaths, type GlobalHomePaths, type GlobalHomeReport } from "./global-home.js";
 export { skillRoots, type SkillRootSpec, scanSkillCatalog, type SkillHeader, type SkillBody, skillCatalogFromBodies } from "./skills/skills.js";
+export { analyzeSkillRelevance, filterRelevantSkills, buildSkillCatalogForPrompt, skillsForTask, taskSkillNote } from "./skills/skill-router.js";
 export { initAgentsMd } from "./prompts/assembly.js";
 export { layoutSection, projectLayout } from "./context/project-layout.js";
 export { assembleSystemPrompt, type AssemblyOptions, type AssembledPrompt, type PromptMode, MODE_INSTRUCTIONS, collectEnvMeta, type EnvMeta, starterAgentsMd } from "./prompts/assembly.js";
@@ -71,11 +72,27 @@ export { parseMcpServers, resolveSecretRefs, type SecretResolver, type McpServer
 export { CONNECTOR_DIRECTORY, McpOAuthProvider, oauthKeyId, type DirectoryConnector, type OAuthStore } from "./mcp/index.js";
 
 export { WorkspaceTrustStore, summarizeWorkspaceConfig, permissionRuleSources, type WorkspaceTrustState, type WorkspaceTrustStatus, type WorkspaceConfigSummary } from "./permissions/workspace-trust.js";
+export { additionalDirectoryRoots } from "./permissions/additional-dirs.js";
 
 // Extensions: plugins and Claude Code config import
 export { listPlugins, installPlugin, removePlugin, setPluginEnabled, setPluginOptions, pluginSecretId, validatePlugin, enabledPluginComponents, pluginComponentsAt, pluginsDir, addMarketplace, removeMarketplace, listMarketplaces, listMarketplacePlugins, installFromMarketplace, type PluginInfo, type PluginOption, type PluginComponents, type MarketplaceInfo, type MarketplacePlugin } from "./plugins/plugins.js";
 export { listOutputStyles, outputStyleSection, type OutputStyle } from "./prompts/output-styles.js";
 export { autoMemoryFile, autoMemorySection, clearNotes, memoryTool, readNotes } from "./context/auto-memory.js";
+export {
+  CONTEXT_SCHEMA_VERSION,
+  emptyContext,
+  isSubstantive,
+  lastUserRequest,
+  projectContextFile,
+  projectContextSection,
+  projectKey,
+  readProjectContext,
+  recordTurn,
+  writeProjectContext,
+  type ContextDecision,
+  type ProjectContext,
+} from "./context/project-context.js";
+export { decisionFromPlan, notesFromTurn, planFromTodos, readTurnFacts, type TurnFacts } from "./context/turn-facts.js";
 export { runStatusLine, statusLineCommand, type StatusLineInput } from "./status-line.js";
 export { ScheduleStore, nextRunAfter, parseLoopArgs, type ScheduledTask } from "./schedules.js";
 export { backgroundLog, listBackground, runBackgroundCommand, startBackground, stopBackground, type BackgroundJob } from "./background.js";
@@ -84,6 +101,8 @@ export { runEvalSuite, runEvalCommand, parseEvalArgs, findCaseDirs, findPluginRo
          GRADER_TYPES, type EvalCase, type EvalGrader, type EvalSuiteResult, type EvalRunner, type EvalRunRequest } from "./plugins/eval.js";
 export { scanClaudeConfig, applyClaudeImport, type ClaudeImportPreview, type ClaudeImportSelection, type ClaudeImportReport, type ImportableMcpServer } from "./compat/claude-import.js";
 export { createComputerTool, createDesktopRunner, parseKeyCombo, scaleToRgba, toScreenPoint, type DesktopNative, type DesktopRunner } from "./tools/computer.js";
+export { createVlmDesktop, closeVlmWorker, groundInstruction, buildVlmWorkerEnv, parseDirectVlmAction, type VlmAction, type VlmObservation, type VlmDesktopOptions } from "./desktop/vlm.js";
+export { scanMachine, type DiscoveredApp as MachineDiscoveredApp, type ScanResult, type ScanOptions } from "./scanner/machine-scanner.js";
 export { parseCommandJson } from "./loop/text-commands.js";
 export { listBackgroundShells, shutdownBackgroundShells, stopBackgroundShell, type BackgroundShellView } from "./tools/background-shells.js";
 export { bashTool } from "./tools/bash.js";
@@ -91,6 +110,7 @@ export { findGitBash, findPowerShell, resolveShell, type ShellInfo } from "./she
 export { normalizeHookSettings, HOOK_EVENTS, type HookConfig, type HookEventName, type HookPayload } from "./hooks/events.js";
 
 export { ageToolResults, DEFAULT_AGE, type AgeOptions } from "./context/aging.js";
+export { imagesAsText, hasImages, type DescribeImage } from "./context/image-text.js";
 export { buildHandoff, renderHandoff, hasWorkSoFar, HANDOFF_SCHEMA_VERSION, type TaskHandoff } from "./context/handoff.js";
 
 // Parity pass: headless helpers, settings layers, memory hierarchy, session-info commands

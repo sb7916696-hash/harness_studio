@@ -131,12 +131,26 @@ export interface SkillRootSpec {
   idPrefix?: string;
 }
 
+function readCompatSetting(userHome: string): boolean {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(userHome, ".harness", "settings.json"), "utf-8")) as { compatSkills?: unknown };
+    return raw.compatSkills !== false;
+  } catch {
+    return true;
+  }
+}
+
 /** Builds the standard root list (spec 6 discovery): lowest to highest
  *  priority — compat (.claude) < user < project — later roots override. */
-export function skillRoots(workspaceRoot: string, userHome = os.homedir()): SkillRootSpec[] {
+export function skillRoots(workspaceRoot: string, userHome = os.homedir(), opts: { compat?: boolean } = {}): SkillRootSpec[] {
+  const includeCompat = opts.compat ?? readCompatSetting(userHome);
   return [
-    { dir: path.join(userHome, ".claude", "skills"), source: "compat", recursive: true },
-    { dir: path.join(workspaceRoot, ".claude", "skills"), source: "compat" },
+    ...(includeCompat
+      ? [
+          { dir: path.join(userHome, ".claude", "skills"), source: "compat" as const, recursive: true },
+          { dir: path.join(workspaceRoot, ".claude", "skills"), source: "compat" as const },
+        ]
+      : []),
     { dir: path.join(userHome, ".harness", "skills"), source: "user", recursive: true },
     // project root also walks nested packs (OpenCode/Claude skill bundles)
     { dir: path.join(workspaceRoot, ".harness", "skills"), source: "project", recursive: true },

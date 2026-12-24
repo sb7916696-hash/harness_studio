@@ -1,5 +1,5 @@
 /**
- * Checks THE-VEL's desktop driver against a real app on THIS machine.
+ * Checks Harness-Studio's desktop driver against a real app on THIS machine.
  *   npx tsx scripts/desktop_check.ts --list
  *       prints the registry's desktop apps that are installed, and which are running. Reads only; touches no window.
  *   npx tsx scripts/desktop_check.ts --app <id> [--launch] [--exe <file.exe>] [--models]

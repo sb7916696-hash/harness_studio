@@ -1,13 +1,13 @@
-# THE-VEL engineering report — Part 2: the Universal Router
+# Harness-Studio engineering report — Part 2: the Universal Router
 
-The Universal Router is how THE-VEL uses **every model on the device** as its brain:
+The Universal Router is how Harness-Studio uses **every model on the device** as its brain:
 - the API-key providers;
 - local models;
 - every installed **CLI coding agent** (Codex, Copilot, agy, Claude Code, Gemini, OpenCode, Qwen,
   Goose, Aider, and any other agent it finds).
 
-THE-VEL finds and connects those agents by itself and routes each prompt to the best one available.
-THE-VEL stays the head throughout: it runs the tools, with its own permissions and checkpoints. A
+Harness-Studio finds and connects those agents by itself and routes each prompt to the best one available.
+Harness-Studio stays the head throughout: it runs the tools, with its own permissions and checkpoints. A
 connected agent only *thinks* and replies with commands.
 
 All code is in `packages/server/src/router/`, plus `agents.ts`, `acp.ts`, `model-pool.ts`,
@@ -37,8 +37,8 @@ session's provider is `"router"`. From then on, the harness `AgentLoop` (Part 1 
 - it executes the tool calls itself, through the permission pipeline;
 - it calls `stream()` again with the results.
 
-**So no CLI agent ever runs a tool for THE-VEL.** An agent's output is parsed into ordinary
-`tool-call` events, and THE-VEL runs those events. The agent is only allowed to act itself in one
+**So no CLI agent ever runs a tool for Harness-Studio.** An agent's output is parsed into ordinary
+`tool-call` events, and Harness-Studio runs those events. The agent is only allowed to act itself in one
 case, covered in §8.
 
 Each adapter keeps `RouteState` (`models.ts:76`) for its session:
@@ -59,7 +59,7 @@ Each adapter keeps `RouteState` (`models.ts:76`) for its session:
  AgentLoop (harness) ──stream()──► RouterAdapter ──► ModelRouter.run()        (models.ts)
      ▲                                                   │
      │ tool-call events                                  ├─ new prompt? ratePrompt → taskBrief → rank()
-     │ (THE-VEL runs them:                               │
+     │ (Harness-Studio runs them:                               │
      │  permissions, checkpoints)                        ├─ candidate = current ?? queue.shift()
      │                                                   │
      └──────────── text / tool-call events ◄─────────────┤   open(candidate):
@@ -92,12 +92,12 @@ app.listen
   └─ then: modelPool.watch()        // re-list every 15 min
   └─ connect():                     // every 30 min again
        connections.connectAll(scannedAgents)                          (§4)
-       log "THE-VEL: CLI connections: …"
+       log "Harness-Studio: CLI connections: …"
        keepAgentsReady(agents connected over CLI-ACP)                (§5.2)
 ```
 
 Nothing here needs the user to do anything. The only user actions the router can ever need are
-the agents' *own* sign-ins and setups, and THE-VEL never performs those (§10).
+the agents' *own* sign-ins and setups, and Harness-Studio never performs those (§10).
 
 ### 3.1 Discovery: which CLI agents are on this machine (`agents.ts`)
 
@@ -156,7 +156,7 @@ runs without a shell where possible.
 
 ## 4. Connecting: the connection ladder (`router/connect.ts`)
 
-`Connections` is THE-VEL's own connector. It is persisted at `~/.harness/cli-connections.json`.
+`Connections` is Harness-Studio's own connector. It is persisted at `~/.harness/cli-connections.json`.
 
 > **Doc drift warning.** The header comment of `connect.ts` (lines 1-30) still describes an older
 > design: "ACP not used", "proved again on every start", "API-key agents not used". The code
@@ -226,7 +226,7 @@ The ways are tried best first:
    took 70–200 s per step).
 3. Judge the result:
    - **ok:** a `tool-call` named `Write` whose arguments mention `probe.txt` (the agent replied
-     with a command for THE-VEL), **or** `probe.txt` exists on disk (the agent did it itself, so
+     with a command for Harness-Studio), **or** `probe.txt` exists on disk (the agent did it itself, so
      `actsItself: true`).
    - **unavailable:** `classifyUnavailable(error)` (§7) gives QUOTA, RATE, BUSY or AUTH.
    - **failed:** anything else, with a real reason, for example "Answered without a command: …".
@@ -249,14 +249,14 @@ harness loop can't tell them apart.
 
 ### 5.1 LOCAL-HTTP: OpenCode's own server (`router/opencode-server.ts`)
 
-- THE-VEL starts one `opencode serve --port 0 --hostname 127.0.0.1` and reuses it.
+- Harness-Studio starts one `opencode serve --port 0 --hostname 127.0.0.1` and reuses it.
   `openCodeHandshake()` checks `GET /global/health`.
 - Each step makes a session, then `POST /session/:id/prompt_async` with **every OpenCode tool
-  switched off**, THE-VEL's system prompt and the chosen model, then polls the session.
+  switched off**, Harness-Studio's system prompt and the chosen model, then polls the session.
 - **Why `prompt_async` and polling:** when OpenCode's free quota is out, the synchronous call stays
   open for minutes while OpenCode retries. Polling reads the structured `info.error` as soon as
   OpenCode records it.
-- The server returns the facts THE-VEL needs: the model that really answered (`info.modelID`),
+- The server returns the facts Harness-Studio needs: the model that really answered (`info.modelID`),
   token counts (`info.tokens`, sent as a `usage` event) and structured errors.
 - `providerAndModel("google/gemma…")` splits the provider prefix; a bare id is OpenCode's own Zen
   model.
@@ -266,11 +266,11 @@ harness loop can't tell them apart.
 **`AcpClient` (`acp.ts`)** speaks Agent Client Protocol as newline-delimited JSON-RPC 2.0 over the
 agent's stdio:
 
-- **THE-VEL → agent:** `initialize` (declaring `fs.readTextFile` and `fs.writeTextFile` only when
+- **Harness-Studio → agent:** `initialize` (declaring `fs.readTextFile` and `fs.writeTextFile` only when
   access isn't "read"), `session/new` (3 min timeout; models come from the `models` field or a
   `model` config option), `session/prompt`, `session/set_model`, `session/set_mode`,
   `session/cancel`.
-- **agent → THE-VEL:** `session/update` notifications (message chunks, thoughts, tool calls),
+- **agent → Harness-Studio:** `session/update` notifications (message chunks, thoughts, tool calls),
   `session/request_permission`, `fs/read_text_file` and `fs/write_text_file` (inside the
   workspace only).
 - Process handling: `spawn` with `windowsHide`. `.cmd` agents run through `ComSpec`.
@@ -292,7 +292,7 @@ agent's stdio:
 - **Each step** (`acpBrainStream`):
   - **First step,** or after the history shrank (compaction or `/clear`): it sends the whole
     `textModePrompt(req)`.
-  - **Later steps** send only `newPart(messages, brain.sent)`: THE-VEL's new tool results (4 k
+  - **Later steps** send only `newPart(messages, brain.sent)`: Harness-Studio's new tool results (4 k
     characters each) and any new user text. This is the main speed win. Measured: step 1 took
     83.6 s and step 2 took 33.5 s in the same session.
   - It calls `setModel()` when the chosen model changes and yields `answered-by` with the model the
@@ -305,7 +305,7 @@ agent's stdio:
 
 ### 5.3 MCP-SERVER: the agent as an MCP tool (`router/mcp-agent.ts`)
 
-Some agents can run as an MCP server (`codex mcp-server`, `claude mcp serve`). THE-VEL starts that
+Some agents can run as an MCP server (`codex mcp-server`, `claude mcp serve`). Harness-Studio starts that
 server with the harness's own `McpManager` (stdio, 120 s connect) and lists its tools.
 `pickPromptTool(tools)` then chooses what to call **from the schemas alone, with no per-agent
 code**:
@@ -322,10 +322,10 @@ The tool's text result is parsed like any other reply.
 
 - **The prompt.** `textModePrompt(req, structured, mayAct)` (`cli-text.ts:67`) builds one text
   prompt containing:
-  - the role: "You are the brain inside THE-VEL… Do NOT use any tool of your own";
+  - the role: "You are the brain inside Harness-Studio… Do NOT use any tool of your own";
   - the command format;
-  - THE-VEL's tool list;
-  - THE-VEL's system prompt (`systemPart`, which cuts the middle when it is too long);
+  - Harness-Studio's tool list;
+  - Harness-Studio's system prompt (`systemPart`, which cuts the middle when it is too long);
   - the whole conversation as a transcript, ending "Your reply (commands, or the final answer):".
 - **The command format the agent must answer with:**
   ```
@@ -358,7 +358,7 @@ This is for agents with no one-shot, ACP, server or MCP mode.
 2. Wait until the screen is quiet (`readyQuietMs` 4 s, at most 60 s).
 3. **Setup-screen guard:** if the screen matches `SETUP_SCREEN` (sign in, log in, API key, choose
    or select a provider, get started, set up, trust this folder…), **stop** with an auth error.
-   THE-VEL never answers an agent's setup screen; pressing Enter there once made cline open a web
+   Harness-Studio never answers an agent's setup screen; pressing Enter there once made cline open a web
    page.
 4. Paste the prompt in bracketed-paste mode (`ESC[200~…ESC[201~`), then press Enter. If the screen
    doesn't start working, press Enter once more, then type the prompt as one line.
@@ -372,11 +372,11 @@ the user gave direct access, between a snapshot and a diff (§8).
 
 ### 5.6 MCP-WORKER: the reverse bridge (`bridge.ts`, `mcp-bridge.ts`)
 
-Apps that can't be driven at all (desktop apps, Freebuff) can instead run THE-VEL *as their MCP
+Apps that can't be driven at all (desktop apps, Freebuff) can instead run Harness-Studio *as their MCP
 server* (`node packages/server/dist/mcp-bridge.js --port 4747`). They then pull tasks:
 `POST /api/bridge/next`, `/submit`, `/register`, `/message`.
 
-- `MCP_APPS` and `connectMcpApp` (`agents.ts`) add THE-VEL to such an app's MCP settings, keeping a
+- `MCP_APPS` and `connectMcpApp` (`agents.ts`) add Harness-Studio to such an app's MCP settings, keeping a
   backup of the file.
 - Connected workers appear in `Router.rank()` as candidates with the `/worker` suffix.
 
@@ -506,7 +506,7 @@ nothing had changed.
 - **Pool-based ranking:** `rank(level)` scores each usable pool model:
   - `FIT[level][tier]`;
   - benchmark priors from `routerSettings.prior` (the user's `model-benchmarks.json`, with each
-    entry's source and date; THE-VEL ships none);
+    entry's source and date; Harness-Studio ships none);
   - +3 if tested;
   - +2 if it supports tools;
   - a recent-use penalty;
@@ -520,10 +520,10 @@ nothing had changed.
 
 ## 10. Safety rules the router keeps
 
-1. **THE-VEL runs every tool.** Agents are read-only or plan-mode, and their own edit and run
+1. **Harness-Studio runs every tool.** Agents are read-only or plan-mode, and their own edit and run
    requests are refused (ACP), switched off (LOCAL-HTTP) or not offered (headless read-only
    flags).
-2. **No sign-ins.** THE-VEL never answers a login or setup screen (`SETUP_SCREEN`), never enters
+2. **No sign-ins.** Harness-Studio never answers a login or setup screen (`SETUP_SCREEN`), never enters
    credentials and never opens the browser (`BROWSER` no-op). A signed-out agent is reported as
    `not signed in` with the agent's own message.
 3. **No downloads.** The registry and catalog are used only for agents already installed.
@@ -594,7 +594,7 @@ End to end (2026-11-08):
 1. OpenRouter's free quota was used up, so that provider rested.
 2. XingChen took over.
 3. agy over ACP proposed `rm -rf` and a new `index.html`.
-4. THE-VEL ran both, and the snapshot diff matched.
+4. Harness-Studio ran both, and the snapshot diff matched.
 
 ## 13. Known gaps and next steps
 
@@ -619,7 +619,7 @@ End to end (2026-11-08):
 
 1. `router/index.ts`: the router is a provider.
 2. `router/models.ts` `rank` and `run`: how each prompt is routed and failed over.
-3. `router/connect.ts` `work` and `tryWay`: how THE-VEL connects an agent by itself.
+3. `router/connect.ts` `work` and `tryWay`: how Harness-Studio connects an agent by itself.
 4. `router/acp-brain.ts` and `acp.ts`: the fastest and most-used way.
 5. `agents.ts` `findCliAgents`, `defFromHelp` and `agentEnv`: discovery and the agent sandbox.
 6. `router/availability.ts`: why a model was rested.

@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { errorText, useApp } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
+import { CopyButton } from "./CopyBox";
 
 /** A model takes the picture only when its catalog entry says it accepts images. */
 export function modelAcceptsImages(
@@ -94,6 +95,15 @@ export function SelectionCard({
         ? ""
         : "No element picture: " + (preview.image.reason ?? "none was taken") + ".";
 
+  // The element's own HTML and the CSS rules that apply to it, exactly as read from the page, for pasting
+  // somewhere else (or into the composer by hand). "Add to prompt" carries the same detail already.
+  const cssText =
+    selection.matchedRules !== undefined && selection.matchedRules.rules.length > 0
+      ? selection.matchedRules.rules.map((rule) => (rule.media !== null && rule.media !== "" ? "@media " + rule.media + " {\n" + rule.css + "\n}" : rule.css)).join("\n")
+      : Object.entries(selection.styles)
+          .map(([name, value]) => name + ": " + value + ";")
+          .join("\n");
+
   return (
     <div
       className="hs-scroll absolute inset-x-2 bottom-2 z-20 max-h-[88%] overflow-y-auto rounded-md border border-accent/50 bg-surface p-2 shadow-lg"
@@ -144,6 +154,13 @@ export function SelectionCard({
 
       <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10px] text-faint">
         <span>What will be sent</span>
+        <span className="flex items-center gap-1">
+          <CopyButton text={selection.html} label="Copy HTML" />
+          {cssText !== "" && <CopyButton text={cssText} label="Copy CSS" />}
+        </span>
+      </div>
+      <div className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-faint">
+        <span>Masked values</span>
         <span data-testid="browser-redaction-count">
           {preview === null ? "preparing…" : preview.redactions === 0 ? "nothing needed masking" : preview.redactions + " value" + (preview.redactions === 1 ? "" : "s") + " masked"}
         </span>

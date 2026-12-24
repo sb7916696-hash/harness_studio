@@ -4,7 +4,7 @@
  *   harness server (in-process, isolated data) -> a session on the router model router/auto
  *   -> the routing brain through the OpenClaw Gateway (the FAKE gateway here; the real Gateway + real Python
  *      worker in the opt-in leg below) -> the router picks a stand-in CLI agent (a real child process:
- *      tests/fixtures/fake-headless-agent.mjs) -> the agent asks for a change in THE-VEL's <tool_call> protocol
+ *      tests/fixtures/fake-headless-agent.mjs) -> the agent asks for a change in Harness-Studio's <tool_call> protocol
  *   -> the HARNESS applies it (harness-owned writes), a snapshot/checkpoint exists -> verification runs
  *   -> the outcome ledger and reliability record it (/api/outcomes, /api/reliability).
  *
@@ -209,7 +209,9 @@ describe("C. the brain is down or slow: the rules route instead, and nothing han
     const st = (await f.get<{ status: { decisions: number; fallbacks: number; lastError: { kind: string } | null } }>("/api/openclaw")).body.status;
     expect(st.decisions).toBe(0);
     expect(st.fallbacks).toBeGreaterThanOrEqual(1);
-    expect(st.lastError?.kind).toBe("network");
+    // A Gateway that refuses the connection may still be booting, so with the warm-up on it is not
+    // recorded as an error (the warm-up polls in the background); the fallback is what is on record.
+    expect(st.lastError).toBeNull();
     expect(JSON.stringify(detail.messages)).toContain("rule-based routing used");
   }, 60_000);
 

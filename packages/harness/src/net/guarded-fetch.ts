@@ -17,7 +17,7 @@ import net from "node:net";
 import zlib from "node:zlib";
 import { assertPublicUrl, isBlockedAddress, SsrfError, type Lookup } from "./ssrf.js";
 
-export const USER_AGENT = "THE-VEL/0.1 (+local coding assistant)";
+export const USER_AGENT = "Harness-Studio/0.1 (+local coding assistant)";
 
 export class WebFetchError extends Error {
   constructor(

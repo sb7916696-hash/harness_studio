@@ -35,22 +35,22 @@ export function classifyUnconnectable(input: UnconnectableInput): UnconnectableF
 
   // 1. Remote desktop / VM windows: what is on screen is a picture of another computer, so the local accessibility tree holds only the viewer's frame.
   if (REMOTE_EXES.test(exe) || (input.windowClass !== undefined && REMOTE_CLASSES.test(input.windowClass))) {
-    return { code: "remote-desktop", reason: exe + " looks like a remote-desktop or virtual-machine viewer: its window shows another computer's screen as pixels, so UI Automation sees only the viewer's own frame and typing would go to the remote machine. Drive the program inside the remote machine instead (run THE-VEL there), not this window." };
+    return { code: "remote-desktop", reason: exe + " looks like a remote-desktop or virtual-machine viewer: its window shows another computer's screen as pixels, so UI Automation sees only the viewer's own frame and typing would go to the remote machine. Drive the program inside the remote machine instead (run Harness-Studio there), not this window." };
   }
   // 2. DRM / anti-cheat protected windows: capture and automation are deliberately blocked; trying would be an attempt to defeat the protection.
   const drm = DRM_FILES.filter((f) => files.has(f));
   if (drm.length > 0) {
-    return { code: "drm", reason: "its install folder shows copy-protection or anti-cheat parts (" + drm.join(", ") + "). Such windows may hide their content from screen capture and automation on purpose, and THE-VEL does not try to get around that. This is read from file names only; it was not tested on a live window." };
+    return { code: "drm", reason: "its install folder shows copy-protection or anti-cheat parts (" + drm.join(", ") + "). Such windows may hide their content from screen capture and automation on purpose, and Harness-Studio does not try to get around that. This is read from file names only; it was not tested on a live window." };
   }
   // 3. Games / engines: the whole window is drawn by the engine.
   if (has("game-engine")) {
-    return { code: "game-engine", reason: "its install folder shows a game engine or graphics runtime (" + (input.frameworks.find((f) => f.framework === "game-engine")?.evidence.join(", ") ?? "") + "): the interface is drawn by the engine itself, so there is no accessibility tree to read or type into, and no DevTools port. Only screen capture plus OCR could read it, which is unreliable and not a way THE-VEL drives." };
+    return { code: "game-engine", reason: "its install folder shows a game engine or graphics runtime (" + (input.frameworks.find((f) => f.framework === "game-engine")?.evidence.join(", ") ?? "") + "): the interface is drawn by the engine itself, so there is no accessibility tree to read or type into, and no DevTools port. Only screen capture plus OCR could read it, which is unreliable and not a way Harness-Studio drives." };
   }
   // 4. Java without the Access Bridge.
   if (has("java") && !has("electron") && !has("chromium")) {
     if (input.javaAccessBridge === true) return { code: "none", reason: "" };
     const state = input.javaAccessBridge === false ? "not installed or not enabled here (enable it with jabswitch -enable, then restart the program)" : "not checked here (enable it with jabswitch -enable and restart the program)";
-    return { code: "java-no-access-bridge", reason: "it is a Java program (Swing/AWT/JavaFX). Windows UI Automation shows such windows only through the Java Access Bridge, which is " + state + ". THE-VEL has no Java Access Bridge driver yet, so this window is not driven." };
+    return { code: "java-no-access-bridge", reason: "it is a Java program (Swing/AWT/JavaFX). Windows UI Automation shows such windows only through the Java Access Bridge, which is " + state + ". Harness-Studio has no Java Access Bridge driver yet, so this window is not driven." };
   }
   // 5. Flutter: a UIA tree exists only when the app turns semantics on.
   if (has("flutter") && !has("electron") && !has("webview2")) {

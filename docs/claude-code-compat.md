@@ -1,6 +1,6 @@
 # Claude Code compatibility
 
-THE-VEL is an original implementation. It was built from Claude Code's public
+Harness-Studio is an original implementation. It was built from Claude Code's public
 documentation, its documented config formats and its `--help` output. The
 `claude.exe` binary is proprietary (see its `LICENSE.md`) and was not decompiled
 or unpacked, and no code or prompt text was taken from it.
@@ -13,11 +13,11 @@ or unpacked, and no code or prompt text was taken from it.
 "Browser" means a real browser clicked through the real UI, against stand-in services that only tests can use.
 "Automated" means it is covered by tests only.
 
-| Area | What THE-VEL does | Checked |
+| Area | What Harness-Studio does | Checked |
 |---|---|---|
 | Models | Anthropic's models are listed from the start. Every other provider's real models appear once its key is added | Live: Gemini, OpenRouter list |
 | Adding providers | A directory of 50+ in Settings → Providers, plus any OpenAI-format service by address | Browser |
-| Connectors | A directory of remote services in Settings → Connectors. Sign in on the service's own page, or use an access token | Browser, with a stand-in OAuth service. No real account was signed in to |
+| Connectors | A directory of 70 remote services in Settings → Connectors, each one checked to answer. Sign in on the service's own page, or use an access token | Browser, with a stand-in OAuth service. No real account was signed in to |
 | Skills | `SKILL.md` folders and packs, `/skill-name`, `~/.claude/skills` read automatically; add from a folder, a git address, or write one in place | Live, except the git address (automated checks only) |
 | Slash commands | `.md` commands with `$ARGUMENTS`, `$1`–`$9`, `@file`; plugin commands are `/plugin:command` | Automated |
 | Subagents | `.md` definitions and the Task tool | Live |
@@ -28,7 +28,7 @@ or unpacked, and no code or prompt text was taken from it.
 | MCP | stdio, streamable HTTP, SSE and WebSocket servers, OAuth sign-in, tools and prompts, `.mcp.json` shape | Live: stdio and HTTP. OAuth in the browser. SSE, WebSocket and prompts automated or unverified |
 | Import | Settings → Import copies MCP servers, hooks, permission rules, memory and plugins. Credentials move to the vault | Automated |
 | Global folder | `~/.harness`: settings, providers, MCP servers, skills, agents, commands, plugins, per-project memory, sessions. Available in every folder, like Claude Code's `~/.claude` | Live |
-| Working in a folder | Choose or create a folder in the app; it stays selected after a restart, and starting from THE-VEL's own folder doesn't make that the workspace | Live |
+| Working in a folder | Choose or create a folder in the app; it stays selected after a restart, and starting from Harness-Studio's own folder doesn't make that the workspace | Live |
 | Messages during a run | Type and send while it works. The agent reads them when its running tools finish, and any left when the run ends go out in order. Stop ends the run and sends what's queued. A queued message can be taken back with its button, or Up from the first line, which puts them in the input box | Live; Up in the browser, with a stand-in model |
 | Commands during a run | A `/command` or `!command` typed during a run is queued, listed as "after this run", and run when the run ends, one at a time in the order typed. One nothing would run is refused as you type it. `/model` doesn't wait: the run's next request uses the new model | Automated and browser, with a stand-in model |
 | Shell mode | `!command` runs it in the workspace without asking, as it's your own command, adds its output to the conversation, and the agent responds. `Ctrl+B` and Stop work on it | Automated and browser, with a stand-in model |
@@ -37,10 +37,10 @@ or unpacked, and no code or prompt text was taken from it.
 | What's running | Click Working to see each step and result, and any background process, with a Stop button | Live |
 | Moving a command to the background | A foreground command that reaches its timeout moves to the background and the result says so, unless it starts with `sleep` (or `Start-Sleep`). `Ctrl+B` moves a running one by hand. `THEVEL_DISABLE_BACKGROUND_TASKS=1` turns both off | Automated and browser, with a stand-in model |
 | Bash on Windows | Runs in Git Bash when it's installed, so `ls`, `tail` and `rm` work, as Claude Code does; otherwise PowerShell (`pwsh`, then the one in Windows), and `cmd.exe` only if neither is there. The model is told which | Git Bash live. PowerShell 5.1 with real commands, automated; PowerShell 7 wasn't installed here, so only choosing it is tested |
-| System scan (THE-VEL's own) | Finds AI apps and coding agents from the uninstall registry, App Paths, Start Menu shortcuts, install and config folders, PATH, npm globals and processes, matched against `app-registry.json`; unknown AI-like apps are listed as candidates. Each shows its transport, status, reason code, fix and evidence; Test connection sends one prompt through the agent's own login. `npm run verify:router` re-runs it | Live on Windows, results in docs/VERIFICATION_REPORT.md |
-| Universal Router (THE-VEL's own, not in Claude Code) | Settings → Universal Router: a ranked list of models for each role (Brain runs the session, Executor and Coding run subagents, Assistant runs read-only ones). A credit, quota or rate-limit error moves the run to the next model at once, with the whole conversation. "Simulate limit reached" tests it mid-task. Also a scan for desktop AI apps and a DuckDuckGo search panel | Live: Gemini drained mid-task, Groq finished it. Browser |
+| System scan (Harness-Studio's own) | Finds AI apps and coding agents from the uninstall registry, App Paths, Start Menu shortcuts, install and config folders, PATH, npm globals and processes, matched against `app-registry.json`; unknown AI-like apps are listed as candidates. Each shows its transport, status, reason code, fix and evidence; Test connection sends one prompt through the agent's own login. `npm run verify:router` re-runs it | Live on Windows, results in docs/VERIFICATION_REPORT.md |
+| Universal Router (Harness-Studio's own, not in Claude Code) | Settings → Universal Router: a ranked list of models for each role (Brain runs the session, Executor and Coding run subagents, Assistant runs read-only ones). A credit, quota or rate-limit error moves the run to the next model at once, with the whole conversation. "Simulate limit reached" tests it mid-task. Also a scan for desktop AI apps and a DuckDuckGo search panel | Live: Gemini drained mid-task, Groq finished it. Browser |
 | Tools | Read, Write, Edit, NotebookEdit, Glob, Grep, Bash (with background shells), BashOutput, KillShell, WebFetch, WebSearch, TodoWrite, Skill, Task, AskUser, ExitPlanMode, Memory, Browser, Computer | Live, except AskUser and ExitPlanMode (automated) |
-| Permission modes | A menu like Claude Code's: Auto (decides itself, still asks before destructive commands), Manual (asks before changes), Accept edits, Plan, and Bypass permissions behind an Enable button with a confirmation. Keys 1–4 pick one. Plus allow and deny rules | Automated and browser |
+| Permission modes | A menu like Claude Code's: Auto (decides itself, still asks before destructive commands), Manual (asks before changes), Accept edits, Plan, and Bypass permissions behind an Enable button with a confirmation. Keys 1–4 pick one. Plus allow and deny rules. `dontAsk` (CLI `--permission-mode dontAsk` and session setting): nothing is asked; anything that would have asked is denied with the rule that would allow it. Folders listed in the `additionalDirectories` setting (user, trusted project/local, managed) count as workspace, like `--add-dir` | Automated |
 | Plan and Build | The agent pill has two choices. Plan researches without changing anything, replies with an implementation plan and asks you to switch to Build; Build builds it | Automated |
 | Slash commands | /help, /clear, /compact, /loop, /model, /agents, /permissions, /mcp, /memory, /todos, /cost, /resume, /plan, /init, /doctor, /revert all answer in the app. /clear starts the model fresh while keeping the transcript. Also: /status, /context, /config, /hooks, /export, /skills, /usage, /rewind, /add-dir, /output-style, /tasks, /review, /security-review. In the `thevel` terminal session every one of these is wired (`/doctor` points to `thevel doctor`); in the app a command answers only if the app supplies its data. `/vim` says it is not built | Automated; terminal session run for real against a stand-in model |
 | Memory | `AGENTS.md` or `CLAUDE.md` from your home folder, each parent folder and the project, plus private `AGENTS.local.md`/`CLAUDE.local.md`, most specific last. `@path` imports work on their own line or inline (existing files only, not in code), including `~/`. In the terminal, `# note` saves a note to project memory (`#! ` private, `#~ ` user). Memory of subfolders is not loaded on demand | Automated; terminal run for real |
@@ -57,6 +57,7 @@ or unpacked, and no code or prompt text was taken from it.
 | Worktrees | In the CLI (`--worktree`) and the app (under New Session) | Live and browser |
 | Output styles | Default, Concise, Explanatory, Learning, plus your own in `~/.harness/output-styles/` | Live |
 | Auto-memory | Notes the agent keeps per project, outside the repository, with an off switch | Live |
+| Context across sessions | Each project keeps its own record: objective, decisions and why, todo state, useful notes, files touched. A new session or a different model starts from it | Automated end to end through a real loop turn |
 | Status line | `statusLine` in user settings runs your command; shown in the app and the terminal | Automated |
 | Keyboard shortcuts | Rebind in Settings → Appearance (the app, not the terminal), including `Ctrl+B` and `Ctrl+Enter` | Browser |
 | Sessions | Resume, fork, checkpoints and revert, compaction, memory files | Live and automated |
@@ -65,7 +66,7 @@ or unpacked, and no code or prompt text was taken from it.
 ## Providers
 
 No single app can include every provider in the world, since new ones appear all the time.
-THE-VEL has native adapters, a directory, and an "Any other service" form that works with
+Harness-Studio has native adapters, a directory, and an "Any other service" form that works with
 anything speaking the OpenAI chat format, which most providers do.
 
 | Provider | Status |
@@ -89,7 +90,7 @@ and stopping part way. A real Gemini model also read that window from a screensh
 its text box and clicked its button. The approval prompt itself has automated tests. It uses
 the main screen only, and wasn't tested with several monitors
 or a mixed display scale. Security software on another PC could still block the libraries,
-and THE-VEL reports that rather than working around it.
+and Harness-Studio reports that rather than working around it.
 
 **A model's aim depends on the model.** A cheap vision model can read the screen and type into
 the right box but still miss a small button, so check what it did.
@@ -104,13 +105,34 @@ These are separate products or need a hosted backend, and are out of scope for n
 ## Parity gaps still open
 
 The full matrix, with sources and dates, is in `docs/engineering/live/harness-parity.md`. Still
-missing or partial: 10 of the 33 documented hook events; hook `permissionDecision` allow/ask/defer
-(parsed, only deny is enforced); `dontAsk` mode and the `additionalDirectories` setting; managed
-settings beyond deny rules; Claude-shaped `stream-json` message records and multi-turn streaming
-input; `--agents`, `--fallback-model`, `--permission-prompt-tool`; subagent `permissionMode`,
-`skills` and isolation fields; skill `allowed-tools` and `context: fork`; MCP resources as
-@-mentions; on-demand subfolder memory; `/vim`, `/cd`, `/login`; image paste in the terminal;
-OS notifications; an IDE protocol.
+missing or partial: 10 of the 33 documented hook events; managed settings beyond deny rules;
+Claude-shaped `stream-json` message records and multi-turn streaming input; `--agents`,
+`--fallback-model`, `--permission-prompt-tool`; subagent `permissionMode`, `skills` and isolation
+fields; skill `allowed-tools` and `context: fork`; MCP resources as @-mentions; on-demand
+subfolder memory; `/vim`, `/cd`, `/login`; image paste in the terminal; OS notifications; an IDE
+protocol.
+
+Settled since this list was written:
+
+- `dontAsk` mode exists (`--permission-mode dontAsk`, session setting, `PermissionMode`): nothing
+  is asked, anything that would have asked is denied and the message names the allow rule that
+  would permit it. The `additionalDirectories` setting is read from user settings, trusted
+  project/local settings and the managed file, and its folders count as workspace roots in the
+  CLI and the terminal session (same effect as `--add-dir` / `/add-dir`).
+
+- Hook `permissionDecision` `allow` and `ask` are enforced, not just `deny`. PreToolUse now runs
+  before the permission check, so a hook that rewrites the input has its rewrite evaluated, and a
+  hook's answer settles whether the user is asked. Desktop control stays the user's own call.
+- Todos are planned automatically for work that has more than one step, and the planning
+  instruction is only sent to a model that actually has the TodoWrite tool.
+- Context carries between sessions per project: the objective, the decisions taken and why, the
+  todo state, the notes that save time (a command that fails, a dead end already tried) and the
+  files last touched. It is read from the transcript's tool calls, never from a model's summary,
+  so a new session or a different model starts from the thread it left off on. Small talk is not
+  recorded.
+- An "unclear" label from a routing brain only stops a turn with a question when the request text
+  itself reads as vague or contradictory; a classifier misreading a plain instruction no longer
+  blocks routing. One-directional: it never turns a clear request into an unclear one.
 
 ## Plugin eval limits
 
@@ -166,7 +188,7 @@ It refuses what it cannot score honestly instead of guessing:
 - **Stopping a command** takes about two seconds on Windows, as it reads Git Bash's process table
   first. Programs a command leaves behind with `&` or `nohup` aren't tracked as background
   processes, so they aren't listed or stopped.
-- **Universal Router and desktop apps:** THE-VEL doesn't drive desktop apps' chat windows or
+- **Universal Router and desktop apps:** Harness-Studio doesn't drive desktop apps' chat windows or
   model pickers (through their debug port or otherwise): that would use personal subscriptions
   as an unofficial API, which the apps' terms forbid, and break with every update. Instead it
   is an MCP server the apps can call (`packages/server/src/mcp-bridge.ts`): an app pulls
@@ -174,7 +196,7 @@ It refuses what it cannot score honestly instead of guessing:
   Coding CLIs with a documented non-interactive mode (Claude Code's `-p`, Codex's `exec`,
   Gemini CLI's `-p` and others in `packages/server/src/agents.ts`) are found by the scan and
   run subagent tasks with their own logins; each is used only if its `--help` lists the flags
-  THE-VEL passes. Fine for your own machine; a product offered to others shouldn't run on their
+  Harness-Studio passes. Fine for your own machine; a product offered to others shouldn't run on their
   claude.ai logins without Anthropic's approval.
   The main session itself always runs on an API model, as it needs a live stream. A desktop
   app can't be switched to another of its models from outside, so sub-models inside an app
@@ -182,7 +204,7 @@ It refuses what it cannot score honestly instead of guessing:
   that "Find scores" shows with their source before you use them; none are built in.
 - **Models that won't use tools:** if a model claims it did work but called no tool, it's told
   to do the work; if it still doesn't, the app says plainly that nothing changed.
-- **Scheduled tasks** only run while THE-VEL is open. One that came due while it was closed runs
+- **Scheduled tasks** only run while Harness-Studio is open. One that came due while it was closed runs
   once on the next start. A run that needs approval waits for you.
 - **Non-interactive runs** (`-p`, `bg`) have nobody to ask, so anything that would prompt is
   refused unless you allow it with `--permission-mode` or `--allowedTools`.

@@ -19,6 +19,11 @@ import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type Driver
 
 export const CDP_HWND_BASE = 7_000_000_000_000;
 export const CDP_SEQ_BASE = 7_000_000_000;
+/** The class name of a page that only fills the window while the app starts (or lies behind its real page). */
+export const LOADING_PAGE = "Chrome_CDP_loading";
+/** An inline picture or an empty page is not where an app shows its interface, unless the app gave it a title (a window it fills by script). */
+export const isFiller = (url: string, title = ""): boolean => url === "" || /^chrome-error:/i.test(url)
+  || (/^(?:data:|about:(?!srcdoc))/i.test(url) && (title.trim() === "" || /^(?:data|about):/i.test(title.trim())));
 export const isCdpWindow = (w: { hwnd: number }): boolean => w.hwnd >= CDP_HWND_BASE;
 export const isCdpSeq = (n: number): boolean => n >= CDP_SEQ_BASE;
 
@@ -97,6 +102,19 @@ interface TargetInfo {
   webSocketDebuggerUrl?: string;
 }
 
+/**
+ * What a rich text box holds, without its hint ("What can I help you with today?"), which some editors draw inside the box as an element of
+ * their own that cannot be edited or clicked. Mentions and files the user put in cannot be edited either, but they are not hints.
+ */
+export const BOX_TEXT = `((e) => {
+  const clean = (s) => (s || '').replace(/[\\u200b\\u2060\\ufeff]/g, '');
+  const hint = (x) => x.hasAttribute('data-slate-placeholder') || x.hasAttribute('data-placeholder-text') || (/placeholder/i.test(typeof x.className === 'string' ? x.className : '') && (x.getAttribute('contenteditable') === 'false' || getComputedStyle(x).pointerEvents === 'none'));
+  const hints = Array.from(e.querySelectorAll('[data-slate-placeholder],[data-placeholder-text],[class*="laceholder"]')).filter(hint);
+  if (hints.length === 0) return clean(e.innerText);
+  const real = Array.from(e.querySelectorAll('*')).concat(e).flatMap((x) => Array.from(x.childNodes)).filter((t) => t.nodeType === 3 && !hints.some((h) => h.contains(t))).map((t) => clean(t.data)).join('');
+  return real.trim() === '' ? '' : clean(e.innerText);
+})`;
+
 /** The page script: walks the DOM and returns the controls and text of the page as UI-Automation-shaped nodes (see the header). */
 const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): string => `(() => {
   const MAXN = ${maxNodes}, MAXC = ${maxChars};
@@ -158,7 +176,7 @@ const SNAPSHOT_SCRIPT = (maxNodes: number, maxChars: number, seq: number): strin
     const n = { type, name: nameOf(el, role), automationId: el.id || el.getAttribute('data-testid') || el.getAttribute('name') || '', className: typeof el.className === 'string' ? el.className : '', rect: rectOf(r), focusable: !disabled, enabled: !disabled, offscreen: off(r), depth: 1 };
     if (role === 'textbox' || role === 'searchbox') {
       const ro = !!el.readOnly || el.getAttribute('aria-readonly') === 'true';
-      n.readOnly = ro; n.value = native ? el.value : (el.innerText || '').replace(/\\n$/, ''); n.focusable = !disabled && !ro;
+      n.readOnly = ro; n.value = native ? el.value : ${BOX_TEXT}(el).replace(/\\n$/, ''); n.focusable = !disabled && !ro;
     }
     const checked = el.getAttribute('aria-checked'), pressed = el.getAttribute('aria-pressed'), sel = el.getAttribute('aria-selected'), exp = el.getAttribute('aria-expanded');
     if (role === 'checkbox' || role === 'switch' || role === 'menuitemcheckbox') n.toggled = native && el.type === 'checkbox' ? !!el.checked : checked === 'true';
@@ -254,7 +272,7 @@ export function parseChord(keys: string): { mods: number; key: { key: string; co
     else if (/^F([1-9]|1[0-2])$/.test(p)) key = { key: p, code: p, vk: 111 + Number(p.slice(1)) };
     else if (/^[A-Z]$/.test(p)) key = { key: (mods & 8) !== 0 ? p : p.toLowerCase(), code: "Key" + p, vk: p.charCodeAt(0) };
     else if (/^[0-9]$/.test(p)) key = { key: p, code: "Digit" + p, vk: p.charCodeAt(0) };
-    else throw new DesktopDriverError("REFUSED", "the key " + JSON.stringify(raw) + " is not one THE-VEL knows");
+    else throw new DesktopDriverError("REFUSED", "the key " + JSON.stringify(raw) + " is not one Harness-Studio knows");
   }
   if (key === null) throw new DesktopDriverError("REFUSED", "no key in " + JSON.stringify(keys));
   return { mods, key };
@@ -341,7 +359,14 @@ export class CdpDriver implements DesktopDriver {
     const out: DesktopWindow[] = [];
     for (const e of await this.endpointsFor(target)) {
       const version = await this.version(e);
-      for (const t of await this.targets(e)) {
+      // Some apps show a loading picture or an empty backdrop in a page of its own, beside the real one or before it is there.
+      const pages = await this.targets(e);
+      const real = pages.filter((t) => !isFiller(t.url, t.title));
+      if (real.length === 0) {
+        if (pages.length > 0) out.push({ hwnd: 0, pid: e.pid, title: "", className: LOADING_PAGE, rect: [0, 0, 0, 0], visible: false, exePath: e.exe, version, guardPids: [e.pid] });
+        continue;
+      }
+      for (const t of real) {
         let hwnd = this.hwndOf.get(t.id);
         if (hwnd === undefined) { hwnd = CDP_HWND_BASE + this.nextHwnd++; this.hwndOf.set(t.id, hwnd); }
         let rect: [number, number, number, number] = [0, 0, 0, 0];
@@ -417,18 +442,26 @@ export class CdpDriver implements DesktopDriver {
   async readValue(snapshot: number, id: string): Promise<string | null> {
     const session = this.sessionOfSeq(snapshot);
     const oid = await this.element(session, snapshot, id);
-    const v = await this.call<string | null>(session, oid, `function(){ if (this.tagName==='INPUT' && (this.type||'').toLowerCase()==='password') return null; return (this.tagName==='INPUT'||this.tagName==='TEXTAREA') ? this.value : (this.isContentEditable ? (this.innerText||'') : null); }`);
+    const v = await this.call<string | null>(session, oid, `function(){ if (this.tagName==='INPUT' && (this.type||'').toLowerCase()==='password') return null; return (this.tagName==='INPUT'||this.tagName==='TEXTAREA') ? this.value : (this.isContentEditable ? ${BOX_TEXT}(this) : null); }`);
     return v;
   }
 
   async insert(window: DesktopWindow, snapshot: number, id: string, text: string, mode: InsertMode): Promise<InsertResult> {
     const { session } = this.live(window);
     const oid = await this.element(session, snapshot, id);
-    const prep = await this.call<{ err?: string; cur?: string }>(session, oid, `function(){ const e=this, tag=e.tagName; if (tag==='INPUT' && (e.type||'').toLowerCase()==='password') return {err:'PASSWORD'}; if (e.readOnly||e.disabled||e.getAttribute('aria-disabled')==='true') return {err:'READONLY'}; const native = tag==='INPUT'||tag==='TEXTAREA'; const cur = native ? e.value : (e.innerText||''); e.focus(); return {cur: cur}; }`);
+    const prep = await this.call<{ err?: string; cur?: string }>(session, oid, `function(){ const e=this, tag=e.tagName; if (tag==='INPUT' && (e.type||'').toLowerCase()==='password') return {err:'PASSWORD'}; if (e.readOnly||e.disabled||e.getAttribute('aria-disabled')==='true') return {err:'READONLY'}; const native = tag==='INPUT'||tag==='TEXTAREA'; const cur = native ? e.value : ${BOX_TEXT}(e); e.focus(); return {cur: cur}; }`);
     if (prep.err === "PASSWORD") throw new DesktopDriverError("PASSWORD", "a password field is never typed into");
     if (prep.err === "READONLY") throw new DesktopDriverError("INSERT", "the control is read-only or disabled");
     if ((prep.cur ?? "").trim() !== "") throw new DesktopDriverError("NOT_EMPTY", "the message box already holds text; it was not overwritten");
     const useMode: "value" | "paste" = mode === "paste" ? "paste" : "value";
+    // An editor that keeps its own copy of the text (Slate, Lexical) only takes typing once it was clicked into: otherwise the text shows and is dropped
+    // again. The click goes to the page alone; the mouse pointer and the window in front stay where they are.
+    const spot = await this.call<[number, number] | null>(session, oid, `function(){ if (!this.isContentEditable) return null; this.scrollIntoView({block:'nearest'}); const r=this.getBoundingClientRect(); const x=r.left+Math.min(30,r.width/2), y=r.top+Math.min(12,r.height/2); const at=document.elementFromPoint(x,y); return at!==null && (at===this || this.contains(at)) ? [x,y] : null; }`);
+    const placed = spot !== null;
+    if (spot !== null) {
+      for (const type of ["mousePressed", "mouseReleased"]) await session.send("Input.dispatchMouseEvent", { type, x: spot[0], y: spot[1], button: "left", clickCount: 1 });
+      await new Promise((r) => setTimeout(r, 180));
+    }
     if (useMode === "value") {
       // Trusted input: the page sees beforeinput/input events exactly as if typed or pasted by the user.
       await session.send("Input.insertText", { text }, 30_000);
@@ -437,8 +470,13 @@ export class CdpDriver implements DesktopDriver {
       await this.call(session, oid, `function(t){ const e=this, tag=e.tagName; if (tag==='INPUT'||tag==='TEXTAREA') { const proto = tag==='INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype; Object.getOwnPropertyDescriptor(proto,'value').set.call(e,t); e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:t})); } else { e.focus(); document.execCommand('selectAll'); document.execCommand('insertText', false, t); } }`, [text]);
     }
     const key = text.replace(/\s+/g, " ").trim().slice(0, 30);
-    const now = await this.call<string>(session, oid, `function(){ return (this.tagName==='INPUT'||this.tagName==='TEXTAREA') ? this.value : (this.innerText||''); }`);
-    if (!now.replace(/\s+/g, " ").trim().startsWith(key)) throw new DesktopDriverError("INSERT", "the text did not arrive in the message box (" + useMode + ")");
+    // An app that redraws its box while it opens a chat puts another one in its place: the one with the cursor is read then.
+    // An editor draws a long text a moment after it was typed: looked at after its next redraw, and for a while longer when it is not there yet.
+    const arrived = async (): Promise<boolean> => (await this.call<string>(session, oid, `function(){ const e = this.isConnected ? this : document.activeElement; if (e===null) return ''; return (e.tagName==='INPUT'||e.tagName==='TEXTAREA') ? e.value : ${BOX_TEXT}(e); }`)).replace(/\s+/g, " ").trim().startsWith(key);
+    if (placed) await new Promise((r) => setTimeout(r, 120));
+    let there = await arrived();
+    for (const until = Date.now() + 3000; !there && Date.now() < until; there = await arrived()) await new Promise((r) => setTimeout(r, 150));
+    if (!there) throw new DesktopDriverError("INSERT", "the text did not arrive in the message box (" + useMode + ")");
     return { method: useMode, clipboardRestored: true };
   }
 
@@ -461,7 +499,7 @@ export class CdpDriver implements DesktopDriver {
     await session.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
 
-  private async clickPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean; sized: boolean; outside: boolean }> {
+  private async elementPoint(session: CdpSession, oid: string): Promise<{ x: number; y: number; name: string; type: string; enabled: boolean; sized: boolean; outside: boolean }> {
     return this.call(session, oid, `function(){ this.scrollIntoView({block:'center',inline:'center'}); const r=this.getBoundingClientRect(); const dis = !!this.disabled || this.getAttribute('aria-disabled')==='true'; const name = (this.getAttribute('aria-label')||this.innerText||this.value||this.getAttribute('title')||'').replace(/\\s+/g,' ').trim(); const x = Math.round(r.left+r.width/2), y = Math.round(r.top+r.height/2); return {x, y, name, type: this.tagName, enabled: !dis, sized: r.width>0 && r.height>0, outside: x < 0 || y < 0 || x > innerWidth || y > innerHeight}; }`);
   }
 
@@ -474,7 +512,7 @@ export class CdpDriver implements DesktopDriver {
   async invoke(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
     const { session } = this.live(window);
     const oid = await this.element(session, snapshot, id);
-    const p = await this.clickPoint(session, oid);
+    const p = await this.elementPoint(session, oid);
     if (!p.enabled) throw new DesktopDriverError("REFUSED", "the control is disabled");
     if (NEVER_CLICK.test(p.name)) throw new DesktopDriverError("REFUSED", JSON.stringify(p.name) + " is never clicked");
     // Slid out of the window (a collapsed side bar) or drawn only on hover: the pointer cannot reach it, so the control itself is asked to act.
@@ -483,14 +521,40 @@ export class CdpDriver implements DesktopDriver {
     return p.name;
   }
 
+  async scroll(window: DesktopWindow, snapshot: number, id: string | undefined, direction: "up" | "down"): Promise<boolean> {
+    const { session } = this.live(window);
+    const move = `(e)=>{ const can=(x)=>x.scrollHeight>x.clientHeight+4 && /auto|scroll|overlay/.test(getComputedStyle(x).overflowY); while(e && !can(e)) e=e.parentElement;
+      if(!e){ const all=[document.scrollingElement,...document.querySelectorAll('*')].filter((x)=>x && (x===document.scrollingElement ? x.scrollHeight>x.clientHeight+4 : can(x))); e=all.sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0]; }
+      if(!e) return false; const at=e.scrollTop; e.scrollTop = at + ${direction === "up" ? "-" : ""}0.85*e.clientHeight; return e.scrollTop!==at; }`;
+    if (id !== undefined) return this.call<boolean>(session, await this.element(session, snapshot, id), "function(){ return (" + move + ")(this); }");
+    return (await session.send<{ result: { value?: boolean } }>("Runtime.evaluate", { expression: "(" + move + ")(null)", returnByValue: true }, 6000)).result.value === true;
+  }
+
   async expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
     const { session } = this.live(window);
     const oid = await this.element(session, snapshot, id);
-    const p = await this.clickPoint(session, oid);
+    const p = await this.elementPoint(session, oid);
     if (!p.enabled || !p.sized) throw new DesktopDriverError("REFUSED", "the control cannot be opened");
     if (NEVER_OPEN.test(p.name)) throw new DesktopDriverError("REFUSED", JSON.stringify(p.name) + " is never opened");
     await this.click(session, p.x, p.y);
     return p.name;
+  }
+
+  /** In a page, a click is already the native way to press anything, so this is `invoke` by another name. */
+  clickPoint(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
+    return this.invoke(window, snapshot, id);
+  }
+
+  /** A point inside the page (CSS pixels of the viewport). Refused outside the page. */
+  async clickAt(window: DesktopWindow, point: [number, number]): Promise<void> {
+    const { session } = this.live(window);
+    const [x, y] = [Math.round(point[0]), Math.round(point[1])];
+    const r = await session.send<{ result: { value?: boolean } }>("Runtime.evaluate", {
+      expression: `(${x} >= 0 && ${y} >= 0 && ${x} <= innerWidth && ${y} <= innerHeight)`,
+      returnByValue: true,
+    }, 6000);
+    if (r.result.value !== true) throw new DesktopDriverError("REFUSED", "the point is outside the page");
+    await this.click(session, x, y);
   }
 
   abort(): void {

@@ -1,6 +1,6 @@
 # Quota and availability (Phase 3)
 
-How THE-VEL decides a model can't answer, how long it waits, whose limit it is, and what the
+How Harness-Studio decides a model can't answer, how long it waits, whose limit it is, and what the
 user can cap. Code: `packages/server/src/router/availability.ts`, `models.ts`, `router.ts`,
 `settings.ts`; reset times are read in `packages/providers/src/types.ts` (`parseResetAt`).
 
@@ -64,12 +64,12 @@ not verified against a live account here, and are off by an hour across a daylig
 
 | Setting | Default | Effect |
 |---|---|---|
-| `allowPaid` | **off** | Paid models are used only when on. THE-VEL never spends money on its own. |
+| `allowPaid` | **off** | Paid models are used only when on. Harness-Studio never spends money on its own. |
 | `localOnly` | off | Only models on this machine. Remote API models and all CLI agents (they reach the cloud) are left out. |
 | `maxTokensPerTask` | none | Stops the task before the next call once reported input + output tokens reach it. |
 | `maxTokensPerDay` | none | Stops all routed work for the day (local midnight), from the invocation ledger. |
 
-Tokens only. There is **no money limit**: there is no price table in THE-VEL, and a limit built
+Tokens only. There is **no money limit**: there is no price table in Harness-Studio, and a limit built
 on guessed prices would be a made-up number. A call whose tokens weren't reported counts as
 unknown, not zero: the stop message says how many such calls are not counted.
 

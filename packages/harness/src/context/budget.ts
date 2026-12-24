@@ -83,7 +83,7 @@ export function truncateToolResultsForRequest(
 }
 
 /**
- * How the provider's reported input tokens compare with THE-VEL's own estimate of the same
+ * How the provider's reported input tokens compare with Harness-Studio's own estimate of the same
  * request. Clamped, so one odd report can't swing the budget: the ratio is only trusted between
  * half and double the estimate.
  */

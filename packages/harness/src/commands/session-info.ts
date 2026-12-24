@@ -23,7 +23,7 @@ export interface StatusInfo {
 
 export function formatStatus(s: StatusInfo): string {
   return [
-    "THE-VEL " + s.version,
+    "Harness-Studio " + s.version,
     "Session:    " + s.sessionId,
     "Model:      " + s.provider + "/" + s.model,
     "Mode:       " + s.mode,

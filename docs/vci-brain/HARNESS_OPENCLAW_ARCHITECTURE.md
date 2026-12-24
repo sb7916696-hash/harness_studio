@@ -1,4 +1,4 @@
-# UNIVERSAL-HARNESS and OpenClaw: how they connect
+# Harness-Studio and OpenClaw: how they connect
 
 Source: OpenClaw docs read on 2026-11-16 (`docs/gateway/openai-http-api.md`, `docs/gateway/tools-invoke-http-api.md`, `docs/cli/acp.md`,
 `docs/concepts/decision-models.md`, `docs/plugins/sdk-overview/capabilities.md`). Nothing here has been run yet unless marked "verified".

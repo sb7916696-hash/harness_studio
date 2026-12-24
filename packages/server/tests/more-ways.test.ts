@@ -18,7 +18,7 @@ afterAll(() => closeAllMcpAgents());
 
 const req: HarnessModelRequest = {
   model: "m",
-  system: "You are THE-VEL.",
+  system: "You are Harness-Studio.",
   tools: [{ name: "Write", description: "Write a file", parameters: { type: "object", properties: { file_path: { type: "string" }, content: { type: "string" } }, required: ["file_path", "content"] } as never }],
   messages: [{ id: "u", role: "user", blocks: [{ kind: "text", text: "Create probe.txt containing ok." }] }],
 };
@@ -36,11 +36,11 @@ describe("an agent that exposes itself as an MCP server", () => {
       { name: "mcp__a__codex", inputSchema: { type: "object", properties: { prompt: { type: "string" }, sandbox: { type: "string", enum: ["read-only", "workspace-write"] }, "approval-policy": { type: "string", enum: ["on-request", "never"] } }, required: ["prompt"] } },
     ]);
     expect(pick).toEqual({ tool: "mcp__a__codex", promptField: "prompt", fixed: { sandbox: "read-only", "approval-policy": "never" } });
-    // A tool with a required field THE-VEL can't fill is not used.
+    // A tool with a required field Harness-Studio can't fill is not used.
     expect(pickPromptTool([{ name: "x", inputSchema: { type: "object", properties: { prompt: { type: "string" }, repo: { type: "string" } }, required: ["prompt", "repo"] } }])).toBeNull();
   });
 
-  it("calls the real MCP tool and gets THE-VEL commands back", async () => {
+  it("calls the real MCP tool and gets Harness-Studio commands back", async () => {
     const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mcp-log-")), "log.jsonl");
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-cwd-"));
     const events = await collect(mcpAgentStream("fake", { file: process.execPath, args: [path.join(here, "fixtures", "fake-mcp-agent.mjs")] }, { ...process.env, FAKE_MCP_LOG: log }, req, cwd, new AbortController().signal));
@@ -50,7 +50,7 @@ describe("an agent that exposes itself as an MCP server", () => {
     const sent = JSON.parse(fs.readFileSync(log, "utf8").trim()) as Record<string, string>;
     expect(sent.sandbox).toBe("read-only");
     expect(sent["approval-policy"]).toBe("never");
-    expect(sent.prompt).toContain("You are THE-VEL.");
+    expect(sent.prompt).toContain("You are Harness-Studio.");
     expect(events.find((e) => e.type === "answered-by")).toMatchObject({ appId: "fake", transport: "MCP-SERVER" });
   }, 60_000);
 });
@@ -131,7 +131,7 @@ describe("an interactive-only agent through a hidden terminal", () => {
     const events = await collect(ptyAgentStream("fake-tui", { file: process.execPath, args: [path.join(here, "fixtures", "fake-tui-agent.mjs")] }, { ...process.env, FAKE_TUI_LOG: log }, req, cwd, new AbortController().signal));
     const call = events.find((e) => e.type === "tool-call") as { name: string; argsDelta: string } | undefined;
     expect(call?.name).toBe("Write");
-    expect(fs.readFileSync(log, "utf8")).toContain("You are the brain inside THE-VEL");
+    expect(fs.readFileSync(log, "utf8")).toContain("You are the brain inside Harness-Studio");
     expect(events.find((e) => e.type === "answered-by")).toMatchObject({ transport: "PTY" });
   }, 60_000);
 });

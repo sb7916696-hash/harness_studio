@@ -7,7 +7,7 @@ harness server (in-process, isolated data/home)
   -> a session on the router model  router/auto
   -> the routing brain, through the OpenClaw Gateway   (fake Gateway always; REAL Gateway + REAL Python worker when one answers on 127.0.0.1:18890)
   -> the router picks a CLI agent                       (stand-in: tests/fixtures/fake-headless-agent.mjs, a real child process)
-  -> the agent asks for a change in THE-VEL's <tool_call> protocol; THE-VEL runs the tool    (harness-owned writes)
+  -> the agent asks for a change in Harness-Studio's <tool_call> protocol; Harness-Studio runs the tool    (harness-owned writes)
   -> snapshot / checkpoint exist -> verification runs -> outcome ledger -> reliability
 ```
 
@@ -19,7 +19,7 @@ harness server (in-process, isolated data/home)
 | `packages/server/tests/recovery-flow.test.ts` | Restart/crash recovery (deliverable 22). |
 | `packages/server/tests/flow-security.test.ts` | Secrets, "the brain only returns facts", writes outside the workspace. |
 | `packages/server/tests/fixtures/flow-kit.ts` | Builds the harness in-process over a temp root (`data/`, `home/`, `snapshots/`, `sandboxes/`, `workspace/`), wires the stand-in agents and the brain, restarts the server over the same folders. |
-| `packages/server/tests/fixtures/fake-headless-agent.mjs` | The stand-in headless agent. Modes: `write`, `edit`, `write-then-quota`, `quota`, `auth`, `slow`, `hang`, `escape`, `inject`. It reads the task on stdin, prints an answer, and never writes a file itself: it asks THE-VEL to. |
+| `packages/server/tests/fixtures/fake-headless-agent.mjs` | The stand-in headless agent. Modes: `write`, `edit`, `write-then-quota`, `quota`, `auth`, `slow`, `hang`, `escape`, `inject`. It reads the task on stdin, prints an answer, and never writes a file itself: it asks Harness-Studio to. |
 | `scripts/e2e-full-flow.ts` | The same scenarios as a runnable script with a stage table, and the opt-in real-agent smoke. |
 
 Nothing here reads your home, your PATH agents or your data. Every app gets its own temp `dataDir`, `userHome`, snapshot dir and sandbox dir; they are deleted afterwards. The vault is memory-backed (never the OS key store). The server is never started on a port.
@@ -51,7 +51,7 @@ Runs ONE trivial task ("create a file named hello.txt containing the word hello"
 3. the router's own connection proof of the agent (`Connections.connect`, force): a real small prompt of that agent's allowance;
 4. a session on `router/auto` is created and the task is submitted;
 5. the agent finishes (up to 5 minutes; a slow free route needs it);
-6. the router decision, the Write the agent asked for (run by THE-VEL), `hello.txt` exists, the snapshot diff shows only that file, verification, the outcome ledger.
+6. the router decision, the Write the agent asked for (run by Harness-Studio), `hello.txt` exists, the snapshot diff shows only that file, verification, the outcome ledger.
 
 It spends real prompts of that agent (the proof, then the task). Run it once per agent; do not loop it. Do not use `opencode` (its free model hangs) or `claude-code` (if not signed in). Only the harness's own data is isolated: the agent keeps its own sign-in, so its own history is whatever that CLI normally keeps. Exit code 0 only if every stage passed.
 

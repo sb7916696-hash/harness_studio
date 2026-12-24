@@ -2,8 +2,10 @@
  * Owns one language-server process per configured server, started lazily the
  * first time a file of that language is touched. `Lsp` is the only caller.
  */
+import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LanguageClient, LspUnavailableError, type Diagnostic } from "./client.js";
 import {
   commandAvailable,
@@ -33,6 +35,20 @@ export interface LspServerStatus {
   install?: string;
 }
 
+/** "Cannot find module", "could not find a declaration file", "no JSX types": true of every new project before its install. */
+const MISSING_IMPORT = new Set([2307, 2792, 2875, 7016, 7026, 2503, 2580, 2591]);
+
+/** The TypeScript to check with: the project's own (only of a trusted folder: loading it runs its code), else the one beside the harness. */
+function findTypescript(workspace: string, trusted: boolean | undefined): string | null {
+  for (const from of [...(trusted === true ? [path.join(path.resolve(workspace), "package.json")] : []), import.meta.url]) {
+    try {
+      const file = createRequire(from).resolve("typescript");
+      if (fs.existsSync(file)) return file;
+    } catch { /* not there */ }
+  }
+  return null;
+}
+
 export class LspManager {
   readonly servers: LspServerSpec[];
   readonly warnings: string[];
@@ -50,8 +66,34 @@ export class LspManager {
       allowed: options.allowed,
       ...(options.pluginServers !== undefined ? { pluginServers: options.pluginServers } : {}),
     });
-    this.servers = loaded.servers;
+    this.servers = loaded.servers.map((spec) => this.orBuiltin(spec));
     this.warnings = loaded.warnings;
+  }
+
+  /** TypeScript's own checker takes the place of a typescript-language-server that is not installed. */
+  private orBuiltin(spec: LspServerSpec): LspServerSpec {
+    if (spec.id !== "typescript" || spec.source !== "built-in" || this.options.available !== undefined || this.isAvailable(spec)) return spec;
+    const lib = findTypescript(this.workspaceRoot, this.options.allowed);
+    if (lib === null) return spec;
+    this.availability.set(spec.id, true);
+    return { ...spec, command: process.execPath, args: [fileURLToPath(new URL("./ts-server.js", import.meta.url)), lib] };
+  }
+
+  /**
+   * What is wrong with a file right after it was written, as short lines for the model; null when nothing is, or no server can say in time.
+   * Imports that cannot be found are left out: in a project being built the other file or the package often comes a step later.
+   */
+  async problemsAfterEdit(file: string, timeoutMs = 6_000): Promise<string | null> {
+    const spec = this.serverFor(file);
+    if (spec === undefined || !this.isAvailable(spec)) return null;
+    let found: Diagnostic[] | null;
+    try {
+      found = (await Promise.race([this.diagnostics(file, timeoutMs), new Promise<null>((r) => { setTimeout(() => r(null), timeoutMs).unref?.(); })]))?.diagnostics ?? null;
+    } catch { return null; }
+    const errors = (found ?? []).filter((d) => d.severity === 1 && !MISSING_IMPORT.has(Number(d.code)));
+    if (errors.length === 0) return null;
+    const lines = errors.slice(0, 8).map((d) => "- line " + (d.range.start.line + 1) + ": " + d.message.split("\n")[0]!.slice(0, 220) + (d.code !== undefined ? " (" + String(d.code) + ")" : ""));
+    return path.basename(file) + " has " + errors.length + " error" + (errors.length === 1 ? "" : "s") + " now (" + spec.id + "):\n" + lines.join("\n") + (errors.length > lines.length ? "\n- and " + (errors.length - lines.length) + " more" : "") + "\nFix them if your change caused them.";
   }
 
   get workspaceRoot(): string {

@@ -1,5 +1,5 @@
 /**
- * Routing → Autopilot: what UNIVERSAL-HARNESS does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
+ * Routing → Autopilot: what Harness-Studio does by itself to stay wired (find apps and models, refresh public benchmarks, set levels,
  * connect CLI apps, and desktop apps unless you switch desktop control off). Nothing here needs a click; the one switch is "Allow desktop control".
  */
 import { useCallback, useEffect, useState } from "react";
@@ -124,8 +124,8 @@ function AutoConnectSwitch() {
         <input type="checkbox" className="mt-0.5" checked={state.autoConnect && !state.envOff} disabled={saving || state.envOff} onChange={(e) => set(e.target.checked)} data-testid="auto-connect-toggle" />
         <span>
           Connect apps automatically
-          <span className="block text-[10px] leading-4 text-muted">On by default. UNIVERSAL-HARNESS connects your coding agents by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
-          {state.envOff && <span className="block text-[10px] leading-4 text-warn" data-testid="auto-connect-env">Off for this run: UNIVERSAL-HARNESS was started with HARNESS_AUTO_CONNECT=0.</span>}
+          <span className="block text-[10px] leading-4 text-muted">On by default. Harness-Studio connects your coding agents by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
+          {state.envOff && <span className="block text-[10px] leading-4 text-warn" data-testid="auto-connect-env">Off for this run: Harness-Studio was started with HARNESS_AUTO_CONNECT=0.</span>}
         </span>
       </label>
     </section>
@@ -167,7 +167,7 @@ export function AutopilotTab() {
   return (
     <div className="flex flex-col gap-3" data-testid="autopilot-tab">
       <p className="text-[11px] leading-4 text-muted">
-        UNIVERSAL-HARNESS looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
+        Harness-Studio looks after itself: every 15 minutes it finds the AI apps on this computer, reads their models, refreshes public benchmarks, sets
         each model's level and connects what it can. It never sends your prompts anywhere and never spends paid quota.
       </p>
 
@@ -185,7 +185,7 @@ export function AutopilotTab() {
           />
           <span>
             Allow desktop control
-            <span className="block text-[10px] leading-4 text-muted">On by default, nothing asks you. UNIVERSAL-HARNESS may drive my desktop apps (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs UNIVERSAL-HARNESS. Turn it off and it stays off.</span>
+            <span className="block text-[10px] leading-4 text-muted">On by default, nothing asks you. Harness-Studio may drive my desktop apps (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs Harness-Studio. Turn it off and it stays off.</span>
           </span>
         </label>
         <label className="flex items-start gap-1.5 text-[11px] text-fg">
@@ -220,7 +220,7 @@ export function AutopilotTab() {
           </div>
         )}
         {report === null ? (
-          <div className="text-[11px] text-faint" data-testid="autopilot-empty">No run has finished yet. The first one starts shortly after UNIVERSAL-HARNESS starts, or press Run now.</div>
+          <div className="text-[11px] text-faint" data-testid="autopilot-empty">No run has finished yet. The first one starts shortly after Harness-Studio starts, or press Run now.</div>
         ) : (
           <ol className="flex flex-col" data-testid="autopilot-steps">
             {report.steps.map((s) => <StepRow key={s.step} s={s} />)}

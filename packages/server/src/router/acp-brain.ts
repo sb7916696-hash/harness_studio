@@ -1,16 +1,16 @@
 /**
- * A CLI agent as THE-VEL's brain over ONE live ACP session (ladder step "CLI-ACP").
+ * A CLI agent as Harness-Studio's brain over ONE live ACP session (ladder step "CLI-ACP").
  *
  * Why: each one-shot run (`agy -p …`) starts the agent from nothing, re-sends the whole conversation
  * and its own ~25k-token hidden prompt, and prints only at the end: 70–200 s per step, silent. Over
  * ACP the agent starts once (agy: 10.6 s) and keeps the conversation, so each later step sends only
- * what is new (THE-VEL's tool results), and its thoughts stream as they come. Measured on this
+ * what is new (Harness-Studio's tool results), and its thoughts stream as they come. Measured on this
  * machine (2026-11-08): step 1 83.6 s, step 2 33.5 s, in the same session.
  *
- * THE-VEL stays the head: the agent's requests to edit, delete or run anything are refused (reading
+ * Harness-Studio stays the head: the agent's requests to edit, delete or run anything are refused (reading
  * and searching are allowed, they change nothing), and a refusal no longer ends the turn with an
  * empty answer as it does in headless mode: the agent carries on and replies with commands that
- * THE-VEL runs with its own tools, permissions and checkpoints. A file change it asked for with its
+ * Harness-Studio runs with its own tools, permissions and checkpoints. A file change it asked for with its
  * own tool is taken as such a command (proposedCommands).
  */
 import crypto from "node:crypto";
@@ -26,13 +26,13 @@ import { createRunSandbox } from "./run-sandbox.js";
 /** Kinds of the agent's own tool requests that change nothing, so they are allowed. */
 const SAFE_KINDS = new Set(["read", "search", "think", "fetch"]);
 /**
- * A chat's live session stays open while THE-VEL runs (the user doesn't want agents cut off and
- * reconnected); only after this long unused is it closed, and at most MAX_LIVE are kept.
+ * A chat's live session stays open while active, then closes after 15 min idle
+ * (and at most MAX_LIVE are kept) so laptop RAM isn't held by idle child trees.
  */
-const IDLE_CLOSE_MS = 3 * 60 * 60_000;
-const MAX_LIVE = 8;
+const IDLE_CLOSE_MS = 15 * 60_000;
+const MAX_LIVE = 3;
 
-/** One file change an agent asked to make with its own tool, as the THE-VEL command that does the same. */
+/** One file change an agent asked to make with its own tool, as the Harness-Studio command that does the same. */
 export interface ProposedCommand {
   name: "Write" | "Edit";
   file: string;
@@ -53,9 +53,9 @@ const onDisk = (file: string): string | null => {
 };
 
 /**
- * The THE-VEL commands that do what a refused `edit` request wanted: from the protocol's diff content (`path`, `oldText`,
+ * The Harness-Studio commands that do what a refused `edit` request wanted: from the protocol's diff content (`path`, `oldText`,
  * `newText`), else from the tool's input. Only a change that can be read without guessing, inside the workspace, not a secret
- * file, with a tool THE-VEL offered in this step (none in plan mode). Anything else yields nothing and stays refused.
+ * file, with a tool Harness-Studio offered in this step (none in plan mode). Anything else yields nothing and stays refused.
  */
 export function proposedCommands(req: { kind: string; rawInput?: unknown; content?: unknown }, cwd: string, offered: ReadonlySet<string>): ProposedCommand[] {
   if (req.kind !== "edit") return [];
@@ -100,7 +100,7 @@ interface Brain {
   progress: Array<{ kind: "thought" | "note"; text: string }>;
   /** Characters of the reply received for the step in progress: the reply itself is parsed only at the end. */
   written: number;
-  /** The names of THE-VEL's tools offered in this step, and the file changes the agent asked to make itself (refused, then run by THE-VEL). */
+  /** The names of Harness-Studio's tools offered in this step, and the file changes the agent asked to make itself (refused, then run by Harness-Studio). */
   offered: Set<string>;
   proposed: ProposedCommand[];
   wake: (() => void) | null;
@@ -118,7 +118,7 @@ export function useAcpCommand(fn: typeof resolveCommand): void {
   resolveCommand = fn;
 }
 
-/** Live sessions, one per THE-VEL session and agent. */
+/** Live sessions, one per Harness-Studio session and agent. */
 const brains = new Map<string, Brain>();
 
 function closeLater(key: string, brain: Brain): void {
@@ -144,7 +144,7 @@ export async function closeAllBrains(): Promise<void> {
 }
 
 /**
- * Called once THE-VEL has proved its agents at startup: a ready session for every agent that is
+ * Called once Harness-Studio has proved its agents at startup: a ready session for every agent that is
  * connected over ACP, kept ready (a health check every minute starts a new one if it died).
  */
 export function keepAgentsReady(agentIds: string[], cwd: string): void {
@@ -221,20 +221,20 @@ async function openBrain(agentId: string, cwd: string): Promise<Brain> {
       if (p.kind === "thought") push({ kind: "thought", text: p.text });
       else if (p.kind === "message") brain.written += p.text.length;
       // The client reports each of the agent's own tool requests it answered; refusals are shown.
-      else if (p.kind === "tool" && p.text.startsWith("Refused: ")) push({ kind: "note", text: "Refused " + p.text.slice(9) + " (THE-VEL runs every change itself)" });
+      else if (p.kind === "tool" && p.text.startsWith("Refused: ")) push({ kind: "note", text: "Refused " + p.text.slice(9) + " (Harness-Studio runs every change itself)" });
     },
-    // Reading and searching change nothing; everything else is THE-VEL's job.
+    // Reading and searching change nothing; everything else is Harness-Studio's job.
     async (req) => SAFE_KINDS.has(req.kind),
   );
-  // A file change the agent tries with its own tool is refused like the rest, and what it wanted to change becomes THE-VEL's
+  // A file change the agent tries with its own tool is refused like the rest, and what it wanted to change becomes Harness-Studio's
   // command: many models use their own tools whatever they are told.
   brain.client.onRefused = (req) => {
     const wanted = proposedCommands(req, brain.cwd, brain.offered);
     brain.proposed.push(...wanted);
-    for (const w of wanted) push({ kind: "note", text: "Taken as THE-VEL's own command: " + w.name + " " + w.file + " (it runs with THE-VEL's permissions)" });
+    for (const w of wanted) push({ kind: "note", text: "Taken as Harness-Studio's own command: " + w.name + " " + w.file + " (it runs with Harness-Studio's permissions)" });
   };
   // One harness-owned directory per live session (its config, history files, TEMP), removed when the
-  // session closes. The session itself is always `session/new` (acp.ts): THE-VEL never loads,
+  // session closes. The session itself is always `session/new` (acp.ts): Harness-Studio never loads,
   // resumes or lists a session the user made.
   const sandbox = createRunSandbox({ taskId: "acp", agentId });
   const close = brain.client.close.bind(brain.client);
@@ -254,13 +254,13 @@ async function openBrain(agentId: string, cwd: string): Promise<Brain> {
   // The brain's own mode where the agent lists it (OpenCode: the tools-off "vel-brain" agent from its lean
   // config, D-1). Plan mode is only the fallback: OpenCode's plan mode makes models answer "plan only,
   // approve and I'll apply it" instead of emitting <tool_call>s.
-  // Their ordinary mode comes next: it asks before every change, and THE-VEL refuses and runs the change itself. In plan mode some
+  // Their ordinary mode comes next: it asks before every change, and Harness-Studio refuses and runs the change itself. In plan mode some
   // (Antigravity) only ever answer with a plan to approve.
   if (!(await brain.client.setMode(OPENCODE_BRAIN_AGENT)) && !(await brain.client.setMode("default"))) await brain.client.setMode("plan");
   return brain;
 }
 
-/** The messages the agent hasn't seen yet, as text: THE-VEL's tool results and the user's new words. */
+/** The messages the agent hasn't seen yet, as text: Harness-Studio's tool results and the user's new words. */
 function newPart(messages: CanonicalMessage[], from: number): string {
   const lines: string[] = [];
   for (const m of messages.slice(from)) {
@@ -279,11 +279,11 @@ function newPart(messages: CanonicalMessage[], from: number): string {
       }
     }
   }
-  return lines.join("\n\n") + "\n\nYour reply (commands for THE-VEL, or the final answer):";
+  return lines.join("\n\n") + "\n\nYour reply (commands for Harness-Studio, or the final answer):";
 }
 
 /**
- * One step through the live session. `sessionKey` ties it to THE-VEL's session, so a new chat gets
+ * One step through the live session. `sessionKey` ties it to Harness-Studio's session, so a new chat gets
  * a new agent session and a continued chat keeps its own.
  */
 export async function* acpBrainStream(sessionKey: string, agentId: string, model: string | null, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {

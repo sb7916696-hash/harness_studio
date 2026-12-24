@@ -17,6 +17,8 @@ import { SessionStore, WorkspaceTrustStore, resolveRequestedMode, type Permissio
 import {
   createDefaultRegistry,
   loadStaticCatalog,
+  OpenAICompatAdapter,
+  catalogForProvider,
   type ModelInfo,
   type ProviderRegistry,
 } from "@harness-studio/providers";
@@ -35,13 +37,16 @@ import { MCP_APPS } from "./agents.js";
 import { profileStoreAt } from "./router/connector-bridge.js";
 import { ProbeConsent, type ProbeVerdict } from "./router/probe-consent.js";
 import { resolveLocalEndpoint, stackConfigText } from "./router/local-endpoint.js";
-import { Connections, ModelRouter, Router, RouterSettings } from "./router/index.js";
+import { Connections, ModelRouter, Router, RouterSettings, type RouterHooks } from "./router/index.js";
 import { levelResolver } from "./router/levels.js";
-import { createDesktopManager, setDesktopManager, type DesktopManager } from "./router/desktop/index.js";
+import { createDesktopTool } from "./router/desktop/desktop-tool.js";
+import type { DesktopOperator } from "./router/desktop/operate.js";
+import { createDesktopManager, createDesktopOperator, setDesktopManager, type DesktopManager } from "./router/desktop/index.js";
 import { setJudgeGateway } from "./router/desktop/brain-choice.js";
 import { configureControls, createControlHub } from "./router/controls.js";
 import { windowStatus } from "./router/window-scheduler.js";
 import { OpenClawService, syncProviderRegistration } from "./openclaw/index.js";
+import { createKeyBrain } from "./router/key-brain.js";
 import { benchmarkStoreFor } from "./benchmarks/index.js";
 import { BridgeHub } from "./bridge.js";
 import { Vault, defaultDataDir } from "./vault/vault.js";
@@ -70,10 +75,12 @@ export interface ServerContext {
   modelPool: ModelPool;
   router: Router;
   modelRouter: ModelRouter;
-  /** How THE-VEL reaches each CLI agent as a model, worked out by itself (router/connect.ts). */
+  /** How Harness-Studio reaches each CLI agent as a model, worked out by itself (router/connect.ts). */
   connections: Connections;
   /** Chatbots and desktop apps driven through their windows: only after the user allows each one (router/desktop). */
   desktop: DesktopManager;
+  /** Operating any desktop program in the background, for the harness's own agent and for OpenClaw (router/desktop/operate.ts). */
+  desktopOperator: DesktopOperator;
   bridge: BridgeHub;
   /** Persistent task state: one task per routed turn, with attempts, a workspace lease and a final verification. */
   tasks: TaskStore;
@@ -113,9 +120,14 @@ export interface ContextOptions {
   log?: (level: "warn" | "error", message: string) => void;
   /** Opt-in redacted log file (spec 15 §S3). Omitted = stderr only. */
   logFile?: string;
+  /**
+   * Replaces the router's own seams (tests): the installed-agent scan, the runners, the clock.
+   * Without it the router scans the machine it runs on.
+   */
+  routerHooks?: RouterHooks;
 }
 
-/** Whether THE-VEL connects apps by itself: the user's switch (on by default), unless HARNESS_AUTO_CONNECT=0. */
+/** Whether Harness-Studio connects apps by itself: the user's switch (on by default), unless HARNESS_AUTO_CONNECT=0. */
 export function automaticConnections(settings: { readonly autoConnect: boolean }, env: NodeJS.ProcessEnv = process.env): boolean {
   return env.HARNESS_AUTO_CONNECT !== "0" && settings.autoConnect;
 }
@@ -145,6 +157,86 @@ export function loadCustomProfiles(settings: SettingsController): Record<string,
   return customProfilesFromSettings(settings.effective());
 }
 
+/**
+ * The routing brain: a model behind any key the user already has (the ones the
+ * first-run dialog offers, plus any custom profile) labels each prompt, and the
+ * Gateway answers only when no key is configured. The rule router stays
+ * authoritative either way: a brain that is off, slow or wrong returns null or
+ * advice the router bounds.
+ */
+export function buildRouterBrain(deps: {
+  registry: ProviderRegistry;
+  vault: Vault;
+  settings: SettingsController;
+  routerSettings: RouterSettings;
+  router: Router;
+  openclaw: OpenClawService;
+  log: (level: "warn" | "error", message: string) => void;
+}): NonNullable<Parameters<ModelRouter["setBrain"]>[0]> {
+  const keyBrain = createKeyBrain({
+    providers: () => brainProviderOrder(deps.settings, deps.routerSettings.brainProvider),
+    resolve: async (providerId) => {
+      const auth = deps.vault.authContext();
+      const profile = loadCustomProfiles(deps.settings)[providerId];
+      if (profile !== undefined) {
+        const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(profile.baseUrl);
+        if (!local && (await deps.vault.read(profile.apiKeyRef ?? "provider:" + providerId)) === null) return null;
+        return { adapter: new OpenAICompatAdapter({ profile }), auth };
+      }
+      const adapter = deps.registry.get(providerId as never);
+      if (adapter === undefined) return null;
+      // No key means no call: a failed request in front of every prompt is not a probe.
+      if ((await deps.vault.read("provider:" + providerId)) === null) return null;
+      return { adapter, auth };
+    },
+    limits: () => ({ allowPaid: deps.routerSettings.limits.allowPaid, localOnly: deps.routerSettings.limits.localOnly }),
+    previousApp: () => deps.router.lastKey?.split("/")[0] ?? null,
+    log: (level, message) => deps.log(level, message),
+  });
+
+  // Checked at most every few seconds: the vault is cheap, but this runs in front of every prompt.
+  let keyCheckedAt = 0;
+  let keyPresent = false;
+  const anyKeyConfigured = async (): Promise<boolean> => {
+    if (Date.now() - keyCheckedAt < 5_000) return keyPresent;
+    keyCheckedAt = Date.now();
+    for (const id of brainProviderOrder(deps.settings, deps.routerSettings.brainProvider)) {
+      const profile = loadCustomProfiles(deps.settings)[id];
+      const ref = profile?.apiKeyRef ?? "provider:" + id;
+      if (profile !== undefined && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(profile.baseUrl)) {
+        keyPresent = true;
+        return true;
+      }
+      if ((await deps.vault.read(ref)) !== null) {
+        keyPresent = true;
+        return true;
+      }
+    }
+    keyPresent = false;
+    return false;
+  };
+
+  return async (input) => {
+    const advice = await keyBrain(input);
+    // A configured key is the brain. If it just failed, the rules decide: an unconfigured
+    // OpenClaw gateway must not add a second failed call (and a 3-minute warm-up) to every prompt.
+    if (advice !== null || (await anyKeyConfigured())) return advice;
+    return deps.openclaw.advise(input);
+  };
+}
+
+/** Fast hosted providers first; the chosen brain provider leads, HARNESS_ROUTER_PROVIDER pins or reorders them. */
+function brainProviderOrder(settings: SettingsController, chosen: string | null): string[] {
+  const fromEnv = (process.env.HARNESS_ROUTER_PROVIDER ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const preferred = ["groq", "gemini", "opencode"];
+  const custom = Object.keys(loadCustomProfiles(settings));
+  const native = ["anthropic", "openai", "zai"];
+  return [...new Set([...fromEnv, ...(chosen !== null ? [chosen] : []), ...preferred, ...custom, ...native])];
+}
+
 /** Re-applies everything that depends on the workspace's settings and its trust state. */
 export function reloadWorkspaceConfig(ctx: Omit<ServerContext, "app">): void {
   ctx.mcp.load();
@@ -156,7 +248,7 @@ export function reloadWorkspaceConfig(ctx: Omit<ServerContext, "app">): void {
   });
 }
 
-const PERMISSION_MODES = ["default", "auto", "acceptEdits", "plan", "bypass"] as const;
+const PERMISSION_MODES = ["default", "auto", "acceptEdits", "plan", "bypass", "dontAsk"] as const;
 
 function asPermissionMode(value: unknown): PermissionMode | undefined {
   return typeof value === "string" && (PERMISSION_MODES as readonly string[]).includes(value)
@@ -259,6 +351,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   // query → router → a model on this device. Benchmark priors come from the user's file.
   const router = new Router(modelPool, {
     prior: (_agentId, modelId, level) => routerSettings.prior(modelId, level === "easy" ? "speed" : level === "hard" ? "reasoning" : "coding"),
+    ...opts.routerHooks,
   });
   routerRef = router;
   // Rests survive a restart (a limited model is not asked again to find out); tests without their own home keep them in memory.
@@ -268,9 +361,10 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     const agentId = r.key.split("/")[0]!;
     if (/window is used up/.test(r.reason) && (modelPool.minutesLeft(agentId) ?? 0) > 0) router.wake(r.key);
   }
-  // query → router → a model; THE-VEL runs every tool. Its direct models come from the
+  // query → router → a model; Harness-Studio runs every tool. Its direct models come from the
   // provider list, set when the provider routes are registered.
   const modelRouter = new ModelRouter(router);
+  if (process.env.VITEST === undefined) modelRouter.keepPace(path.join(userHome, ".harness", "data", "app-pace.json"));
   // Tests start with none found: nothing is run against the agents on the machine.
   // Connections are automatic (the user only types prompts): each agent gets one small test prompt unless it is denied.
   // The switch in Settings > Routing > Autopilot turns that off (read live); HARNESS_AUTO_CONNECT=0 forces it off.
@@ -317,8 +411,49 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
   const desktop = createDesktopManager({ onDemand: autoConnect, dataDir: process.env.VITEST !== undefined ? null : dataDir, grants: { allowed: (id) => routerSettings.desktopAllowed(id), set: (id, on) => routerSettings.setDesktopAllowed(id, on), consent: () => routerSettings.desktopConsent, restart: () => routerSettings.desktopRestart, setConsent: (on) => routerSettings.setDesktopConsent(on) } });
   modelRouter.setDesktop(desktop);
   setDesktopManager(desktop);
+  const desktopOperator = createDesktopOperator(desktop);
   // "Require harness-owned writes": a CLI edits files itself only with the user's per-agent say-so.
-  modelRouter.setPolicy({ mayActDirectly: (agentId) => routerSettings.mayActDirectly(agentId) });
+  modelRouter.setPolicy({ mayActDirectly: (agentId) => routerSettings.mayActDirectly(agentId), desktopOnly: () => routerSettings.desktopOnly });
+
+  // Initialize brain provider from settings (only when a key or loopback endpoint is present; reuses static catalog).
+  async function resolveBrainModel(brainProviderId: string): Promise<{ adapter: any; auth: ReturnType<Vault["authContext"]>; model: ModelInfo } | null> {
+    const auth = vault.authContext();
+    const custom = customProfilesFromSettings(settings.read("user"))[brainProviderId];
+    if (custom !== undefined) {
+      const local = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/i.test(custom.baseUrl);
+      if (!local && (await vault.read(custom.apiKeyRef ?? "provider:" + brainProviderId)) === null) return null;
+      const adapter = new OpenAICompatAdapter({ profile: custom });
+      const models = await adapter.listModels(auth).catch(() => []);
+      const model = models[0];
+      return model ? { adapter, auth, model } : null;
+    }
+    const regAdapter = registry.get(brainProviderId as never);
+    if (!regAdapter) return null;
+    if ((await vault.read("provider:" + brainProviderId)) === null) return null;
+    const known = catalogForProvider(regAdapter.id, catalog);
+    const model = known[0];
+    return model ? { adapter: regAdapter, auth, model } : null;
+  }
+
+  async function initBrainProvider() {
+    const brainProviderId = routerSettings.brainProvider;
+    if (!brainProviderId) return;
+    const resolved = await resolveBrainModel(brainProviderId);
+    if (resolved !== null) modelRouter.setBrainProvider(resolved);
+  }
+
+  // Initialize brain provider (don't await, let it run in background)
+  initBrainProvider().catch(() => {});
+
+  // Also listen for settings changes to update brain provider
+  routerSettings.onBrainProviderChange = async (providerId: string | null) => {
+    if (!providerId) {
+      modelRouter.setBrainProvider(null);
+      return;
+    }
+    const resolved = await resolveBrainModel(providerId);
+    if (resolved !== null) modelRouter.setBrainProvider(resolved);
+  };
   // What each app offers (models, efforts, session names, capabilities), read from the apps' own help and listings, and for
   // desktop apps from their driver. Tests never run an installed agent: they configure their own hub or none.
   if (process.env.VITEST === undefined) {
@@ -342,7 +477,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     ...(process.env.VITEST === undefined ? { pluginDiagnosticsFile: process.env.VCI_ROUTER_DIAGNOSTICS ?? fileURLToPath(new URL("../../../.openclaw-harness-state/vci-router-failures.jsonl", import.meta.url)) } : {}),
     log,
   });
-  modelRouter.setBrain((input) => openclaw.advise(input));
+  modelRouter.setBrain(buildRouterBrain({ registry, vault, settings, routerSettings, router, openclaw, log }));
   // The model's smaller judgments (unknown apps, app modes, which button) go through OpenClaw too, when it is on.
   if (process.env.VITEST === undefined) setJudgeGateway((system, question, options) => openclaw.judge(system, question, options));
   const quota = new QuotaLedger();
@@ -367,7 +502,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     modelRouter,
     routerSettings,
     bridge,
-    extraTools: [createBrowserTool(browser)],
+    extraTools: [createBrowserTool(browser), ...(desktop.driver.supported().ok ? [createDesktopTool(desktopOperator)] : [])],
     store,
     vault,
     registry,
@@ -416,6 +551,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     modelRouter,
     connections,
     desktop,
+    desktopOperator,
     bridge,
     tasks,
     quota,

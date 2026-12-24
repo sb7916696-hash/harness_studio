@@ -1,5 +1,5 @@
 /** Real implementations of ConnectorDeps (child processes, node-pty, fs, http). */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -7,6 +7,9 @@ import type { ConnectorDeps, ExecOptions, ExecResult, HttpResult, LineSession, P
 
 import { filteredEnv } from "./agent-env.js";
 import { NO_BROWSER, withNoOpen } from "../quiet-processes.js";
+import { killTreeSync, quietPtyKill } from "../pty-kill.js";
+
+export { killTreeSync };
 import { cmdJoin, hasControlChar, isCmdSafeArg } from "./cmd-args.js";
 
 /** Arguments that cmd.exe would interpret; a prompt containing them must not be passed inline to a .cmd shim (cmd-args.ts, security plan F9). */
@@ -29,22 +32,6 @@ export function launchSpec(command: string, args: string[], platform: NodeJS.Pla
     return { cmd: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", command, ...args], verbatim: false };
   }
   return { cmd: command, args, verbatim: false };
-}
-
-export function killTreeSync(pid: number | undefined): void {
-  if (pid === undefined) return;
-  try {
-    if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-    else {
-      try {
-        process.kill(-pid, "SIGKILL");
-      } catch {
-        process.kill(pid, "SIGKILL");
-      }
-    }
-  } catch {
-    /* already gone */
-  }
 }
 
 function mergedEnv(extra?: Record<string, string>, command?: string): NodeJS.ProcessEnv {
@@ -208,14 +195,9 @@ export async function realPty(command: string, args: string[], opts: SpawnOption
       onData: (cb) => p.onData(cb),
       onExit: (cb) => p.onExit((e) => cb(e.exitCode)),
       kill: () => {
-        // node-pty's kill() forks a console-list helper that prints "AttachConsole failed" for a process that already ended.
-        if (gone) return;
-        try {
-          p.kill();
-        } catch {
-          /* gone */
-        }
-        killTreeSync(p.pid);
+        // The process tree ends first, then node-pty tears the terminal down without its console-list helper, which printed
+        // "AttachConsole failed" whenever the server ran without a console of its own (pty-kill.ts).
+        quietPtyKill(p, { isGone: gone });
       },
     };
   } catch {

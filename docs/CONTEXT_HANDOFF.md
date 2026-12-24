@@ -87,7 +87,7 @@ The router test does the same through a session and checks the saved record.
 
 A simulated 30-step job: each step reads a file and gets a 6 000-character result back, and the
 request is rebuilt each step. Estimated input tokens summed over all 30 requests (characters ÷ 4,
-no provider involved, so this measures THE-VEL's own request size, not a provider's bill):
+no provider involved, so this measures Harness-Studio's own request size, not a provider's bill):
 
 | | Input tokens over the job |
 |---|---|
@@ -102,7 +102,7 @@ from the invocation ledger (`GET /api/invocations`) over a real session before a
 
 A simulated 30-step job: each step reads a file and gets a 6 000-character result back, and the
 request is rebuilt each step. Estimated input tokens summed over all 30 requests (characters ÷ 4,
-no provider involved, so this measures THE-VEL's own request size, not a provider's bill):
+no provider involved, so this measures Harness-Studio's own request size, not a provider's bill):
 
 | | Input tokens over the job |
 |---|---|

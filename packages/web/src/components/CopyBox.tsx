@@ -21,15 +21,17 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, className = "" }: { text: string; className?: string }) {
+export function CopyButton({ text, className = "", label }: { text: string; className?: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const label = state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : "Copy";
+  const label_ = label ?? "Copy";
+  const title = state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : label_;
+  const shown = state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : label_;
   return (
     <button
       type="button"
       className={"flex items-center gap-1 rounded-sm border border-line bg-code-bg px-1 py-0.5 text-[10px] text-muted hover:text-fg focus-visible:text-fg " + className}
-      title={label}
-      aria-label={label}
+      title={title}
+      aria-label={title}
       data-testid="copy-button"
       onClick={() => {
         void copy(text).then((ok) => {
@@ -48,7 +50,7 @@ export function CopyButton({ text, className = "" }: { text: string; className?:
           </>
         )}
       </svg>
-      {state !== "idle" && <span>{label}</span>}
+      <span>{shown}</span>
     </button>
   );
 }

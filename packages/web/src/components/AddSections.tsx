@@ -3,8 +3,9 @@
  * any file. Keys go straight to the vault; connectors sign in on the service's page.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ConnectorsResponse, ProviderDirectoryResponse } from "@harness-studio/shared";
+import type { ConnectorsResponse, ProviderDirectoryResponse, RouterView } from "@harness-studio/shared";
 import { api } from "../lib/api";
+import { openInHarnessBrowser } from "../lib/harness-browser";
 import { errorText, useApp } from "../store/app";
 import { Badge, Divider, Skeleton } from "./primitives";
 
@@ -120,7 +121,14 @@ function DirectoryProviderRow({ provider, onChanged }: { provider: DirectoryProv
               {busy ? "Connecting…" : "Connect"}
             </button>
             {provider.keyUrl !== undefined && (
-              <a href={provider.keyUrl} target="_blank" rel="noreferrer" className={LINK}>get a key</a>
+              <button
+                type="button"
+                className={LINK}
+                onClick={() => openInHarnessBrowser(provider.keyUrl!)}
+                data-testid={"directory-key-url-" + provider.id}
+              >
+                get a key
+              </button>
             )}
             {provider.local === true && <span className="text-[10px] text-faint">Start it first. No key needed.</span>}
           </div>
@@ -235,8 +243,8 @@ function ConnectorRow({ connector, onChanged }: { connector: Connector; onChange
       .addConnector({ name: connector.id, url: connector.url, transport: connector.transport as "streamable-http" | "sse" })
       .then((server) => {
         if (server.authUrl !== undefined) {
-          window.open(server.authUrl, "_blank", "noopener");
-          toastNow("Sign in to " + connector.name + " in the new tab, then come back here.", "info");
+          openInHarnessBrowser(server.authUrl);
+          toastNow("Sign in to " + connector.name + " in the Browser panel, then come back here.", "info");
         } else if (server.status === "connected") {
           toastNow(connector.name + " connected", "info");
         } else if (server.status === "needs_auth") {
@@ -276,15 +284,16 @@ function ConnectorRow({ connector, onChanged }: { connector: Connector; onChange
                   : connector.status}
             </Badge>
             {connector.authUrl !== undefined && (
-              <a
-                href={connector.authUrl}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => {
+                  if (connector.authUrl !== undefined) openInHarnessBrowser(connector.authUrl);
+                }}
                 className="font-mono text-[10px] text-accent hover:underline"
                 data-testid={"connector-sign-in-" + connector.id}
               >
                 sign in
-              </a>
+              </button>
             )}
             <button
               type="button"
@@ -316,24 +325,51 @@ function ConnectorRow({ connector, onChanged }: { connector: Connector; onChange
 export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
   const toastNow = useApp((s) => s.toastNow);
   const refreshMcp = useApp((s) => s.refreshMcp);
+  const openSettings = useApp((s) => s.openSettings);
   const [data, setData] = useState<ConnectorsResponse | null>(null);
+  const [apps, setApps] = useState<RouterView | null>(null);
   const [filter, setFilter] = useState("");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const [connectingApps, setConnectingApps] = useState(false);
 
   const [failure, setFailure] = useState<string | null>(null);
   const load = useCallback(() => {
     setFailure(null);
     api.connectors().then(setData).catch((error: unknown) => setFailure(errorText(error)));
   }, []);
+  const loadApps = useCallback(() => {
+    api.router().then(setApps).catch(() => undefined);
+  }, []);
   useEffect(load, [load]);
+  useEffect(loadApps, [loadApps]);
 
   const changed = (): void => {
     load();
+    loadApps();
     void refreshMcp();
     onChanged();
+  };
+
+  const scanApps = (): void => {
+    api
+      .scanDesktopApps()
+      .then(loadApps)
+      .catch((error: unknown) => toastNow(errorText(error), "error"));
+  };
+
+  const connectEveryApp = (): void => {
+    setConnectingApps(true);
+    api
+      .connectAllMcpApps()
+      .then((result) => {
+        toastNow(result.text.trim() === "" ? "Harness-Studio is connected to those apps" : result.text, "info");
+        loadApps();
+      })
+      .catch((error: unknown) => toastNow(errorText(error), "error"))
+      .finally(() => setConnectingApps(false));
   };
 
   const groups = useMemo(() => {
@@ -349,8 +385,10 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
     api
       .addConnector({ name: slug(name), url: url.trim(), ...(token.trim() !== "" ? { token: token.trim() } : {}) })
       .then((server) => {
-        if (server.authUrl !== undefined) window.open(server.authUrl, "_blank", "noopener");
-        else if (server.status === "connected") toastNow(name.trim() + " connected", "info");
+        if (server.authUrl !== undefined) {
+          openInHarnessBrowser(server.authUrl);
+          toastNow("Sign in in the Browser panel, then come back here.", "info");
+        } else if (server.status === "connected") toastNow(name.trim() + " connected", "info");
         else if (server.error !== undefined) toastNow(name.trim() + ": " + server.error, "warn");
         setName("");
         setUrl("");
@@ -367,6 +405,69 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
         Connectors give the agent access to the services you use. You sign in on each service&apos;s own page, and the
         agent still asks before using them.
       </p>
+
+      <div className="mt-1 flex items-center justify-between">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-faint">Coding agents on this computer</span>
+        <button type="button" className={LINK} onClick={() => openSettings("router")} data-testid="connectors-open-routing">
+          manage
+        </button>
+      </div>
+      {apps === null && <div className="text-[11px] text-faint">Reading the agents on this computer…</div>}
+      {(apps?.scan.agents ?? []).map((agent) => (
+        <div key={agent.id} className={ROW} data-testid={"agent-row-" + agent.id}>
+          <div className="flex items-center gap-1.5">
+            <span className="min-w-0 truncate text-[12px] text-fg">{agent.name}</span>
+            <Badge tone={agent.ready ? "ok" : agent.acp ? "warn" : "neutral"}>
+              {agent.ready ? "ready" : agent.acp ? "live only" : "needs setup"}
+            </Badge>
+            {agent.offPath === true && <span className="font-mono text-[10px] text-faint">installed</span>}
+            {agent.problem !== undefined && (
+              <span className="ml-auto min-w-0 truncate font-mono text-[10px] text-faint" title={agent.problem}>
+                help
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+      {apps !== null && apps.scan.agents.length === 0 && (
+        <button type="button" className={"self-start " + LINK} onClick={scanApps} data-testid="connectors-scan">
+          Scan this computer for coding agents
+        </button>
+      )}
+
+      {(apps?.scan.mcpApps.length ?? 0) > 0 && (
+        <div className="mt-1 font-mono text-[10px] uppercase tracking-wide text-faint">Apps that can hand work to Harness-Studio</div>
+      )}
+      <div className="grid grid-cols-2 gap-1">
+        {(apps?.scan.mcpApps ?? []).map((app) => (
+          <div
+            key={app.id}
+            className="flex min-w-0 items-center gap-1.5 rounded-sm border border-line bg-surface-2/40 px-1.5 py-1"
+            data-testid={"app-row-" + app.id}
+          >
+            <span className="min-w-0 truncate text-[11px] text-fg">{app.name}</span>
+            <span className="ml-auto shrink-0">
+              <Badge tone={app.connected ? "ok" : app.present ? "neutral" : "warn"}>
+                {app.connected ? "connected" : app.present ? "installed" : "not found"}
+              </Badge>
+            </span>
+          </div>
+        ))}
+      </div>
+      {apps !== null && apps.scan.mcpApps.some((app) => app.present && !app.connected) && (
+        <button
+          type="button"
+          className={"self-start " + LINK}
+          disabled={connectingApps}
+          onClick={connectEveryApp}
+          data-testid="connectors-connect-apps"
+        >
+          {connectingApps ? "connecting…" : "Make Harness-Studio available in these apps"}
+        </button>
+      )}
+
+      <Divider />
+      <div className="text-[12px] text-muted">Services</div>
       <input
         value={filter}
         onChange={(event) => setFilter(event.target.value)}

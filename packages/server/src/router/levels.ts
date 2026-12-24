@@ -29,19 +29,21 @@ export type Level = "low" | "medium" | "high" | "max" | "extra";
  * `minScore`: the lowest benchmark score (0..100) that reaches the level.
  * `wire`: the tier the brain sees for this level (unchanged: low = fast, medium = balanced, high/max/extra = strong).
  *
- * The thresholds were calibrated on 2026-11-16 by `npx tsx scripts/calibrate_levels.ts`: a real refresh of the public
- * leaderboards (aider, swe-bench, epoch-eci, livebench; lmarena timed out three times that run), then the score
- * distribution of the 28 real model ids that matched confidently in at least two sources (min 13.4, P25 34.1, median
- * 54.1, P75 69.3, max 85.7). Each threshold is the LEVEL_BAND_CUTS quantile of that sample, rounded down:
- * P25 -> 34 (MEDIUM), P55 -> 56 (HIGH), P80 -> 71 (MAX), P95 -> 82 (EXTRA). Old placeholders were 0/40/65/80/92.
- * Re-run the script after a refresh with more sources and move the numbers here if the distribution shifts.
+ * The thresholds were calibrated on 2026-12-10 by `npx tsx scripts/calibrate_levels.ts`: a refresh of every public
+ * leaderboard, then the score distribution of the models in the live provider catalog that matched confidently in at
+ * least two overall sources. 115 distinct models (aliases of one model collapsed), min 16.3, P25 57.5, median 74.1,
+ * P75 86.7, P80 89.5, P95 97.1, max 99.6. Each threshold is the LEVEL_BAND_CUTS quantile of that sample, rounded down:
+ * P25 -> 57 (MEDIUM), P55 -> 76 (HIGH), P80 -> 89 (MAX), P95 -> 97 (EXTRA).
+ * The earlier 0/34/56/71/82 came from a 28-model sample (2026-11-16) in which lmarena had timed out; on the real
+ * catalog it put a third of all models at EXTRA, against the top-5% the bands describe, so it was replaced.
+ * Re-run the script after a refresh and move the numbers here if the distribution shifts.
  */
 export const LEVEL_TABLE: ReadonlyArray<{ id: Level; label: string; minScore: number; wire: Tier }> = [
   { id: "low", label: "LOW", minScore: 0, wire: "fast" },
-  { id: "medium", label: "MEDIUM", minScore: 34, wire: "balanced" },
-  { id: "high", label: "HIGH", minScore: 56, wire: "strong" },
-  { id: "max", label: "MAX", minScore: 71, wire: "strong" },
-  { id: "extra", label: "EXTRA", minScore: 82, wire: "strong" },
+  { id: "medium", label: "MEDIUM", minScore: 57, wire: "balanced" },
+  { id: "high", label: "HIGH", minScore: 76, wire: "strong" },
+  { id: "max", label: "MAX", minScore: 89, wire: "strong" },
+  { id: "extra", label: "EXTRA", minScore: 97, wire: "strong" },
 ];
 
 export const LEVELS: readonly Level[] = LEVEL_TABLE.map((l) => l.id);

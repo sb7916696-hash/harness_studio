@@ -54,9 +54,9 @@ field or a `model` config option.
   `read`, `search`, `think`, `fetch`, every other request is refused and shown; then `setMode("plan")`.
 - One session per `RouteState.key|agentId` (`brains`), closed after 3 h unused, at most 8 live.
 - `keepAgentsReady`: a started spare per proved agent, checked every 60 s (called from `start.ts`).
-- Per step: the first step sends the whole prompt; later steps send only THE-VEL's new tool
+- Per step: the first step sends the whole prompt; later steps send only Harness-Studio's new tool
   results (4 k characters each). Replies go through `parseStructured ?? parseReply`.
-- Tests: `acp-brain.test.ts` (1 test: the agent's own command is refused, comes back as a THE-VEL
+- Tests: `acp-brain.test.ts` (1 test: the agent's own command is refused, comes back as a Harness-Studio
   command, and the session is kept), using `fixtures/fake-acp-agent.mjs`.
 
 ## 5. Who calls what (verified by reference search)

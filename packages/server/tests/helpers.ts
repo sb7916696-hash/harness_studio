@@ -12,6 +12,7 @@ import { type ProviderRegistry } from "@harness-studio/providers";
 import { MockProvider, type MockStep , testRegistry } from "@harness-studio/test-support";
 import { VERSION } from "@harness-studio/shared";
 import { buildApp, type BuiltApp } from "../src/app.js";
+import type { RouterHooks } from "../src/router/index.js";
 import { MemorySecretStore, Vault } from "../src/vault/vault.js";
 
 export interface TestApp extends BuiltApp {
@@ -33,6 +34,8 @@ export interface TestAppOptions {
   log?: (level: "warn" | "error", message: string) => void;
   /** Built UI directory served at `/` (Phase 9 static-serving tests). */
   uiDir?: string;
+  /** Replaces the router's seams; `agents` defaults to an empty scan so no test reads the machine it runs on. */
+  routerHooks?: RouterHooks;
 }
 
 export function freshDir(prefix = "harness-server-test-"): string {
@@ -80,6 +83,9 @@ export function makeTestApp(opts: TestAppOptions = {}): TestApp {
     ...(opts.allowedOrigins !== undefined ? { allowedOrigins: opts.allowedOrigins } : {}),
     ...(opts.uiDir !== undefined ? { uiDir: opts.uiDir } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),
+    // A unit test must not scan the developer's machine: which CLI agents happen to be installed would decide its
+    // ranking (and a `--help` that waits can stall for half a minute). Tests that need agents pass their own list.
+    routerHooks: { agents: async () => [], ...opts.routerHooks },
   });
 
   if (opts.scripts !== undefined) {

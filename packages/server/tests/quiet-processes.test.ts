@@ -15,17 +15,25 @@ describe("quiet processes", () => {
     expect(hiddenArgs(["cmd", { windowsHide: false }], 1)).toEqual(["cmd", { windowsHide: false }]);
   });
 
-  it("Python resolves the no-browser setting to a command that takes the address (never the default browser)", () => {
+  it("Python resolves the no-browser setting to a command that takes the address and succeeds without falling back", () => {
+    const script = [
+      "import webbrowser",
+      "webbrowser.WindowsDefault.open = lambda *a, **kw: (_ for _ in ()).throw(AssertionError('fell back to WindowsDefault'))",
+      "b = webbrowser.get()",
+      "print(b.name)",
+      "print(b.args)",
+      "assert webbrowser.open('https://openrouter.ai/models?a=1&b=2') is True",
+    ].join("\n");
     let out: string;
     try {
-      out = execFileSync("python", ["-I", "-c", "import webbrowser; b = webbrowser.get(); print(b.name); print(b.args)"], { env: { ...process.env, BROWSER: NO_BROWSER }, encoding: "utf8" });
-    } catch {
-      return; // no Python on this machine
+      out = execFileSync("python", ["-I", "-c", script], { env: { ...process.env, BROWSER: NO_BROWSER }, encoding: "utf8" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return; // no Python on this machine
+      throw e;
     }
     if (process.platform !== "win32") return;
     const [name, args] = out.trim().split(/\r?\n/);
-    expect(name).toBe("C:/Windows/System32/cmd.exe");
+    expect(name).toBe(process.execPath.replace(/\\/g, "/"));
     expect(args).toContain("%s");
-    expect(args).toContain("rem");
   });
 });

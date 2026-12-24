@@ -5,7 +5,8 @@
 import { useEffect, useState } from "react";
 import type { LspServersResponse } from "@harness-studio/shared";
 import { api } from "../lib/api";
-import { errorText, useApp } from "../store/app";
+import { openInHarnessBrowser } from "../lib/harness-browser";
+import { errorText, THEMES, useApp, type Theme } from "../store/app";
 import { ConnectorsSection, ProviderDirectorySection } from "./AddSections";
 import { DesktopControlField, HooksSection, ImportSection, PluginsSection, SkillsSection } from "./ExtensionSections";
 import { GlobalHomeField, MemoryField, OutputStyleField, SchedulesSection, ShortcutsField } from "./FeatureSections";
@@ -13,11 +14,12 @@ import { Icon } from "./icons";
 import { Badge, Divider, Skeleton } from "./primitives";
 import { RoutingSection } from "./routing/RoutingSection";
 
-type Section = "appearance" | "router" | "providers" | "connectors" | "mcp" | "lsp" | "skills" | "plugins" | "hooks" | "schedules" | "import";
+type Section = "appearance" | "router" | "providers" | "schedules" | "import" | "extensions";
 
 export function SettingsDrawer() {
   const open = useApp((s) => s.settingsOpen);
   const setOpen = useApp((s) => s.setSettingsOpen);
+  const requestedSection = useApp((s) => s.settingsSection);
   const theme = useApp((s) => s.theme);
   const setTheme = useApp((s) => s.setTheme);
   const density = useApp((s) => s.density);
@@ -33,6 +35,11 @@ export function SettingsDrawer() {
   const revokeTrust = useApp((s) => s.revokeTrust);
   const setTrustDialogOpen = useApp((s) => s.setTrustDialogOpen);
   const [section, setSection] = useState<Section>("appearance");
+
+  // The Context panel opens one of the extension pages directly.
+  useEffect(() => {
+    if (open && requestedSection !== null) setSection(asSection(requestedSection));
+  }, [open, requestedSection]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,161 +62,243 @@ export function SettingsDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-[var(--hs-overlay)]"
+      className="hs-fade fixed inset-0 z-40 flex items-center justify-center bg-[var(--hs-overlay)] p-3"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) setOpen(false);
       }}
       data-testid="settings-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
     >
-      <div className="flex h-full w-[420px] flex-col border-l border-line-strong bg-surface shadow-2xl">
-        <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-line px-2">
-          <Icon name="settings" size={14} />
-          <span className="text-[13px] font-medium">Settings</span>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="ml-auto text-faint hover:text-fg"
-            aria-label="Close settings"
-            data-testid="settings-close"
-          >
-            <Icon name="x" size={14} />
-          </button>
-        </div>
+      <div className="hs-scale-in flex h-[min(720px,88vh)] w-full max-w-3xl overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xl">
+        <aside className="flex w-44 shrink-0 flex-col border-r border-line bg-surface-2/60">
+          <div className="flex h-12 items-center gap-2 px-3">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line bg-surface text-fg">
+              <Icon name="settings" size={13} />
+            </span>
+            <span className="text-[13px] font-semibold tracking-tight">Settings</span>
+          </div>
+          <nav className="hs-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1.5 pb-3">
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={
+                  "flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px] " +
+                  (section === item.id ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")
+                }
+                aria-current={section === item.id ? "page" : undefined}
+                data-testid={"settings-tab-" + item.id}
+              >
+                <Icon name={item.icon} size={13} />
+                {item.label}
+              </button>
+            ))}
+          </nav>
+          <p className="border-t border-line px-3 py-2 text-[10px] leading-4 text-faint">
+            Loopback only. Keys stay in the OS key store.
+          </p>
+        </aside>
 
-        <div className="flex shrink-0 flex-wrap gap-1 border-b border-line px-1.5 py-1">
-          {(["appearance", "router", "providers", "connectors", "mcp", "lsp", "skills", "plugins", "hooks", "schedules", "import"] as Section[]).map((item) => (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
+            <span className="text-[13px] font-semibold text-fg">{titleOf(section)}</span>
+            <span className="truncate text-[11px] text-faint">{HINT_OF[section]}</span>
             <button
-              key={item}
               type="button"
-              onClick={() => setSection(item)}
-              className={
-                "h-6 rounded-sm px-1.5 font-mono text-[11px] capitalize " +
-                (section === item ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2")
-              }
-              data-testid={"settings-tab-" + item}
+              onClick={() => setOpen(false)}
+              className="ml-auto text-faint hover:text-fg"
+              aria-label="Close settings"
+              data-testid="settings-close"
             >
-              {item === "router" ? "Routing" : item === "mcp" ? "MCP" : item === "lsp" ? "LSP" : item}
+              <Icon name="x" size={15} />
             </button>
-          ))}
-        </div>
+          </div>
 
-        <div className="hs-scroll min-h-0 flex-1 overflow-y-auto p-2">
-          {section === "appearance" && (
-            <div className="flex flex-col gap-3">
-              <Field label="Theme">
-                <div className="flex gap-1">
-                  {(["dark", "light"] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setTheme(option)}
-                      className={
-                        "inline-flex h-6 items-center gap-1 rounded-sm border px-2 text-[11px] capitalize " +
-                        (theme === option
-                          ? "border-accent/50 text-fg"
-                          : "border-line text-muted hover:text-fg")
-                      }
-                    >
-                      <Icon name={option === "dark" ? "moon" : "sun"} size={11} />
-                      {option}
-                    </button>
-                  ))}
+          <div className="hs-scroll min-h-0 flex-1 overflow-y-auto p-4">
+            {section === "appearance" && (
+              <div className="flex flex-col gap-4">
+                <div>
+                  <h3 className="mb-2 text-[12px] font-medium text-fg">Theme</h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {THEMES.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => setTheme(option.id)}
+                        className={
+                          "group flex items-center gap-2.5 rounded-lg border p-2 text-left transition " +
+                          (theme === option.id
+                            ? "border-accent/60 bg-surface-2 ring-1 ring-accent/30"
+                            : "border-line bg-surface-2/40 hover:border-line-strong")
+                        }
+                        data-testid={"theme-" + option.id}
+                      >
+                        <ThemeSwatch id={option.id} />
+                        <span className="min-w-0">
+                          <span className="block text-[12px] font-medium text-fg">{option.label}</span>
+                          <span className="block truncate text-[10.5px] text-faint">{option.hint}</span>
+                        </span>
+                        {theme === option.id && <Icon name="check" size={13} className="ml-auto text-accent" />}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </Field>
-              <Field label="Density">
-                <div className="flex gap-1">
-                  {(["compact", "comfortable"] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() => setDensity(option)}
-                      className={
-                        "h-6 rounded-sm border px-2 text-[11px] capitalize " +
-                        (density === option
-                          ? "border-accent/50 text-fg"
-                          : "border-line text-muted hover:text-fg")
-                      }
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              <OutputStyleField />
-              <MemoryField />
-              <DesktopControlField />
-              <ShortcutsField />
-              <GlobalHomeField />
-              {trust !== null && trust.state !== "not_needed" && (
-                <Field label="This folder">
-                  {trust.state === "trusted" ? (
-                    <button
-                      type="button"
-                      onClick={() => void revokeTrust()}
-                      className="h-6 rounded-sm border border-line px-2 text-[11px] text-muted hover:text-danger"
-                      data-testid="trust-revoke"
-                    >
-                      Trusted · Revoke
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        setTrustDialogOpen(true);
-                      }}
-                      className="h-6 rounded-sm border border-warn/40 px-2 text-[11px] text-warn hover:bg-warn/10"
-                    >
-                      Restricted · Review
-                    </button>
-                  )}
+
+                <Field label="Density">
+                  <div className="flex gap-1">
+                    {(["compact", "comfortable"] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setDensity(option)}
+                        className={
+                          "h-7 rounded-md border px-2.5 text-[11px] capitalize " +
+                          (density === option
+                            ? "border-accent/50 bg-surface-2 text-fg"
+                            : "border-line text-muted hover:text-fg")
+                        }
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
                 </Field>
-              )}
-              <Divider />
-              <p className="text-[11px] leading-5 text-faint">
-                UNIVERSAL-HARNESS binds to loopback only. API keys live in the OS credential store
-                (encrypted-file fallback) and are never written to the database, logs, or session
-                transcripts.
-              </p>
-            </div>
-          )}
 
-          {section === "providers" && (
-            <div className="flex flex-col gap-2">
-              {!providersLoaded && <Skeleton label="Reading your providers…" rows={4} testId="providers-skeleton" />}
-              {providers.map((provider) => (
-                <ProviderRow
-                  key={provider.id}
-                  id={provider.id}
-                  displayName={provider.displayName}
-                  status={provider.status}
-                  keyHint={provider.keyHint}
-                  onChanged={() => void refreshProviders()}
-                  onToast={toastNow}
-                />
-              ))}
-              <ProviderDirectorySection onChanged={() => void refreshProviders()} />
-            </div>
-          )}
+                <Divider />
+                <OutputStyleField />
+                <MemoryField />
+                <DesktopControlField />
+                <ShortcutsField />
+                <GlobalHomeField />
+                {trust !== null && trust.state !== "not_needed" && (
+                  <Field label="This folder">
+                    {trust.state === "trusted" ? (
+                      <button
+                        type="button"
+                        onClick={() => void revokeTrust()}
+                        className="h-7 rounded-md border border-line px-2 text-[11px] text-muted hover:text-danger"
+                        data-testid="trust-revoke"
+                      >
+                        Trusted · Revoke
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          setTrustDialogOpen(true);
+                        }}
+                        className="h-7 rounded-md border border-warn/40 px-2 text-[11px] text-warn hover:bg-warn/10"
+                      >
+                        Restricted · Review
+                      </button>
+                    )}
+                  </Field>
+                )}
+                <Divider />
+                <p className="text-[11px] leading-5 text-faint">
+                  Harness-Studio binds to loopback only. API keys live in the OS credential store
+                  (encrypted-file fallback) and are never written to the database, logs, or session
+                  transcripts.
+                </p>
+              </div>
+            )}
 
-          {section === "connectors" && <ConnectorsSection onChanged={() => void refreshMcp()} />}
+            {section === "providers" && (
+              <div className="flex flex-col gap-2">
+                {!providersLoaded && <Skeleton label="Reading your providers…" rows={4} testId="providers-skeleton" />}
+                {providers.map((provider) => (
+                  <ProviderRow
+                    key={provider.id}
+                    id={provider.id}
+                    displayName={provider.displayName}
+                    status={provider.status}
+                    keyHint={provider.keyHint}
+                    onChanged={() => void refreshProviders()}
+                    onToast={toastNow}
+                  />
+                ))}
+                <ProviderDirectorySection onChanged={() => void refreshProviders()} />
+              </div>
+            )}
 
-          {section === "mcp" && !mcpLoaded && <Skeleton label="Reading your MCP servers…" rows={3} testId="mcp-skeleton" />}
-          {section === "mcp" && mcpLoaded && (
-            <McpSection servers={mcpServers} onChanged={() => void refreshMcp()} onToast={toastNow} />
-          )}
+            {section === "extensions" && (
+              <div className="flex flex-col gap-6">
+                <ConnectorsSection onChanged={() => void refreshMcp()} />
+                {!mcpLoaded && <Skeleton label="Reading your MCP servers…" rows={3} testId="mcp-skeleton" />}
+                {mcpLoaded && <McpSection servers={mcpServers} onChanged={() => void refreshMcp()} onToast={toastNow} />}
+                <LspSection />
+                <SkillsSection />
+                <PluginsSection />
+                <HooksSection />
+              </div>
+            )}
 
-          {section === "lsp" && <LspSection />}
-          
-          {section === "skills" && <SkillsSection />}
-          {section === "plugins" && <PluginsSection />}
-          {section === "hooks" && <HooksSection />}
-          {section === "schedules" && <SchedulesSection />}
-          {section === "router" && <RoutingSection />}
-          {section === "import" && <ImportSection onImported={() => void refreshMcp()} />}
+            {section === "schedules" && <SchedulesSection />}
+            {section === "router" && <RoutingSection />}
+            {section === "import" && <ImportSection onImported={() => void refreshMcp()} />}
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+const SECTIONS: Section[] = ["appearance", "providers", "router", "schedules", "import", "extensions"];
+const NAV: Array<{ id: Section; label: string; icon: "sparkle" | "target" | "brain" | "clock" | "download" | "plug" }> = [
+  { id: "appearance", label: "Appearance", icon: "sparkle" },
+  { id: "providers", label: "Providers", icon: "brain" },
+  { id: "router", label: "Routing", icon: "target" },
+  { id: "schedules", label: "Schedules", icon: "clock" },
+  { id: "import", label: "Import", icon: "download" },
+  { id: "extensions", label: "Extensions", icon: "plug" },
+];
+
+const HINT_OF: Record<Section, string> = {
+  appearance: "Themes, density and where your data lives",
+  router: "Which model answers, and when it moves on",
+  providers: "Keys for the model providers you use",
+  schedules: "Recurring jobs",
+  import: "Bring settings across from another tool",
+  extensions: "Connectors, MCP servers, skills, plugins, hooks and language servers",
+};
+
+function asSection(value: string): Section {
+  // The Context panel's shortcuts now land on the one Extensions page that holds them all.
+  if (["connectors", "mcp", "lsp", "skills", "plugins", "hooks"].includes(value)) return "extensions";
+  return (SECTIONS as string[]).includes(value) ? (value as Section) : "appearance";
+}
+
+function titleOf(section: Section): string {
+  return NAV.find((item) => item.id === section)?.label ?? section.charAt(0).toUpperCase() + section.slice(1);
+}
+
+/** A small live preview of one theme: canvas, surface, line and accent. */
+const SWATCH: Record<Theme, { canvas: string; surface: string; accent: string }> = {
+  dark: { canvas: "#08080a", surface: "#161618", accent: "#8ab4ff" },
+  dim: { canvas: "#12151a", surface: "#1e232b", accent: "#7dd3fc" },
+  light: { canvas: "#f7f7f8", surface: "#e9e9ec", accent: "#3b62d9" },
+  sand: { canvas: "#faf7f1", surface: "#ece3d4", accent: "#b45309" },
+};
+
+function ThemeSwatch({ id }: { id: Theme }) {
+  const colors = SWATCH[id];
+  return (
+    <span
+      aria-hidden
+      className="grid h-8 w-8 shrink-0 grid-rows-2 gap-0.5 overflow-hidden rounded-md border border-line p-0.5"
+      style={{ background: colors.canvas }}
+      data-swatch={id}
+    >
+      <span className="rounded-sm" style={{ background: colors.surface }} />
+      <span className="flex items-center gap-0.5">
+        <span className="h-full flex-1 rounded-sm" style={{ background: colors.surface }} />
+        <span className="h-full w-1.5 rounded-sm" style={{ background: colors.accent }} />
+      </span>
+    </span>
   );
 }
 
@@ -424,7 +513,7 @@ function McpSection({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-testid="mcp-section">
       {servers.length === 0 && (
         <div className="text-[11px] text-faint">No MCP servers configured.</div>
       )}
@@ -447,15 +536,16 @@ function McpSection({
               {server.tools.length} tools · {server.type}
             </span>
             {server.authUrl !== undefined && (
-              <a
-                href={server.authUrl}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => {
+                  if (server.authUrl !== undefined) openInHarnessBrowser(server.authUrl);
+                }}
                 className="ml-auto whitespace-nowrap font-mono text-[10px] text-accent hover:underline"
                 data-testid={"mcp-sign-in-" + server.name}
               >
                 sign in
-              </a>
+              </button>
             )}
             <button
               type="button"

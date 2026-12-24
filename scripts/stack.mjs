@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * THE-VEL stack: OpenClaw Gateway (routing brain) + the harness, started, checked and stopped together.
+ * Harness-Studio stack: OpenClaw Gateway (routing brain) + the harness, started, checked and stopped together.
  *
  *   npm run stack                      start everything and configure the harness
  *   npm run stack:status               what is running (ports, pids, health, brain ready, harness OpenClaw status)
@@ -287,17 +287,24 @@ async function startGateway(openclawDir) {
   say(`gateway: started (pid ${pid}); logs ${fwd(path.join(stateDir, "gateway.out.log"))} / gateway.err.log`);
 }
 
+// A cold Gateway is slow: on a laptop-sized machine the first /health answer has been seen at 169 s and a full
+// boot with the brain agent at ~10 min (it binds HTTP, then loads plugins, then starts the brain agent). The
+// waits below are generous and can be changed with HARNESS_GATEWAY_WAIT_MS / HARNESS_BRAIN_WAIT_MS.
+const GATEWAY_WAIT_MS = Number(process.env.HARNESS_GATEWAY_WAIT_MS) > 0 ? Number(process.env.HARNESS_GATEWAY_WAIT_MS) : 15 * 60_000;
+const BRAIN_WAIT_MS = Number(process.env.HARNESS_BRAIN_WAIT_MS) > 0 ? Number(process.env.HARNESS_BRAIN_WAIT_MS) : 12 * 60_000;
+const mins = (ms) => Math.round(ms / 60_000);
+
 async function waitGatewayReady() {
   const t0 = Date.now();
   const elapsed = () => Math.round((Date.now() - t0) / 1000) + " s";
   let pause = 1000;
-  say("wait:    Gateway /health (up to 3 min)");
+  say(`wait:    Gateway /health (up to ${mins(GATEWAY_WAIT_MS)} min on a cold start)`);
   while (!(await gatewayHealth())) {
-    if (Date.now() - t0 > 180_000) fail("the Gateway did not answer /health within 3 minutes; see gateway.err.log in " + fwd(stateDir));
+    if (Date.now() - t0 > GATEWAY_WAIT_MS) fail(`the Gateway did not answer /health within ${mins(GATEWAY_WAIT_MS)} minutes; see gateway.err.log in ` + fwd(stateDir) + " (set HARNESS_GATEWAY_WAIT_MS to wait longer)");
     say(`         ...not healthy yet (${elapsed()})`);
     await sleep(pause); pause = Math.min(pause * 1.5, 5000);
   }
-  say(`wait:    Gateway healthy after ${elapsed()}; waiting for the brain agent (up to 3 min; it answers 400 "startup inspection" for about a minute)`);
+  say(`wait:    Gateway healthy after ${elapsed()}; waiting for the brain agent (up to ${mins(BRAIN_WAIT_MS)} min; it answers 400 "startup inspection" while it starts)`);
   const t1 = Date.now();
   pause = 2000;
   for (;;) {
@@ -305,7 +312,7 @@ async function waitGatewayReady() {
     const s = Math.round((Date.now() - t1) / 1000);
     if (p.state === "ready") { say(`wait:    brain agent ready after ${s} s`); return; }
     if (p.state === "auth") fail("brain probe: " + p.detail + ". Stop the Gateway on the port or restore its token file.");
-    if (Date.now() - t1 > 180_000) fail(`the brain agent was not ready within 3 minutes (last: ${p.state}: ${p.detail})`);
+    if (Date.now() - t1 > BRAIN_WAIT_MS) fail(`the brain agent was not ready within ${mins(BRAIN_WAIT_MS)} minutes (last: ${p.state}: ${p.detail}); the harness still routes with rules and your provider key (set HARNESS_BRAIN_WAIT_MS to wait longer)`);
     say(`         ...brain ${p.state} (${s} s): ${p.detail}`);
     await sleep(pause); pause = Math.min(pause * 1.5, 10_000);
   }

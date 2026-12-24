@@ -12,12 +12,14 @@ import { resolveShell } from "../shell.js";
 import { analyzeProjectStack, describeStack } from "../context/project-stack.js";
 import { layoutSection } from "../context/project-layout.js";
 import { describeServices, localServices } from "../context/local-services.js";
-import { DEFAULT_SYSTEM_PROMPT } from "./system-prompt.js";
+import { DEFAULT_SYSTEM_PROMPT, withoutTodoSection } from "./system-prompt.js";
 import { outputStyleSection } from "./output-styles.js";
 import { autoMemorySection } from "../context/auto-memory.js";
+import { projectContextSection, readProjectContext } from "../context/project-context.js";
 import { loadMemoryFile } from "../context/memory-files.js";
 import { loadMemoryHierarchy } from "../context/memory-hierarchy.js";
-import { skillCatalogFromBodies, type SkillBody } from "../skills/skills.js";
+import type { SkillBody } from "../skills/skills.js";
+import { buildSkillCatalogForPrompt } from "../skills/skill-router.js";
 
 export type PromptMode = "default" | "acceptEdits" | "plan" | "explore" | "bypass" | string;
 
@@ -97,6 +99,11 @@ export interface AssemblyOptions {
   mode?: string;
   /** skill catalog bodies (headers advertised per spec 6) */
   skillBodies?: Map<string, SkillBody>;
+  /**
+   * Whether TodoWrite is among the run's tools. The planning guidance is only useful when the model
+   * can act on it; without the tool it would be an instruction the model cannot follow.
+   */
+  hasTodos?: boolean;
   /** final user message appended after skills (used by special modes) */
   extraSections?: string[];
   /** skip the default identity block (tests / custom personas) */
@@ -114,7 +121,7 @@ export interface AssembledPrompt {
 /** Builds the full system prompt for a session/start-of-run. */
 export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
   const sections: string[] = [];
-  if (!opts.omitIdentity) sections.push(DEFAULT_SYSTEM_PROMPT.trimEnd());
+  if (!opts.omitIdentity) sections.push(opts.hasTodos === false ? withoutTodoSection(DEFAULT_SYSTEM_PROMPT) : DEFAULT_SYSTEM_PROMPT.trimEnd());
 
   const mode = opts.mode ?? "default";
   const modeBlock = MODE_INSTRUCTIONS[mode] ?? MODE_INSTRUCTIONS["default"] ?? "";
@@ -135,6 +142,8 @@ export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
   }
   const notes = userDoc.autoMemory === false ? null : autoMemorySection(opts.workspaceRoot, home);
   if (notes !== null) sections.push(notes);
+  const carried = projectContextSection(readProjectContext(opts.workspaceRoot, home));
+  if (carried !== "") sections.push(carried);
   const style = outputStyleSection(userDoc.outputStyle, home);
   if (style !== null) sections.push(style);
 
@@ -154,7 +163,9 @@ export function assembleSystemPrompt(opts: AssemblyOptions): AssembledPrompt {
   const layout = layoutSection(opts.workspaceRoot);
   if (layout !== null) sections.push(layout);
 
-  const skills = opts.skillBodies !== undefined ? skillCatalogFromBodies(opts.skillBodies.values()) : null;
+  // Use skill router to only include relevant skills for the current project
+  const projectStack = analyzeProjectStack(opts.workspaceRoot);
+  const skills = opts.skillBodies !== undefined ? buildSkillCatalogForPrompt(opts.skillBodies.values(), projectStack, opts.workspaceRoot) : null;
   if (skills !== null) {
     sections.push(
       "# Available skills (use the Skill tool with the exact id to load full instructions)\n" + skills,
@@ -171,7 +182,7 @@ export function starterAgentsMd(workspaceRoot: string): string {
   return [
     "# AGENTS.md — " + (path.basename(path.resolve(workspaceRoot)) || "workspace"),
     "",
-    "This file is project memory for THE-VEL agents. Keep it short (aim < 200 lines):",
+    "This file is project memory for Harness-Studio agents. Keep it short (aim < 200 lines):",
     "the whole text is loaded into every session in this workspace.",
     "",
     "## Commands",

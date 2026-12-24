@@ -99,7 +99,7 @@ export interface RoutedTurnFinish {
   rlvr?: RlvrContext;
 }
 
-/** The turn's changes: THE-VEL's own writes (checkpoints) plus what agents changed with their own tools (snapshot comparison). */
+/** The turn's changes: Harness-Studio's own writes (checkpoints) plus what agents changed with their own tools (snapshot comparison). */
 export function turnChanges(own: ChangedFile[], decisions: Decision[]): ChangedFile[] {
   const byPath = new Map<string, ChangedFile>();
   for (const d of decisions) for (const f of d.actedFiles ?? []) byPath.set(f.path, { path: f.path, change: f.change });

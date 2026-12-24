@@ -1,6 +1,6 @@
 # Desktop agents: chatbots and desktop apps as models
 
-THE-VEL reaches desktop chatbots and agent apps (ChatGPT Desktop, Gemini, Microsoft Copilot, Codex desktop, Antigravity, Freebuff,
+Harness-Studio reaches desktop chatbots and agent apps (ChatGPT Desktop, Gemini, Microsoft Copilot, Codex desktop, Antigravity, Freebuff,
 OpenCode desktop, ...) through ONE generic mechanism, the `DESKTOP` transport, next to the CLI ways. There is no per-app code:
 the same driver, the same calibration and the same safety rules work for any app whose window the operating system's accessibility
 API can see. Per-app facts, when there are any, are DATA in `packages/server/src/app-registry.json` (`desktop: {...}`).
@@ -13,7 +13,7 @@ ladder. The old "assisted" note (copy a task in by hand) is still listed as the 
 The harness owns every tool call and every file write. The desktop app only chats:
 
 1. The router gives a granted, connected app a candidate `desktop-text` (`router/models.ts`), handled like the text-command CLI
-   agents: THE-VEL sends the same prompt (`textModePrompt`, plus a line asking for commands inside a fenced code block so the chat
+   agents: Harness-Studio sends the same prompt (`textModePrompt`, plus a line asking for commands inside a fenced code block so the chat
    shows them verbatim), reads the reply, and parses only `<tool_call>` blocks with the existing parser (`cli-text.ts parseReply`).
    The calls then go through the harness permission engine like any other agent's.
 2. The driver (`router/desktop/`) is Windows UI Automation in one persistent PowerShell 5.1 process (`desktop-driver.ps1`,
@@ -44,11 +44,11 @@ The harness owns every tool call and every file write. The desktop app only chat
   terminals, browsers and the shell, and anything not in the registry. (Tests that use a browser window as a fixture pass an explicit
   `unsafeAllowExes`; the app never does.)
 - Password fields (`IsPassword`) are never read, written or listed. A message box that already holds text is never overwritten.
-- Everything read from a chatbot is untrusted data. Only `<tool_call>` blocks in THE-VEL's protocol are parsed; blocks that are the
+- Everything read from a chatbot is untrusted data. Only `<tool_call>` blocks in Harness-Studio's protocol are parsed; blocks that are the
   prompt's own example echoed back are removed first. The driver never clicks anything found in a reply and never follows links.
 - One run at a time over the whole screen (there is a single foreground window), a stop control that aborts and releases, hard
   timeouts, and the clipboard restored.
-- An app whose content UIA cannot see is reported `not inspectable` with the reason. THE-VEL never falls back to blind typing.
+- An app whose content UIA cannot see is reported `not inspectable` with the reason. Harness-Studio never falls back to blind typing.
 - Other platforms: the driver interface is `DesktopDriver` (`driver.ts`). Elsewhere `supported()` says "unsupported on this
   platform" and nothing runs.
 
@@ -60,6 +60,22 @@ sends one harmless probe, `Reply with exactly one word: PONG`; only if it round-
 `GET /api/router/desktop`, `PUT /api/router/desktop/:id {allowed}`, `PUT /api/router/desktop-consent {consent}`,
 `POST /api/router/desktop/:id/connect`, `POST /api/router/desktop/:id/stop`, `POST /api/router/desktop/:id/models` (reads the model picker),
 `DELETE /api/router/desktop/:id/profile`.
+
+A program no registry entry knows is listed when the brain judges it a chat app (`app-judgments.json`), or when the user
+points at it with **Add app by path** (`POST /api/router/scan/add`, kept in `added-app-paths.json`). A path the user added is
+offered whatever its name says — a folder is looked into for its one program — and it stays switched off until the user
+allows it, like every other app. This is how an app that is not on any list at all (a small chat client, a new agent) can
+still be routed to without Harness-Studio guessing.
+
+The router asks for one look before it ranks desktop apps (1.5 s at most, never in tests): what is running is read from the
+process list, not from windows, so an app that is already open is preferred over one the prompt would have to start and wait
+for. An app whose last run failed is left alone for 15 minutes (`ON_DEMAND_RETRY_MS`) instead of being opened again by the
+next prompt; a user's Stop is not counted as a failure. A prompt that picks an app with no profile opens and connects it
+inside a 25 s budget (`CONNECT_FOR_PROMPT_MS`), so one slow window cannot hold the whole turn.
+
+The send control is found by name ("Send", "Send message"), and failing that only as an icon at the right end of the message
+box or right under it (`heuristics.ts`): a wide labelled toolbar button ("Plugins", "Search", a model picker) is never pressed.
+When the button a profile remembers has gone (an app update), the first current candidate is used instead of failing.
 
 ## Profiles
 

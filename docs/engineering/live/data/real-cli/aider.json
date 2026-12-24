@@ -54,7 +54,7 @@
     "handshakeOk": true,
     "hasUsableQuota": true,
     "answeredModel": "qwen3.5-4b",
-    "note": "Its other ways failed; pointed at the local endpoint http://127.0.0.1:8089/v1 a real task was answered in 69s and the endpoint's request counter moved (1): it uses the local model. THE-VEL runs its commands.",
+    "note": "Its other ways failed; pointed at the local endpoint http://127.0.0.1:8089/v1 a real task was answered in 69s and the endpoint's request counter moved (1): it uses the local model. Harness-Studio runs its commands.",
     "tried": [
       {
         "way": "no read-only mode · <tool_call> text · prompt inline",

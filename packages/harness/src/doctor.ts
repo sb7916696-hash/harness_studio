@@ -136,7 +136,7 @@ async function checkPort(): Promise<void> {
   soft(
     "port 4747",
     true, // busy is not a failure: the app may already be running
-    free ? "127.0.0.1:4747 free" : "127.0.0.1:4747 in use (THE-VEL may already be running)",
+    free ? "127.0.0.1:4747 free" : "127.0.0.1:4747 in use (Harness-Studio may already be running)",
   );
 }
 
@@ -180,7 +180,7 @@ function printSection(title: string, results: CheckResult[]): void {
 
 /** Runs every check and returns the process exit code (0 = no hard failures). */
 export async function runDoctor(): Promise<number> {
-  console.log(`THE-VEL doctor — v${version}`);
+  console.log(`Harness-Studio doctor — v${version}`);
   console.log(`node ${process.versions.node} · ${process.platform} ${process.arch} · ${process.cwd()}`);
   console.log("");
 

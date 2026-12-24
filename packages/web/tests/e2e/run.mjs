@@ -283,7 +283,7 @@ async function run(page, { workspace, apiPort, webUrl, sessionId, fixtureUrl }) 
       "seeded session title",
     );
     await visible(page.locator('[data-testid="session-rail"]'), "session rail");
-    await visible(page.locator('[data-testid="inspector"]'), "inspector");
+    await visible(page.locator('[data-testid="usage-pill"]'), "usage pill");
   });
 
   /* 2 ── provider / model selection --------------------------------------- */
@@ -519,14 +519,13 @@ async function run(page, { workspace, apiPort, webUrl, sessionId, fixtureUrl }) 
     assert(onDisk.includes("return 42;"), "src/alpha.ts was not edited on disk");
     assert(!onDisk.includes("return 1;"), "src/alpha.ts still contains the old return value");
 
-    // The inspector must list the touched file.
-    await page.locator('[data-testid="inspector-tab-files"]').click();
-    const filesPanel = page.locator('[data-testid="files-panel"]');
-    await visible(filesPanel, "files panel");
-    assert((await textOf(filesPanel)).includes("alpha.ts"), "files panel does not list alpha.ts");
-    await page.locator('[data-testid="inspector-tab-todos"]').click();
+    // The context panel opens from the usage pill and lists the plan this turn produced.
+    await page.locator('[data-testid="usage-pill"]').click();
+    const contextPanel = page.locator('[data-testid="inspector"]');
+    await visible(contextPanel, "context panel");
+    assert((await textOf(contextPanel)).includes("Context window"), "context panel has no context-window section");
     assert(
-      (await page.locator('[data-testid="todo-item"][data-status="completed"]').count()) >= 1,
+      (await contextPanel.locator('[data-testid="todo-item"][data-status="completed"]').count()) >= 1,
       "no completed todo survived the turn",
     );
   });
@@ -558,10 +557,13 @@ async function run(page, { workspace, apiPort, webUrl, sessionId, fixtureUrl }) 
     await page.locator('[data-testid="browser-pick"]').click();
     await visible(page.locator('[data-testid="browser-pick-hint"]'), "picker hint");
 
-    // The fixture button occupies (100,120)-(320,184) in the 1280×800 viewport.
+    // The fixture button occupies (100,120)-(320,184) in CSS pixels; map using the active browser viewport size.
+    const bStatus = await (await fetch("http://127.0.0.1:" + apiPort + "/api/browser")).json();
+    const viewW = bStatus.width || 1280;
+    const viewH = bStatus.height || 800;
     const box = await frame.boundingBox();
     assert(box !== null, "browser screenshot has no layout box");
-    await page.mouse.click(box.x + (210 / 1280) * box.width, box.y + (152 / 800) * box.height);
+    await page.mouse.click(box.x + (210 / viewW) * box.width, box.y + (152 / viewH) * box.height);
 
     const card = page.locator('[data-testid="browser-selection-card"]');
     await visible(card, "selection card");
@@ -733,7 +735,7 @@ async function main() {
     await openWorkAsItAppears(page);
     page.on("pageerror", (error) => pageErrors.push(error.message));
 
-    console.log("THE-VEL Phase 7 E2E");
+    console.log("Harness-Studio Phase 7 E2E");
     console.log("  workspace   " + workspace);
     console.log("  api         http://127.0.0.1:" + apiPort);
     console.log("  web         " + webUrl);

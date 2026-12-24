@@ -4,7 +4,7 @@
  * implements it, and the router, the bridge and the UI only talk to this.
  *
  * Words used: a SESSION is one conversation with the app made for one task (a fresh CLI session or a new chat); a MODEL is a model the
- * app lets the user choose; EFFORT is the app's thinking / reasoning setting; the BRIDGE is THE-VEL standing between the task and an
+ * app lets the user choose; EFFORT is the app's thinking / reasoning setting; the BRIDGE is Harness-Studio standing between the task and an
  * app that cannot reach something itself: it supplies files and context and runs the tools the app asks for.
  */
 
@@ -18,7 +18,7 @@ export interface AppCapabilities {
   web: boolean;
   /** Accepts images. */
   images: boolean;
-  /** Can call tools in the structured way (function calling), not only in THE-VEL's `<tool_call>` text form. */
+  /** Can call tools in the structured way (function calling), not only in Harness-Studio's `<tool_call>` text form. */
   structuredTools: boolean;
   /** The longest message the app takes in one go, in characters; null when unknown or not limited. */
   maxInputChars: number | null;

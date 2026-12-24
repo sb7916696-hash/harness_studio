@@ -1,7 +1,7 @@
 # Existing architecture audit (VCI BRAIN, Phase 0)
 
-UNIVERSAL-HARNESS is this repository. Its code, configuration and older documents still say
-"THE-VEL"; the rename is planned in `VCI_BRAIN_INTEGRATION_PLAN.md` §6 and has not been done.
+Harness-Studio is this repository. Its code, configuration and older documents still say
+"Harness-Studio"; the rename is planned in `VCI_BRAIN_INTEGRATION_PLAN.md` §6 and has not been done.
 
 Audited on 2026-11-12, branch `vci-brain-audit`, cut from `router-cli-connection-hardening` at commit
 `9d8425b` (clean working tree, nothing of the user's was uncommitted). Everything here comes from
@@ -118,7 +118,7 @@ Permission engine with modes and a path guard, workspace trust by fingerprint, h
 keyring or AES-256-GCM file), redaction of logs and SSE, SSRF guard on fetches, sanitized child
 environments, loopback binding with Host and Origin checks, checkpoints and revert, snapshot and
 diff for any agent allowed to edit files. The router's agents are read-only brains by default:
-THE-VEL runs every tool.
+Harness-Studio runs every tool.
 
 ## 8. What was changed in this phase
 

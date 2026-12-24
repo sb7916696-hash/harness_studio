@@ -9,22 +9,25 @@ import { groupWork, workAnchors, type ThinkingPart, type ToolPart, type Transcri
 import { useApp } from "../store/app";
 import { useSession } from "../store/session";
 import { ActivityGlyph } from "./ActivityGlyph";
+import { HomeHero, PreparingSession } from "./HomeHero";
 import { ToolCard } from "./ToolCard";
 import { Icon } from "./icons";
-import { Badge, EmptyState, Skeleton } from "./primitives";
+import { Badge, Skeleton } from "./primitives";
 import { Markdown } from "./Markdown";
 
 export function SessionStream() {
   const parts = useSession((s) => s.parts);
-  const detail = useSession((s) => s.detail);
   const loading = useSession((s) => s.loading);
   const error = useSession((s) => s.error);
   const workspace = useApp((s) => s.workspace);
   const density = useApp((s) => s.density);
+  const sessionCreating = useApp((s) => s.sessionCreating);
   const scroller = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   /** Work lines the user opened, by their steps' lasting ids. */
   const [openWork, setOpenWork] = useState<ReadonlySet<string>>(() => new Set());
+
+  const empty = !loading && parts.length === 0 && error === null && !sessionCreating;
 
   const lastPart = parts[parts.length - 1];
   const tailKey =
@@ -50,67 +53,64 @@ export function SessionStream() {
     <div
       ref={scroller}
       onScroll={onScroll}
-      className="hs-scroll min-h-0 flex-1 overflow-y-auto"
+      className="hs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto"
       data-testid="session-stream"
       aria-live="polite"
       aria-relevant="additions text"
     >
-      <div
-        className={
-          "mx-auto flex w-full max-w-[860px] flex-col gap-2 px-4 " +
-          (density === "comfortable" ? "py-4" : "py-3")
-        }
-      >
-        {loading && (
-          <div className="py-8">
-            <Skeleton label="loading session…" rows={6} testId="session-skeleton" />
-          </div>
-        )}
+      {sessionCreating ? (
+        <PreparingSession />
+      ) : empty ? (
+        <HomeHero />
+      ) : (
+        <div
+          className={
+            "mx-auto flex w-full max-w-[860px] flex-col gap-2 px-4 " +
+            (density === "comfortable" ? "py-4" : "py-3")
+          }
+        >
+          {loading && (
+            <div className="py-8">
+              <Skeleton label="loading session…" rows={6} testId="session-skeleton" />
+            </div>
+          )}
 
-        {error !== null && (
-          <div className="rounded-md border border-danger/40 bg-surface px-2 py-1.5 text-[12px] text-danger">
-            {error}
-          </div>
-        )}
+          {error !== null && (
+            <div className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger/40 bg-surface px-2 py-1.5 font-mono text-[12px] leading-5 text-danger">
+              {error}
+            </div>
+          )}
 
-        {!loading && parts.length === 0 && error === null && (
-          <div className="py-10">
-            <EmptyState
-              text={detail?.title ?? "New session"}
-              hint="Ask for a change, paste context, or type / for commands and @ for files."
-            />
-          </div>
-        )}
+          {(() => {
+            const items = groupWork(parts);
+            return items.map((item, index) =>
+              item.kind === "part" ? (
+                <PartView key={item.part.id} part={item.part} workspace={workspace?.path ?? null} />
+              ) : (
+                <WorkGroup
+                  key={item.id}
+                  parts={item.parts}
+                  live={index === items.length - 1}
+                  workspace={workspace?.path ?? null}
+                  open={workAnchors(item.parts).some((anchor) => openWork.has(anchor))}
+                  onToggle={(open) =>
+                    setOpenWork((current) => {
+                      const next = new Set(current);
+                      for (const anchor of workAnchors(item.parts)) {
+                        if (open) next.add(anchor);
+                        else next.delete(anchor);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              ),
+            );
+          })()}
 
-        {(() => {
-          const items = groupWork(parts);
-          return items.map((item, index) =>
-            item.kind === "part" ? (
-              <PartView key={item.part.id} part={item.part} workspace={workspace?.path ?? null} />
-            ) : (
-              <WorkGroup
-                key={item.id}
-                parts={item.parts}
-                live={index === items.length - 1}
-                workspace={workspace?.path ?? null}
-                open={workAnchors(item.parts).some((anchor) => openWork.has(anchor))}
-                onToggle={(open) =>
-                  setOpenWork((current) => {
-                    const next = new Set(current);
-                    for (const anchor of workAnchors(item.parts)) {
-                      if (open) next.add(anchor);
-                      else next.delete(anchor);
-                    }
-                    return next;
-                  })
-                }
-              />
-            ),
-          );
-        })()}
-
-        <div className="h-2" />
-      </div>
+          <div className="h-2" />
+        </div>
+      )}
     </div>
   );
 }
@@ -136,14 +136,14 @@ function PartView({ part, workspace }: { part: TranscriptPart; workspace: string
           className={
             "rounded-sm border px-2 py-1 font-mono text-[11px] " +
             (part.tone === "error"
-              ? "border-danger/30 bg-surface text-danger"
+              ? "max-h-80 overflow-auto border-danger/30 bg-surface leading-5 text-danger"
               : part.tone === "warn"
                 ? "border-warn/30 bg-surface text-warn"
                 : "border-line bg-surface text-muted")
           }
           data-hs-part="notice"
         >
-          <span className="whitespace-pre-wrap">{part.text}</span>
+          <span className="whitespace-pre-wrap break-words">{part.text}</span>
         </div>
       );
     default:

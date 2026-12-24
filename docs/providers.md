@@ -223,7 +223,7 @@ opencode-zen. Harness Studio compiles six of them as native adapters
 (`anthropic`, `openai`, `gemini`, `openrouter`, `zai`, `ollama`) and maps the rest
 to the `openai-compat` adapter through `.harness/settings.json → customProviders`
 (google, deepseek, groq, xai, moonshot, minimax, cerebras, nvidia, lmstudio,
-llama.cpp, opencode-zen).
+llama.cpp, opencode).
 
 Live import rules:
 

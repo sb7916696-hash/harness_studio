@@ -18,7 +18,7 @@ const BASE = "https://openrouter.ai/api/v1";
 const KEY_ID = "provider:openrouter";
 
 function headers(key: string): Record<string, string> {
-  return { authorization: `Bearer ${key}`, "x-title": "THE-VEL" };
+  return { authorization: `Bearer ${key}`, "x-title": "Harness-Studio" };
 }
 
 export class OpenRouterAdapter implements ProviderAdapter {

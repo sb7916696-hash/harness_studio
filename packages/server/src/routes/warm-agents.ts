@@ -79,7 +79,7 @@ export interface WarmDeps {
   live: () => string[];
   /** `agent/model` of the last answer. */
   lastKey: () => string | null;
-  /** Every agent id THE-VEL knows a connection for (to tell an agent from a direct provider). */
+  /** Every agent id Harness-Studio knows a connection for (to tell an agent from a direct provider). */
   isAgent: (id: string) => boolean;
   ranked: () => Promise<string[]>;
   near: (agentId: string, modelKey: string | null) => string | null;

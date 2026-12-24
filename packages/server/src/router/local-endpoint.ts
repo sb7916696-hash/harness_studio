@@ -114,7 +114,7 @@ export function llamaBaseUrlFromConfig(text: string): string | null {
 
 /**
  * Finds the local OpenAI-compatible endpoint the harness manages and checks that it answers. Order: HARNESS_LOCAL_ENDPOINT, the stack
- * config's `llama-cpp` provider, the stack's documented address. Loopback only. THE-VEL does not start it here: when nothing answers
+ * config's `llama-cpp` provider, the stack's documented address. Loopback only. Harness-Studio does not start it here: when nothing answers
  * the result is `endpoint: null` and the reason says so.
  */
 export async function resolveLocalEndpoint(src: EndpointSources = {}): Promise<EndpointLookup> {

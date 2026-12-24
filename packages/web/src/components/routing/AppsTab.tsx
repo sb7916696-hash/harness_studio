@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ModelPoolView, RouterView } from "@harness-studio/shared";
 import { api } from "../../lib/api";
+import { askConfirm } from "../../lib/confirm";
 import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
@@ -19,10 +20,18 @@ const STATUS_TONE: Record<ScannedApp["status"], "ok" | "accent" | "warn" | "neut
 };
 const WAY_TONE: Record<string, string> = { ok: "text-ok", failed: "text-danger", "not tried": "text-muted", "not available": "text-faint" };
 
-export function ScanPanel({ view, onScan, onConnectAll, onChanged }: { view: RouterView; onScan: () => void; onConnectAll: () => void; onChanged: () => void }) {
+export function ScanPanel({ view, onScan, onChanged }: { view: RouterView; onScan: () => void; onChanged: () => void }) {
   const { scan } = view;
   const toastNow = useApp((s) => s.toastNow);
   const [addPath, setAddPath] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const connectAll = () => {
+    setConnecting(true);
+    void api.connectAllMcpApps()
+      .then((r) => { toastNow(r.text, "info"); onChanged(); })
+      .catch((e: unknown) => toastNow(errorText(e), "error"))
+      .finally(() => setConnecting(false));
+  };
   const percent = scan.total === 0 ? 0 : Math.round((scan.done / scan.total) * 100);
   const counts = scan.apps.reduce<Record<string, number>>((acc, app) => ({ ...acc, [app.status]: (acc[app.status] ?? 0) + 1 }), {});
   const test = (id: string) => void api.testScannedApp(id).then(onChanged).catch((e: unknown) => toastNow(errorText(e), "error"));
@@ -68,14 +77,14 @@ export function ScanPanel({ view, onScan, onConnectAll, onChanged }: { view: Rou
       </div>
       {scan.mcpApps.some((m) => m.present) && (
         <div className="mt-1 flex items-center gap-1.5">
-          <span className="text-[11px] text-muted">Apps that can call UNIVERSAL-HARNESS over MCP</span>
-          <button type="button" className={BUTTON + " ml-auto"} onClick={onConnectAll} data-testid="router-connect-all">Connect all</button>
+          <span className="text-[11px] text-muted">Apps that can call Harness-Studio over MCP</span>
+          <button type="button" className={BUTTON + " ml-auto"} onClick={connectAll} disabled={connecting} data-testid="router-connect-all">{connecting ? "Connecting…" : "Connect all"}</button>
         </div>
       )}
       {scan.mcpApps.filter((m) => m.present).map((m) => (
         <div key={m.id} className="flex items-center gap-1.5 px-1.5 text-[11px]" data-testid={"router-mcp-" + m.id}>
           <span className="text-fg">{m.name}</span>
-          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "UNIVERSAL-HARNESS added" : "not added"}</Badge>
+          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "Harness-Studio added" : "not added"}</Badge>
           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-faint" title={m.file}>{m.file}</span>
         </div>
       ))}
@@ -107,7 +116,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="mt-0.5 text-[11px] text-muted">
         <span className="font-mono text-[10px] text-faint">{app.reasonCode}</span> {app.humanReason}
       </div>
-      {/* Fix hints are not shown: UNIVERSAL-HARNESS retries by itself instead of handing the user a to-do.
+      {/* Fix hints are not shown: Harness-Studio retries by itself instead of handing the user a to-do.
       {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
       {app.handshake !== undefined && (
         <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-danger")}>
@@ -244,7 +253,13 @@ function PoolAgentHeader({ agent, total, counts, act }: { agent: PoolAgentView; 
               type="button"
               className={BUTTON}
               onClick={() => {
-                if (window.confirm("Test one paid model per provider for " + agent.name + ", and use paid models once one works? Each test is a tiny request, but it is billed.")) act(api.allowPaidModels(agent.agentId, true));
+                void askConfirm({
+                  title: "Check paid access?",
+                  message: "Test one paid model per provider for " + agent.name + ", and use paid models once one works? Each test is a tiny request, but it is billed.",
+                  confirmLabel: "Check paid access",
+                }).then((ok) => {
+                  if (ok) act(api.allowPaidModels(agent.agentId, true));
+                });
               }}
               data-testid={"router-pool-paid-" + agent.agentId}
             >
@@ -318,7 +333,7 @@ export function LevelControl({ modelKey, modelId, level, basis, score }: { model
 export function AppsTab({ view, onScan, onChanged }: { view: RouterView; onScan: () => void; onChanged: () => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={onChanged} onScan={onScan} onConnectAll={() => undefined} />
+      <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={onChanged} onScan={onScan} />
       <DesktopPanel />
     </div>
   );

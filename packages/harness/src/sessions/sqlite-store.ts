@@ -161,7 +161,7 @@ export interface InvocationRow {
   inputTokens?: number;
   outputTokens?: number;
   usageSource: "provider" | "agent_report" | "estimated" | "unknown";
-  /** THE-VEL's own estimate of what it sent, kept apart from the reported count. */
+  /** Harness-Studio's own estimate of what it sent, kept apart from the reported count. */
   estimatedInputTokens?: number;
   success: boolean;
   errorKind?: string;

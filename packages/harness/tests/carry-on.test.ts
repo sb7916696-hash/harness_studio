@@ -1,6 +1,6 @@
 /** A turn does not end on a command written as text or a task left half done; installed servers are named to the model. */
 import { describe, expect, it } from "vitest";
-import { announcesAction, commandsInText, holdsUnreadCommand, waitsForUser } from "../src/loop/text-commands.js";
+import { announcesAction, asksUser, commandsInText, filesAskedFor, holdsUnreadCommand, waitsForUser } from "../src/loop/text-commands.js";
 import { describeServices, parseServices } from "../src/context/local-services.js";
 import { selfProtectRefusal } from "../src/tools/self-protect.js";
 
@@ -78,5 +78,26 @@ describe("servers installed on this computer", () => {
     expect(said).not.toContain("my.ini");
     expect(describeServices([])).toEqual([]);
     expect(parseServices("not json")).toEqual([]);
+  });
+});
+
+describe("the files a request asks for", () => {
+  it("are read as written, without libraries, addresses or versions", () => {
+    expect(filesAskedFor("Build a tracker with plain Node.js 22.1:\n- src/store.js: a class ({ id }) in a JSON file\n- public/index.html, public/style.css, public/app.js\n- test/store.test.js\n- package.json with scripts, and a short README.md. See https://example.com/a.html"))
+      .toEqual(["src/store.js", "public/index.html", "public/style.css", "public/app.js", "test/store.test.js", "package.json", "README.md"]);
+  });
+
+  it("are none for a question or for work that makes nothing", () => {
+    expect(filesAskedFor("How do I create src/store.js?")).toEqual([]);
+    expect(filesAskedFor("Read notes.md and tell me what it says")).toEqual([]);
+  });
+});
+
+describe("whether a reply asks the user for something", () => {
+  it("looks at what it says at the end, not at code in it", () => {
+    expect(asksUser("```js\nthrow new Error('cannot read it');\n```\nAll files are complete. I could not run `npm test` myself.")).toBe(false);
+    expect(asksUser("Please provide the database password.")).toBe(true);
+    expect(asksUser("I cannot create these files without your key.")).toBe(true);
+    expect(asksUser("Which port should it use?")).toBe(true);
   });
 });

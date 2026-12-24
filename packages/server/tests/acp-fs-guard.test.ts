@@ -1,6 +1,6 @@
 /**
- * ACP client guard rails (regression for the file and permission requests an ACP agent sends to THE-VEL).
- * A stand-in agent, written to a temp folder by this test, asks THE-VEL to read and write files and to run
+ * ACP client guard rails (regression for the file and permission requests an ACP agent sends to Harness-Studio).
+ * A stand-in agent, written to a temp folder by this test, asks Harness-Studio to read and write files and to run
  * a tool. Checked: paths that climb out of the workspace or are absolute outside it are refused for both
  * reads and writes, nothing is written outside, a read-only session refuses every write, an edit session
  * writes inside only, and permission kinds above the session's access level are refused.

@@ -94,7 +94,7 @@ export class EncryptedFileStore implements SecretStore {
     }
     const buf = fs.readFileSync(this.file);
     if (buf.length < MAGIC.length + 1 + SALT_LEN + IV_LEN + TAG_LEN || !buf.subarray(0, MAGIC.length).equals(MAGIC)) {
-      throw new VaultLockedError("vault.enc is corrupt or not a THE-VEL vault file");
+      throw new VaultLockedError("vault.enc is corrupt or not a Harness-Studio vault file");
     }
     const version = buf[MAGIC.length];
     if (version !== VERSION) throw new VaultLockedError(`vault.enc version ${version} is not supported`);

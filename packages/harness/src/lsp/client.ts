@@ -117,6 +117,21 @@ export class LspUnavailableError extends Error {
   }
 }
 
+/** The program and arguments that really start `command`: on Windows a script needs cmd.exe in front, a program does not. */
+export function startable(command: string, args: string[]): [string, string[], boolean?] {
+  if (process.platform !== "win32" || /\.exe$/i.test(command)) return [command, args];
+  const folders = path.isAbsolute(command) || /[\\/]/.test(command) ? [""] : (process.env.PATH ?? "").split(path.delimiter).filter((d) => d !== "");
+  for (const dir of folders) {
+    for (const ext of ["", ".exe", ".cmd", ".bat"]) {
+      if (ext === "" && !/\.(cmd|bat)$/i.test(command)) continue;
+      const file = path.join(dir, command + ext);
+      if (!fs.existsSync(file)) continue;
+      return /\.(cmd|bat)$/i.test(file) ? [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", "\"" + [file, ...args].map((a) => "\"" + a.replace(/"/g, "") + "\"").join(" ") + "\""], true] : [file, args];
+    }
+  }
+  return [command, args];
+}
+
 export class LanguageClient {
   private readonly options: LanguageClientOptions;
   private child: ChildProcess | null = null;
@@ -144,11 +159,14 @@ export class LanguageClient {
 
   async start(timeoutMs = 20_000): Promise<void> {
     if (this.initialized) return;
-    const child = spawn(this.options.command, this.options.args, {
+    // npm installs a server on Windows as a .cmd file, which cannot be started directly.
+    const [command, args, verbatim] = startable(this.options.command, this.options.args);
+    const child = spawn(command, args, {
       cwd: this.options.cwd,
       env: { ...process.env, ...this.options.env },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      ...(verbatim === true ? { windowsVerbatimArguments: true } : {}),
     });
     this.child = child;
     child.stdout?.on("data", (chunk: Buffer) => {
@@ -181,7 +199,7 @@ export class LanguageClient {
     const root = pathToFileURL(path.resolve(this.options.cwd)).href;
     const initialize = this.request<unknown>("initialize", {
       processId: process.pid,
-      clientInfo: { name: "THE-VEL", version },
+      clientInfo: { name: "Harness-Studio", version },
       rootUri: root,
       rootPath: path.resolve(this.options.cwd),
       workspaceFolders: [{ uri: root, name: path.basename(path.resolve(this.options.cwd)) }],
@@ -293,6 +311,8 @@ export class LanguageClient {
     } else if (existing.text !== text) {
       const version = existing.version + 1;
       this.documents.set(uri, { uri, version, text });
+      // What was wrong with the text before says nothing about this one.
+      this.diagnostics.delete(uri);
       this.notify("textDocument/didChange", {
         textDocument: { uri, version },
         contentChanges: [{ text }],

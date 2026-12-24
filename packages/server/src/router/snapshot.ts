@@ -3,7 +3,7 @@
  * and the true list of what changed afterwards.
  *
  * Why: on 2026-11-07 a CLI agent given a task with its own tools deleted the user's project files,
- * and THE-VEL then said "nothing on your computer changed". A CLI's own edits skip THE-VEL's
+ * and Harness-Studio then said "nothing on your computer changed". A CLI's own edits skip Harness-Studio's
  * per-call checkpoints, so the whole folder is copied first, and the report after the run is
  * made by comparing the folder with that copy, never written as a stock sentence.
  *
@@ -156,9 +156,9 @@ export function loadSnapshot(dir: string): Snapshot {
 export function describeChanges(who: string, snap: Snapshot, diff: FolderDiff): string {
   const total = diff.added.length + diff.removed.length + diff.modified.length;
   const list = (label: string, items: string[]) => (items.length === 0 ? [] : [label + " (" + items.length + "): " + items.slice(0, 15).join(", ") + (items.length > 15 ? ", …" : "")]);
-  if (total === 0) return "THE-VEL compared the folder with the copy taken before " + who + " ran: no file was added, removed or changed.";
+  if (total === 0) return "Harness-Studio compared the folder with the copy taken before " + who + " ran: no file was added, removed or changed.";
   return [
-    "THE-VEL compared the folder with the copy taken before " + who + " ran (snapshot " + snap.id + "):",
+    "Harness-Studio compared the folder with the copy taken before " + who + " ran (snapshot " + snap.id + "):",
     ...list("Added", diff.added),
     ...list("Removed", diff.removed),
     ...list("Changed", diff.modified),

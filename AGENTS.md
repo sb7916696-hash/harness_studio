@@ -1,11 +1,11 @@
-# AGENTS.md — THE-VEL
+# AGENTS.md — Harness-Studio
 
 Project context for AI sessions in this workspace. Loaded automatically by the
 harness at session start (see `packages/harness/src/context/memory-files.ts`).
 
 ## What this repo is
 
-THE-VEL is a local, provider-neutral coding-agent harness:
+Harness-Studio is a local, provider-neutral coding-agent harness:
 
 - `packages/harness` — agent loop, tools, skills, subagents, plugins, MCP client, CLI (`thevel`)
 - `packages/providers` — provider adapters + model catalog (`src/models.json`)
@@ -25,7 +25,7 @@ Native adapters (compiled in): `anthropic`, `openai`, `gemini`, `openrouter`,
 
 Custom OpenAI-compatible gateways are declared in `.harness/settings.json`
 (`customProviders`): google, deepseek, groq, xai, moonshot, minimax, cerebras,
-nvidia, lmstudio, llama.cpp, opencode-zen.
+nvidia, lmstudio, llama.cpp, opencode (reuses the stored OpenCode Zen key).
 
 Rules:
 
@@ -90,7 +90,7 @@ npx thevel             # interactive CLI in this workspace
 
 ## Naming
 
-The product name is THE-VEL. These internal names stay as they are, because
+The product name is Harness-Studio. These internal names stay as they are, because
 changing them would orphan saved keys and sessions or break configs:
 the `HarnessStudio` keyring service, `.harness/`, `HARNESS_*` variables, and the
 `@harness-studio/*` package scope.

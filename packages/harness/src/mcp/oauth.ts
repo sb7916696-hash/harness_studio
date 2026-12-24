@@ -1,6 +1,6 @@
 /**
  * Sign-in for remote MCP servers (OAuth with PKCE, through the MCP SDK). The user
- * signs in on the service's own page; THE-VEL only ever sees the tokens it gets
+ * signs in on the service's own page; Harness-Studio only ever sees the tokens it gets
  * back, and those live in the vault, never in a settings file.
  */
 import { randomBytes } from "node:crypto";
@@ -42,7 +42,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: "THE-VEL",
+      client_name: "Harness-Studio",
       redirect_uris: [this.redirect],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

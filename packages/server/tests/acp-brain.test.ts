@@ -1,6 +1,6 @@
 /**
- * A CLI agent as THE-VEL's brain over one live ACP session, with a stand-in agent (no real CLI):
- * its own command is refused, THE-VEL gets the command instead, the session stays alive between
+ * A CLI agent as Harness-Studio's brain over one live ACP session, with a stand-in agent (no real CLI):
+ * its own command is refused, Harness-Studio gets the command instead, the session stays alive between
  * steps, and the second step sends only what is new.
  */
 import fs from "node:fs";
@@ -24,10 +24,10 @@ async function collect(stream: AsyncIterable<ProviderEvent>): Promise<ProviderEv
 
 const tools = [{ name: "Bash", description: "Run a command", parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } as never }];
 
-describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
-  it("refuses the agent's own command, gets it as a THE-VEL command, and keeps the session", async () => {
+describe("a CLI agent as Harness-Studio's brain over one live ACP session", () => {
+  it("refuses the agent's own command, gets it as a Harness-Studio command, and keeps the session", async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));
-    const req1: HarnessModelRequest = { model: "m", system: "You are THE-VEL.", tools, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text: "clear the folder" }] }] };
+    const req1: HarnessModelRequest = { model: "m", system: "You are Harness-Studio.", tools, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text: "clear the folder" }] }] };
     const first = await collect(acpBrainStream("chat-1", "fake", null, req1, cwd, new AbortController().signal));
     // Who answered: the agent reports its model over ACP.
     expect(first.find((e) => e.type === "answered-by")).toMatchObject({ appId: "fake", modelId: "fake-model", transport: "CLI-ACP", modelSource: "reported" });
@@ -35,12 +35,12 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     const thinking = first.filter((e) => e.type === "thinking-delta").map((e) => (e as { text: string }).text).join("");
     expect(thinking).toContain("Planning the change.");
     expect(thinking).toContain("Refused rm -rf old");
-    // The same command comes to THE-VEL to run with its own tools.
+    // The same command comes to Harness-Studio to run with its own tools.
     const call = first.find((e) => e.type === "tool-call") as { name: string; argsDelta: string } | undefined;
     expect(call?.name).toBe("Bash");
     expect(JSON.parse(call!.argsDelta)).toEqual({ command: "rm -rf old" });
 
-    // Step 2: THE-VEL ran it and sends the result; only that goes to the agent, in the same process.
+    // Step 2: Harness-Studio ran it and sends the result; only that goes to the agent, in the same process.
     const req2: HarnessModelRequest = {
       ...req1,
       messages: [
@@ -56,12 +56,12 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     expect(lines.find((l) => l.permission !== undefined)?.permission).toBe("no");
     expect(prompts.map((p) => p.prompt)).toEqual([1, 2]);
     expect(new Set(prompts.map((p) => p.pid)).size).toBe(1);
-    expect(prompts[0]!.text).toContain("You are THE-VEL.");
-    expect(prompts[1]!.text).not.toContain("You are THE-VEL.");
+    expect(prompts[0]!.text).toContain("You are Harness-Studio.");
+    expect(prompts[1]!.text).not.toContain("You are Harness-Studio.");
     expect(prompts[1]!.text).toContain("RESULT (ok): removed old/");
   }, 60_000);
 
-  it("refuses a change the agent makes with its own tool, and runs it as THE-VEL's command instead", async () => {
+  it("refuses a change the agent makes with its own tool, and runs it as Harness-Studio's command instead", async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-own-"));
     const write = [{ name: "Write", description: "Write a file", parameters: { type: "object", properties: { file_path: { type: "string" }, content: { type: "string" } } } as never }];
     const ask = (text: string, offered = write): HarnessModelRequest => ({ model: "m", system: "", tools: offered, messages: [{ id: "u1", role: "user", blocks: [{ kind: "text", text }] }] });
@@ -109,7 +109,7 @@ describe("a CLI agent as THE-VEL's brain over one live ACP session", () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "acp-cwd-"));
     const req: HarnessModelRequest = {
       model: "m",
-      system: "You are THE-VEL.",
+      system: "You are Harness-Studio.",
       tools: [{ name: "Edit", description: "Edit a file", parameters: { type: "object", properties: { file_path: { type: "string" } } } as never }],
       messages: [
         { id: "u1", role: "user", blocks: [{ kind: "text", text: "fix stats" }] },

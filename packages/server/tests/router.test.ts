@@ -27,8 +27,8 @@ const AGENTS: FoundCliAgent[] = [
 type Script = (req: RunRequest, way: Transport) => Chunk[];
 const answer = (text: string): Chunk[] => [{ type: "text", text }, { type: "exit", code: 0, stderr: "" }];
 
-async function setup(script: Script = (req) => answer("done by " + req.agentId + "/" + req.model)) {
-  const pool = new ModelPool(null, { locate: async () => "C:/fake.exe", version: async () => "1", list: async (agentId) => LISTS[agentId] ?? [] });
+async function setup(script: Script = (req) => answer("done by " + req.agentId + "/" + req.model), opts: { now?: () => number } = {}) {
+  const pool = new ModelPool(null, { locate: async () => "C:/fake.exe", version: async () => "1", list: async (agentId) => LISTS[agentId] ?? [], ...(opts.now !== undefined ? { now: opts.now } : {}) });
   pool.setBudget({ autoVerify: false });
   await pool.refresh(Object.keys(LISTS));
   const calls: string[] = [];
@@ -36,7 +36,7 @@ async function setup(script: Script = (req) => answer("done by " + req.agentId +
     calls.push(way + ":" + req.agentId + "/" + req.model);
     for (const c of script(req, way)) yield c;
   };
-  const router = new Router(pool, { agents: async () => AGENTS, runners: { acp: runner("acp"), headless: runner("headless"), worker: runner("worker") } });
+  const router = new Router(pool, { agents: async () => AGENTS, runners: { acp: runner("acp"), headless: runner("headless"), worker: runner("worker") }, ...(opts.now !== undefined ? { now: opts.now } : {}) });
   return { pool, router, calls };
 }
 
@@ -193,16 +193,33 @@ describe("the router", () => {
     expect((await ask(router, user("build a todo app"))).at(-1)).toMatchObject({ type: "error", error: { detail: expect.stringMatching(/resting/) } });
   });
 
+  it("writes each reason on its own line instead of one endless line", async () => {
+    const { router } = await setup(() => [{ type: "exit", code: 1, stderr: "429 Too Many Requests" }]);
+    await ask(router, user("build a todo app"));
+    const last = (await ask(router, user("build a todo app"))).at(-1) as { type: string; error: { detail: string } };
+    const detail = last.error.detail;
+    expect(last.type).toBe("error");
+    expect(detail.split("\n").length).toBeGreaterThan(4);
+    expect(detail).toContain("resting after a limit or failure");
+    expect(detail.split("\n").some((line) => line.startsWith("• "))).toBe(true);
+    expect(detail).toContain("retry after a rest ends");
+    // A provider's long JSON body is cut, so each line stays readable.
+    expect(detail.split("\n").every((line) => line.length <= 260)).toBe(true);
+  });
+
   it("an agent with an open daily window is used first", async () => {
-    const { pool, router, calls } = await setup();
+    // Midday, so a daily window really has hours left (at 23:59 it ends in a minute and rightly loses).
+    const now = new Date().setHours(12, 0, 0, 0);
+    const { pool, router, calls } = await setup(undefined, { now: () => now });
     pool.setWindow("codex", 300);
     await ask(router, user("refactor the whole project"));
     expect(calls[0]).toBe("headless:codex/null");
   });
 
   it("a connected MCP worker is a candidate, used first while it has daily time", async () => {
-    const { pool, router, calls } = await setup();
-    let seen = Date.now();
+    const now = new Date().setHours(12, 0, 0, 0);
+    const { pool, router, calls } = await setup(undefined, { now: () => now });
+    let seen = now;
     router.setWorkers({ list: () => [{ id: "freebuff", name: "Freebuff", lastSeen: seen }], run: async () => ({ output: "unused", limitReached: false }) });
     // Freebuff has no models in the pool: it is reached only as a worker.
     (pool as unknown as { data: { agents: Record<string, unknown> } }).data.agents.freebuff = { agentId: "freebuff", name: "Freebuff", version: "0.2.36", listedAt: 1, listError: null, listing: "configured only", paid: "none listed", allowPaid: false, spent: { day: "x", probes: 0, tokens: 0 }, window: { minutes: 300, startedAt: null, day: new Date().toLocaleDateString("en-CA"), usedUp: false } };
@@ -211,7 +228,7 @@ describe("the router", () => {
     expect(router.decisions.at(-1)?.picked).toBe("freebuff/worker");
     expect(text(events)).toBe("done by freebuff/null");
     // Gone quiet for over 90 seconds: no longer a candidate.
-    seen = Date.now() - 120_000;
+    seen = now - 120_000;
     expect(router.rank("medium").some((c) => c.model.agentId === "freebuff")).toBe(false);
   });
 

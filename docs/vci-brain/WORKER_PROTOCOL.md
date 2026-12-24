@@ -1,6 +1,6 @@
 # Decision worker protocol
 
-One local process answers routing questions for UNIVERSAL-HARNESS and OpenClaw. The model behind it is a **replaceable backend**
+One local process answers routing questions for Harness-Studio and OpenClaw. The model behind it is a **replaceable backend**
 (`vci` = our own trained checkpoint, `hf-llm` = a small instruction model from Hugging Face used with a fixed prompt and constrained
 decoding, `gliclass` = a zero-shot classifier). Swapping the model is a configuration change (`--backend`, `--model`), never a code change in
 the plugin or the harness. The model only recommends; the deterministic policy (`vci_brain/integration/resolve.py`) turns its answer into

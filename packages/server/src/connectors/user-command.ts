@@ -55,7 +55,7 @@ export function validateUserCommand(input: unknown, deps: ConnectorDeps, io: Use
     return { ok: true, kind: "path", command, resolved: command };
   }
   if (/[\\/]/.test(command) || /^[A-Za-z]:/.test(command)) return { ok: false, error: "'" + command + "' is a relative path; give the full path, or just the program's name if it is on PATH" };
-  if (/\s/.test(command)) return { ok: false, error: "'" + command + "' has a space: give the program only (no arguments); THE-VEL finds the arguments from its --help" };
+  if (/\s/.test(command)) return { ok: false, error: "'" + command + "' has a space: give the program only (no arguments); Harness-Studio finds the arguments from its --help" };
   if (!BARE_NAME.test(command)) return { ok: false, error: "'" + command + "' is not a program name (letters, digits, . _ + - only)" };
   const t = resolveTarget({ command }, deps);
   if (t.resolved === null) return { ok: false, error: "'" + command + "' was not found on PATH" + (deps.platform === "win32" ? " (use wsl:" + command + " for a program that exists only inside WSL)" : "") };

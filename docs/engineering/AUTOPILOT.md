@@ -1,6 +1,6 @@
 # Autopilot
 
-THE-VEL keeps itself wired. Nobody checks a benchmark by hand or writes per-app or per-model config: the autopilot (`packages/server/src/autopilot/`) finds every AI app on the machine, reads the models each offers, refreshes public benchmarks, derives each model's level (LOW/MEDIUM/HIGH/MAX/EXTRA) and wires the apps into the router, then repeats as apps, subscriptions and models change. Nothing in it is hard-coded per app or per model; it only calls the existing modules.
+Harness-Studio keeps itself wired. Nobody checks a benchmark by hand or writes per-app or per-model config: the autopilot (`packages/server/src/autopilot/`) finds every AI app on the machine, reads the models each offers, refreshes public benchmarks, derives each model's level (LOW/MEDIUM/HIGH/MAX/EXTRA) and wires the apps into the router, then repeats as apps, subscriptions and models change. Nothing in it is hard-coded per app or per model; it only calls the existing modules.
 
 ## What one run does (in order, each step fails on its own)
 
@@ -27,7 +27,7 @@ Each step returns `{step, status: ok|skipped|failed, durationMs, summary, detail
 
 ## Safety and consent
 
-* The autopilot never drives a desktop app unless the user turned on the one-time consent (`router.desktopConsent` in the user settings file, off by default; Settings → Routing → Autopilot). The sentence the user agrees to: THE-VEL may bring my consented desktop apps to the front and type a short test message into them. The per-app switches of the desktop panel can still switch an app off; an app is connected only when it is switched on and open, and is not retried within an hour.
+* The autopilot never drives a desktop app unless the user turned on the one-time consent (`router.desktopConsent` in the user settings file, off by default; Settings → Routing → Autopilot). The sentence the user agrees to: Harness-Studio may bring my consented desktop apps to the front and type a short test message into them. The per-app switches of the desktop panel can still switch an app off; an app is connected only when it is switched on and open, and is not retried within an hour.
 * It never uses the PTY terminal path, never sends a real prompt to a CLI agent (only the probes the connection ladder already does), never spends paid quota and never calls a paid model. Benchmark refresh is read-only public data.
 * No secret is configured, read or printed.
 

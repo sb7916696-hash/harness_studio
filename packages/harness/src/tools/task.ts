@@ -15,7 +15,14 @@ export interface ChildRunResult {
 
 export interface ChildRunner {
   run(
-    input: { subagentType: string; description: string; prompt: string; model?: string },
+    input: {
+      subagentType: string;
+      description: string;
+      prompt: string;
+      model?: string;
+      /** Distinguishes concurrent siblings of the same type (own checkpoint namespace). */
+      tag?: string;
+    },
     parentToolCallId: string,
     signal: AbortSignal,
   ): Promise<ChildRunResult>;
@@ -33,13 +40,14 @@ export function availableAgentHint(getDefs: () => Array<{ name: string }>): stri
   return ids.length > 0 ? "Available: " + ids.join(", ") : "No agents are registered.";
 }
 
-export function taskTool(_getDefs: () => Array<{ name: string }>): BuiltinTool {
+export function taskTool(getDefs: () => Array<{ name: string }>): BuiltinTool {
   return defineTool({
     name: "Task",
     description:
       "Delegate a self-contained subtask to an isolated subagent run (own context, own turn budget; only a concise " +
       "report returns to you). Prefer explore for codebase research, plan for architectural proposals, " +
-      "general-purpose for multi-step execution.",
+      "general-purpose for multi-step execution. For independent subtasks at the same time, use Team instead. " +
+      "`model` is optional and runs that child on another model (\"provider/model\"). " + availableAgentHint(getDefs),
     // Task drives its child loop; a child may mutate → never batched
     isReadOnly: false,
     parameters: TaskInput,

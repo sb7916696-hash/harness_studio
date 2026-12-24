@@ -1,5 +1,5 @@
 /**
- * Reverse MCP bridge: desktop apps such as Claude Desktop and Antigravity run THE-VEL as an
+ * Reverse MCP bridge: desktop apps such as Claude Desktop and Antigravity run Harness-Studio as an
  * MCP server (see `mcp-bridge.ts`) and pull work from it. Nothing here drives an app: the
  * app's own model asks for the next task when the user tells it to, does it with whatever
  * model and thinking level the user picked in the app, and hands the result back.

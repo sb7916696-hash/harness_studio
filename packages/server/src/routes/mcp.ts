@@ -8,6 +8,7 @@ import {
   ConnectorAddBodySchema,
   ConnectorsResponseSchema,
   McpAddBodySchema,
+  McpEnabledBodySchema,
   McpListResponseSchema,
   McpRestartResponseSchema,
   McpSecretBodySchema,
@@ -29,7 +30,7 @@ const CallbackQuery = z.object({
 function signInPage(title: string, detail: string): string {
   const escape = (text: string): string =>
     text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
-  return "<!doctype html><meta charset=utf-8><title>THE-VEL</title>" +
+  return "<!doctype html><meta charset=utf-8><title>Harness-Studio</title>" +
     "<body style=\"font:15px system-ui;margin:15vh auto;max-width:420px;padding:0 16px;color:#222\">" +
     "<h1 style=\"font-size:19px\">" + escape(title) + "</h1><p>" + escape(detail) + "</p></body>";
 }
@@ -53,7 +54,7 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: ServerContext): voi
       if (name === null) {
         return reply.code(400).send(signInPage("Sign-in failed", "This sign-in link has expired or wasn't started here. Try again from Settings."));
       }
-      return reply.send(signInPage("Connected", name + " is connected. You can close this tab and go back to THE-VEL."));
+      return reply.send(signInPage("Connected", name + " is connected. You can close this tab and go back to Harness-Studio."));
     } catch (e) {
       ctx.log("error", "MCP sign-in failed: " + (e as Error).message);
       return reply.code(502).send(signInPage("Sign-in failed", "The service refused the sign-in. Try again from Settings."));
@@ -126,6 +127,14 @@ export function registerMcpRoutes(app: FastifyInstance, ctx: ServerContext): voi
     const server = await ctx.mcp.addForUser(name, { ...config, ...(Object.keys(env).length > 0 ? { env } : {}) });
     void ctx.sessions.fireHook("ConfigChange", { source: "mcp", reason: "server added: " + name });
     return sendParsed(reply, McpListResponseSchema.shape.servers.element, server, 201);
+  });
+
+  app.patch("/api/mcp/:name", async (request, reply) => {
+    const { name } = parseParams(NameParams, request.params);
+    const { enabled } = parseBody(McpEnabledBodySchema, request.body);
+    const server = await ctx.mcp.setEnabled(name, enabled);
+    void ctx.sessions.fireHook("ConfigChange", { source: "mcp", reason: "server " + (enabled ? "enabled" : "disabled") + ": " + name });
+    return sendParsed(reply, McpListResponseSchema.shape.servers.element, server);
   });
 
   app.delete("/api/mcp/:name", async (request, reply) => {

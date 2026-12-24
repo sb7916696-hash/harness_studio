@@ -43,4 +43,12 @@ describe("an AI app the registry does not know", () => {
     const settings = new RouterSettings(new SettingsController({ workspaceRoot: root, userHome: root, isProjectTrusted: () => false, log: () => undefined }));
     expect(settings.desktopAllowed("found-newchat")).toBe(false);
   });
+
+  it("is listed when the user added it by path, even before the model judges it, and is still off", () => {
+    const added = [{ ...found("candidate:freecode", "C:/a/freecode.exe"), sources: ["added by you"] }];
+    const list = desktopAppsFrom(() => added, () => ({}))();
+    expect(list.filter((a) => a.id.startsWith("found-")).map((a) => a.id)).toEqual([foundId("candidate:freecode")]);
+    const settings = new RouterSettings(new SettingsController({ workspaceRoot: root, userHome: root, isProjectTrusted: () => false, log: () => undefined }));
+    expect(settings.desktopAllowed(foundId("candidate:freecode"))).toBe(false);
+  });
 });

@@ -1,0 +1,8 @@
+{
+  "name": "@harness-studio/openclaw-desktop-apps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Desktop apps for OpenClaw, driven in the background by Harness-Studio",
+  "type": "module",
+  "openclaw": { "extensions": ["./index.js"], "compat": { "pluginApi": ">=2026.11.3" } }
+}

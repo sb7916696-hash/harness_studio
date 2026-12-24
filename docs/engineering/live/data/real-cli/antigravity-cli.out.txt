@@ -6,7 +6,7 @@
  "way": "ACP · live session · own changes refused · <tool_call> text",
  "model": "gemini-4-hydrogen",
  "wallMs": 167577,
- "note": "A real model answered a real task in 166s (gemini-4-hydrogen). THE-VEL runs its commands.",
+ "note": "A real model answered a real task in 166s (gemini-4-hydrogen). Harness-Studio runs its commands.",
  "tried": [
   {
    "w": "ACP · live session · own changes refused · <tool_call> text",

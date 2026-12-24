@@ -9,7 +9,7 @@
  * livebench      LiveBench coding categories, newest public/table_*.csv in LiveBench/livebench.github.io. Mean of code_generation and code_completion (%).
  *
  * Added in Phase 7 (each carries `meta`: benchmark name/version, capability, evidence status and quality; see records.ts). They feed the
- * PER-CAPABILITY scores only (`meta.overall: false`), so the calibrated overall score and the 0/34/56/71/82 thresholds are unchanged.
+ * PER-CAPABILITY scores only (`meta.overall: false`), so they never move the overall score or its thresholds (LEVEL_TABLE in router/levels.ts).
  *
  * livebench-reasoning   LiveBench Reasoning category (zebra_puzzle, spatial, logic_with_navigation, theory_of_mind), from the same table file.
  * bfcl                  Berkeley Function Calling Leaderboard V4, https://gorilla.cs.berkeley.edu/data_overall.csv: Overall Acc (tool calling).

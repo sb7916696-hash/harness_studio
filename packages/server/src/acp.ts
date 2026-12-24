@@ -1,6 +1,6 @@
 /**
  * Agent Client Protocol (ACP) client: drives a coding agent that speaks ACP over stdio as a
- * live session, the way an editor does. THE-VEL is the client: it sends the task, streams the
+ * live session, the way an editor does. Harness-Studio is the client: it sends the task, streams the
  * agent's progress, answers its file reads and writes (inside the workspace only), and
  * answers its permission requests by the session's mode and the Reviewer gate.
  *
@@ -39,7 +39,7 @@ export interface AcpRunResult {
   stopReason: string;
   models: AcpModel[];
   currentModelId: string | null;
-  /** Files the agent wrote through THE-VEL. */
+  /** Files the agent wrote through Harness-Studio. */
   written: string[];
 }
 
@@ -409,7 +409,7 @@ export class AcpClient {
 /** One task, start to finish, in a fresh session. */
 /**
  * Sessions started ahead of time, one per agent, folder and access level. Starting one can
- * take minutes (an agent connects its own MCP servers first), so THE-VEL does it at startup and
+ * take minutes (an agent connects its own MCP servers first), so Harness-Studio does it at startup and
  * again after each run, and a prompt finds one ready.
  */
 const warm = new Map<string, Promise<AcpClient | null>>();

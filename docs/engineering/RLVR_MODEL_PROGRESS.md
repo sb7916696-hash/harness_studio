@@ -1,4 +1,4 @@
-# RLVR and model progress tracking for UNIVERSAL-HARNESS
+# RLVR and model progress tracking for Harness-Studio
 
 Status 2026-11-23. Design record and literature review. Nothing here was trained and nothing was run live. The code that implements the
 measuring half is in `packages/server/src/rlvr/` (unit-tested, not wired into the live path; see `docs/engineering/live/rlvr.md`).
@@ -117,7 +117,7 @@ test-workspace environment with a harness verifier**, not RLVR itself.
 
 ---
 
-## 3. How it maps to UNIVERSAL-HARNESS
+## 3. How it maps to Harness-Studio
 
 | RL concept | In this system |
 |---|---|

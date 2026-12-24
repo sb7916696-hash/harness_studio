@@ -48,6 +48,8 @@ export function toolKind(name: string): ToolKind {
       return "globe";
     case "Task":
       return "task";
+    case "Team":
+      return "task";
     case "TodoWrite":
       return "todo";
     case "AskUser":
@@ -93,6 +95,14 @@ export function primaryTarget(name: string, input: unknown, workspace: string | 
       return text(record.query);
     case "Task":
       return text(record.description) || text(record.subagent_type);
+    case "Team": {
+      const members = Array.isArray(record.members) ? record.members : [];
+      const names = members
+        .map((m) => text((m as Record<string, unknown>).description))
+        .filter((n) => n !== "")
+        .slice(0, 3);
+      return members.length + (members.length === 1 ? " member" : " members") + (names.length > 0 ? " · " + names.join(", ") : "");
+    }
     case "TodoWrite": {
       const todos = Array.isArray(record.todos) ? record.todos : [];
       return todos.length + (todos.length === 1 ? " item" : " items");

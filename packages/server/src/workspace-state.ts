@@ -47,15 +47,15 @@ export function recentWorkspaces(home: string): string[] {
 
 /**
  * The folder to open when none was named. Started from inside a project, that project.
- * Started from THE-VEL's own folder, the last one used, or else a projects folder: the
- * agent should not be set loose on THE-VEL's own source because of where it was launched.
+ * Started from Harness-Studio's own folder, the last one used, or else a projects folder: the
+ * agent should not be set loose on Harness-Studio's own source because of where it was launched.
  */
 export function initialWorkspace(cwd: string, home: string): string {
   const isThisApp = fs.existsSync(path.join(cwd, "packages", "harness", "package.json"));
   if (!isThisApp) return cwd;
   const last = read(home).lastWorkspace;
   if (last !== undefined && isDirectory(last)) return last;
-  const fallback = path.join(home, "THE-VEL Projects");
+  const fallback = path.join(home, "Harness-Studio Projects");
   fs.mkdirSync(fallback, { recursive: true });
   return fallback;
 }

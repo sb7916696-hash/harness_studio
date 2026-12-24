@@ -1,20 +1,20 @@
 /**
- * A sign-in-only CLI agent (agy, Codex, Claude Code) used as a plain model: THE-VEL stays the
+ * A sign-in-only CLI agent (agy, Codex, Claude Code) used as a plain model: Harness-Studio stays the
  * head and runs every tool; the agent only thinks and answers.
  *
- * Each step, the agent gets THE-VEL's tool list and the conversation so far (with the results
- * of the tools THE-VEL ran), in its read-only / plan mode so it can't change anything itself,
+ * Each step, the agent gets Harness-Studio's tool list and the conversation so far (with the results
+ * of the tools Harness-Studio ran), in its read-only / plan mode so it can't change anything itself,
  * and is told to reply either with an answer or with commands in this form:
  *
  *   <tool_call>{"name": "Write", "arguments": {"file_path": "a.js", "content": "..."}}</tool_call>
  *
- * The commands become ordinary tool calls in THE-VEL's loop, which runs them with its own
+ * The commands become ordinary tool calls in Harness-Studio's loop, which runs them with its own
  * permissions and checkpoints and sends the results back on the next step.
  */
 import crypto from "node:crypto";
 import type { CanonicalMessage } from "@harness-studio/shared";
 import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
-import { parseCommandJson } from "@harness-studio/harness";
+import { DEFAULT_SYSTEM_PROMPT, parseCommandJson } from "@harness-studio/harness";
 import { CLI_AGENTS } from "../agents.js";
 import { APPROVAL_RE, extractAnswer } from "../connectors/text.js";
 import { detectMissing, retryMessage } from "./bridge.js";
@@ -23,17 +23,17 @@ import { runHeadless, type Runner } from "./transports.js";
 
 const RESULT_MAX = 4_000;
 // The whole prompt has to fit a Windows command line (about 28k characters) to go inline:
-// THE-VEL's system prompt gets about half, the conversation the rest.
+// Harness-Studio's system prompt gets about half, the conversation the rest.
 const DEFAULT_INPUT_CHARS = 28_000;
 
-/** The share of an app's input limit THE-VEL's system prompt and the conversation get (13k and 11k of 28k by default). */
+/** The share of an app's input limit Harness-Studio's system prompt and the conversation get (13k and 11k of 28k by default). */
 export function inputLimits(maxInputChars: number | null | undefined): { system: number; transcript: number } {
   const total = maxInputChars ?? DEFAULT_INPUT_CHARS;
   return { system: Math.floor((total * 13) / 28), transcript: Math.floor((total * 11) / 28) };
 }
 
 /**
- * THE-VEL's system prompt for a CLI model. If it is too long, the middle goes: the start (who THE-VEL
+ * Harness-Studio's system prompt for a CLI model. If it is too long, the middle goes: the start (who Harness-Studio
  * is, how it works, the mode) and the end (the part written for this prompt) are what matter most.
  */
 export function systemPart(system: string, max = inputLimits(null).system): string {
@@ -53,6 +53,14 @@ function toolList(req: HarnessModelRequest): string {
       return "- " + t.name + "(" + fields.join(", ") + "): " + (t.description ?? "").split("\n")[0]!.slice(0, 160);
     })
     .join("\n");
+}
+
+/** The main tools as usual, the others by name with what they take. */
+function shortToolList(req: HarnessModelRequest): string {
+  const lines = toolList(req).split("\n");
+  const main = lines.filter((l) => MAIN_TOOLS.has(/^- (\w+)/.exec(l)?.[1] ?? ""));
+  const rest = lines.filter((l) => !main.includes(l)).map((l) => /^- (.*?\)):/.exec(l)?.[1] ?? "").filter((l) => l !== "");
+  return main.join("\n") + (rest.length > 0 ? "\nAlso, used the same way: " + rest.join("; ") : "");
 }
 
 function transcript(messages: CanonicalMessage[], max = inputLimits(null).transcript, dropped?: string[]): string {
@@ -85,6 +93,9 @@ function transcript(messages: CanonicalMessage[], max = inputLimits(null).transc
 /** Every reply costs a whole run of the app, so the work is asked for in as few replies as possible. */
 const BATCH = "Each reply takes a long time, so do more than one thing in it: when several files are needed, send up to four Write commands in this reply, with their full contents. Do not announce what you will do and do not write examples: send the real commands.";
 
+/** A chat app keeps the conversation and has no short output limit, so everything can come at once. */
+const ALL_AT_ONCE = "Each reply takes a long time, so give everything the task needs in this one reply: every file with its full contents, then the commands that run and test it. Do not announce what you will do and do not write examples: send the real commands.";
+
 /** The command shown in the instructions. */
 const EXAMPLE = { file_path: "hello.js", content: "console.log(1)" };
 
@@ -95,46 +106,78 @@ export function isExample(call: { name: string; args: unknown }): boolean {
   return call.name === "Write" && args.file_path === EXAMPLE.file_path && args.content === EXAMPLE.content;
 }
 
+/** Tools a chat app is told about in full; the rest are only named. */
+const MAIN_TOOLS = new Set(["Read", "Write", "Edit", "Glob", "Grep", "Bash", "TodoWrite", "AskUser", "ExitPlanMode", "WebSearch", "Skill", "Task"]);
+const SHORT_RULES = [
+  "How to work: read a file before you change it, and change only what the task needs. Only commands change anything: never say a file was made or a test passed unless a result shows it.",
+  "In a new project put each file in the usual folder for its kind, with a README.md. Then run it and its tests with Bash, read the errors, and fix them. Never build in secrets or passwords.",
+  "Work in big steps, keep going until the whole request is done, and keep the final answer short.",
+].join("\n");
+
+/**
+ * The system prompt for a chat window. Every character is typed into the app, read by its model again in each step, and stays in the
+ * chat, so Harness-Studio's general rules (about 9,000 characters) become a few lines. What belongs to this project and this task stays.
+ */
+export function shortSystem(system: string, max = 5_000): string {
+  const general = DEFAULT_SYSTEM_PROMPT.replace(/\s+/g, " ");
+  const own = system.split(/\n(?=# )/).filter((part) => {
+    const flat = part.replace(/\s+/g, " ").trim();
+    return flat !== "" && !general.includes(flat) && !(flat.length > 400 && general.includes(flat.slice(0, 200)));
+  });
+  return SHORT_RULES + "\n\n" + systemPart(own.join("\n").trim(), max);
+}
+
+/** The next step in a chat the app still has in front of it: only what happened since its last reply. */
+export function followUpPrompt(fresh: CanonicalMessage[], files: boolean): string {
+  return [
+    "Harness-Studio carried out your last reply. What happened:",
+    "",
+    transcript(fresh.filter((m) => m.role !== "assistant")),
+    "",
+    "Go on with the same task in the same form: " + (files ? "new or replaced files as `File: path` with one code block under it, everything else" : "everything") + " as <tool_call>{\"name\": \"Bash\", \"arguments\": {\"command\": \"npm test\"}}</tool_call> inside a code block. Do as much as you can in this reply. When the whole request is done and checked, answer in one or two sentences with no commands.",
+  ].join("\n");
+}
+
 /** The whole prompt for one step. */
-export function textModePrompt(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null): string {
-  return textModeReport(req, structured, mayAct, maxInputChars).prompt;
+export function textModePrompt(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null, short = false): string {
+  return textModeReport(req, structured, mayAct, maxInputChars, short).prompt;
 }
 
 /** The prompt for one step, fitted to the app's input limit, and what was left out to fit it. */
-export function textModeReport(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null): { prompt: string; dropped: string[] } {
+export function textModeReport(req: HarnessModelRequest, structured = false, mayAct = false, maxInputChars?: number | null, short = false): { prompt: string; dropped: string[] } {
   const limits = inputLimits(maxInputChars);
   const dropped: string[] = [];
-  const sys = req.system !== undefined && req.system !== "" ? systemPart(req.system, limits.system) : "";
-  if (req.system !== undefined && sys.length < req.system.length) dropped.push("the middle of THE-VEL's system prompt (" + (req.system.length - sys.length) + " characters)");
+  const sys = req.system !== undefined && req.system !== "" ? (short ? shortSystem(req.system) : systemPart(req.system, limits.system)) : "";
+  if (!short && req.system !== undefined && sys.length < req.system.length) dropped.push("the middle of Harness-Studio's system prompt (" + (req.system.length - sys.length) + " characters)");
   const convo = transcript(req.messages, limits.transcript, dropped);
   const how = structured
     ? [
-        "To have THE-VEL do something, put the commands in your reply's tool_calls list, e.g.",
+        "To have Harness-Studio do something, put the commands in your reply's tool_calls list, e.g.",
         '{"name": "Write", "arguments": {"file_path": "hello.js", "content": "console.log(1)"}}',
-        "THE-VEL runs them and shows you the results. When the task is done, give a short answer in text and an empty tool_calls list.",
+        "Harness-Studio runs them and shows you the results. When the task is done, give a short answer in text and an empty tool_calls list.",
         BATCH,
       ]
     : [
-        "To have THE-VEL do something, reply with one or more commands, each on its own line, exactly like:",
+        "To have Harness-Studio do something, reply with one or more commands, each on its own line, exactly like:",
         '<tool_call>{"name": "Write", "arguments": {"file_path": "hello.js", "content": "console.log(1)"}}</tool_call>',
-        "THE-VEL runs them and shows you the results. When the task is done, reply with a short answer for the user and no commands.",
-        BATCH,
+        "Harness-Studio runs them and shows you the results. When the task is done, reply with a short answer for the user and no commands.",
+        short ? ALL_AT_ONCE : BATCH,
       ];
   const prompt = [
-    "You are the brain inside THE-VEL, a coding harness; THE-VEL is the harness that uses you. It holds the tools, the conversation and the rules below, and runs the tools you ask for.",
+    "You are the brain inside Harness-Studio, a coding harness; Harness-Studio is the harness that uses you. It holds the tools, the conversation and the rules below, and runs the tools you ask for.",
     // Strict unless the user let this agent edit files itself: a model told it may act tries to,
     // has its tools denied in plan / read-only mode, and returns an empty answer (agy, 2026-11-08).
     mayAct
-      ? "Ask THE-VEL to act through commands. If you do change something yourself, say exactly what you changed so THE-VEL can keep track."
-      : "Do NOT use any tool of your own and do not change any file yourself: your own tools are switched off, including any native or function tools you see. Write each command as plain text in your reply. Only think, and reply with commands for THE-VEL.",
+      ? "Ask Harness-Studio to act through commands. If you do change something yourself, say exactly what you changed so Harness-Studio can keep track."
+      : "Do NOT use any tool of your own and do not change any file yourself: your own tools are switched off, including any native or function tools you see. Write each command as plain text in your reply. Only think, and reply with commands for Harness-Studio.",
     "",
     ...how,
     "",
-    "THE-VEL's tools:",
-    toolList(req),
+    "Harness-Studio's tools:",
+    short ? shortToolList(req) : toolList(req),
     "",
-    sys !== "" ? "THE-VEL's system prompt:\n" + sys + "\n" : "",
-    ...(dropped.length > 0 ? ["[THE-VEL left out to fit this app's input limit: " + dropped.join("; ") + ". Ask for anything you miss with the Read tool.]", ""] : []),
+    sys !== "" ? "Harness-Studio's system prompt:\n" + sys + "\n" : "",
+    ...(dropped.length > 0 ? ["[Harness-Studio left out to fit this app's input limit: " + dropped.join("; ") + ". Ask for anything you miss with the Read tool.]", ""] : []),
     "The conversation so far:",
     convo,
     "",
@@ -146,6 +189,13 @@ export function textModeReport(req: HarnessModelRequest, structured = false, may
 const CALL = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
 /** What stands before a command on its line when it is only being quoted. */
 const QUOTED = /(?:YOU:|`)[ \t]*$|^[ \t]*(?:\d+\.|[-*])[ \t]+(?:[^<]*)$/;
+
+/** Whether the beginning of a reply is missing: a command ends in it that never began. */
+export function lostItsStart(reply: string): boolean {
+  const close = reply.indexOf("</tool_call>");
+  const open = reply.indexOf("<tool_call>");
+  return close >= 0 && (open < 0 || open > close);
+}
 
 /** Splits a reply into the text and the commands in it. */
 export function parseReply(reply: string): { text: string; calls: Array<{ name: string; args: unknown }> } {
@@ -275,7 +325,7 @@ export function parseStructured(raw: string): Parsed | null {
   return null;
 }
 
-/** How THE-VEL reaches one agent as a model, as connect.ts worked it out. */
+/** How Harness-Studio reaches one agent as a model, as connect.ts worked it out. */
 export interface Way {
   /** The whole command line; `{prompt}` and `{schema}` are filled in for each run. */
   args: string[];
@@ -368,7 +418,7 @@ export function reportedFailure(raw: string, exitCode: number): string | null {
   return null;
 }
 
-/** One step of a CLI agent as a model, as provider events THE-VEL's loop understands. */
+/** One step of a CLI agent as a model, as provider events Harness-Studio's loop understands. */
 export async function* cliTextStream(agentId: string, model: string | null, req: HarnessModelRequest, cwd: string, signal: AbortSignal, run: Runner = runHeadless, way?: Way, launch?: CliLaunch): AsyncGenerator<ProviderEvent> {
   let reply = "";
   let exit = null as { code: number | null; stderr: string } | null;
@@ -390,7 +440,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
     try {
       if (launch?.title !== undefined) sandbox.record({ title: launch.title, freshSession: true });
       const schemaFile = way?.args.includes("{schema}") === true ? sandbox.schemaFile(REPLY_SCHEMA) : "";
-      // Read-only: it may look at files to understand them, but THE-VEL does every change. `env` is the
+      // Read-only: it may look at files to understand them, but Harness-Studio does every change. `env` is the
       // sandbox's (its config and history files, TEMP); runHeadless applies it when its request has `env`.
       const request = { agentId, model, task, cwd, access: "read" as const, signal, env: { ...sandbox.env(), ...(way?.inject?.env ?? {}) }, ...((launch?.extraArgs?.length ?? 0) + (way?.inject?.args.length ?? 0) + more.length > 0 ? { extraArgs: [...(launch?.extraArgs ?? []), ...(way?.inject?.args ?? []), ...more] } : {}), ...(more.length > 0 ? { approvedArgs: more } : {}), ...(way !== undefined ? { way: { args: way.args, inline: way.inline }, schema: { file: schemaFile, json: JSON.stringify(REPLY_SCHEMA) } } : {}) };
       // A long answer shows that it is coming: said only when there is new output, so a hung program stays silent.
@@ -424,7 +474,7 @@ export async function* cliTextStream(agentId: string, model: string | null, req:
       try {
         supplied = await launch.supply();
       } catch { /* nothing to supply: the retry still says what is handled */ }
-      launch.onNote?.("the app said it could not reach " + missing.join(", ") + ": THE-VEL supplied it in one more fresh call");
+      launch.onNote?.("the app said it could not reach " + missing.join(", ") + ": Harness-Studio supplied it in one more fresh call");
       yield* once(baseTask + "\n\n" + retryMessage(missing, supplied));
     }
   }

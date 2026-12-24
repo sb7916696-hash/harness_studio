@@ -1,6 +1,6 @@
 # VCI control format
 
-What the VCI model reads and writes. The model **recommends**; deterministic UNIVERSAL-HARNESS code keeps quota, permissions,
+What the VCI model reads and writes. The model **recommends**; deterministic Harness-Studio code keeps quota, permissions,
 eligibility and execution, and validates every reply against the JSON Schemas below before anything acts on it.
 
 ## 1. Sequence

@@ -365,7 +365,7 @@ async function main() {
     page = await context.newPage();
     await openWorkAsItAppears(page);
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    console.log("THE-VEL browser-context E2E");
+    console.log("Harness-Studio browser-context E2E");
     console.log("  api         http://127.0.0.1:" + server.apiPort);
     console.log("  web         " + webUrl);
     console.log("  fixture     " + fixture.url + "  (cross-origin frame: " + fixture.crossUrl + ")");

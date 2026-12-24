@@ -479,11 +479,27 @@ export class PermissionEngine {
     // 5. mode default
     const def = modeDefaultEffect(this.mode, category);
     if (def === "allow") return { type: "allow" };
-    if (def === "deny") return { type: "deny", reason: "Mode " + this.mode + " blocks " + category + " tools." };
+    if (def === "deny") {
+      return {
+        type: "deny",
+        reason:
+          this.mode === "dontAsk"
+            ? "dontAsk mode: nothing is asked, so " + category + " tools are denied unless an allow rule permits them. Add an allow rule such as \"" + suggestedRuleFor(call, this.guard.roots[0] ?? process.cwd()) + "\" to permit it."
+            : "Mode " + this.mode + " blocks " + category + " tools.",
+      };
+    }
     return this.buildAsk(call, "Mode " + this.mode + " requires approval for " + category + " tools.");
   }
 
   private buildAsk(call: PermissionCall, reason: string): PermissionOutcome {
+    if (this.mode === "dontAsk") {
+      // dontAsk never prompts: every call that would have asked is denied, and the reason names the rule that would allow it.
+      const suggested = suggestedRuleFor(call, this.guard.roots[0] ?? process.cwd());
+      return {
+        type: "deny",
+        reason: "dontAsk mode: nothing is asked, so this call was denied (" + reason + "). Add an allow rule such as \"" + suggested + "\" to permit it.",
+      };
+    }
     const suggestedRule = suggestedRuleFor(call, this.guard.roots[0] ?? process.cwd());
     const request: PermissionRequest = {
       requestId: "perm-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
@@ -504,13 +520,20 @@ export class PermissionEngine {
    * Headless auto-deny mode (non-interactive CLI) answers the ask inline with
    * guidance pointing at the suggested rule instead of registering a pending.
    */
-  check(call: PermissionCall): Promise<{ allowed: boolean; feedback?: string; updatedInput?: unknown; requestId?: string }> {
+  check(call: PermissionCall, opts: { hookDecision?: "allow" | "ask" } = {}): Promise<{ allowed: boolean; feedback?: string; updatedInput?: unknown; requestId?: string }> {
     const first = this.evaluate(call);
     if (first.type === "allow") return Promise.resolve({ allowed: true });
     if (first.type === "deny") return Promise.resolve({ allowed: false, feedback: first.reason });
     const request = first.request;
     // Desktop control always stays the user's call, so no hook can answer for it.
-    if (this.beforeAsk !== undefined && categoryOf(request.toolName, false) !== "desktop") {
+    const desktop = categoryOf(request.toolName, false) === "desktop";
+    // A PreToolUse hook that says "allow" answers the question itself: the call continues without
+    // a prompt. "ask" is the opposite: this call goes to the user even where the mode or a rule
+    // would have decided alone, so it is honoured before any automatic answer.
+    if (opts.hookDecision === "allow" && !desktop) {
+      return Promise.resolve({ allowed: true, requestId: request.requestId });
+    }
+    if (this.beforeAsk !== undefined && !desktop && opts.hookDecision !== "ask") {
       return this.beforeAsk(request)
         .catch(() => null)
         .then((answer) => {

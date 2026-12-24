@@ -33,13 +33,7 @@ export function registerBrowserSearchRoutes(app: FastifyInstance, ctx: ServerCon
     for (const id of [...(body.preferred ? [body.preferred] : []), ...(body.disabled ?? [])]) {
       if (!SEARCH_ENGINE_IDS.includes(id)) throw badRequest("Unknown search engine: " + id + ". Known: " + SEARCH_ENGINE_IDS.join(", "));
     }
-    const current = normalizeSearchConfig(ctx.settings.read("user").browserSearch);
-    const next = {
-      preferred: body.preferred === undefined ? current.preferred : body.preferred,
-      disabled: body.disabled ?? current.disabled,
-    };
-    ctx.settings.write("user", { browserSearch: next });
-    // deepMerge keeps array/null semantics of the new value; re-read what was stored.
+    // There is one engine, so a choice is not stored. A request that names it (or the previous set) is accepted as a no-op.
     apply(ctx.settings.read("user").browserSearch);
     return sendParsed(reply, BrowserSearchStateSchema, ctx.browser.searchState());
   });

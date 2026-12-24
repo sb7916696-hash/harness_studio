@@ -5,7 +5,7 @@ import { chooseMode, modeSwitch } from "../src/router/desktop/mode-choice.js";
 import { looksSubmitting, sendButtons } from "../src/router/desktop/heuristics.js";
 import { brainChoice } from "../src/router/desktop/brain-choice.js";
 import { resolveStarter } from "../src/router/desktop/index.js";
-import { copiedReply, fragmented } from "../src/router/desktop/reply-readers.js";
+import { copiedReply, fragmented, needsExact } from "../src/router/desktop/reply-readers.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { DesktopDriver, DesktopWindow, UiaNode } from "../src/router/desktop/driver.js";
@@ -123,6 +123,21 @@ describe("a reply with code, read from a web view", () => {
     expect(await copiedReply(driver("x", []), window(1), "build it", seen)).toBeNull();
   });
 
+  it("is never an earlier answer, and waits for the control of the new one", async () => {
+    const long = "The store keeps every expense in a JSON file and rejects a bad date.";
+    expect(await copiedReply(driver("The page shows a form, a list with delete buttons and a month filter, all in plain JavaScript.", []), window(1), "build it", long)).toBeNull();
+    let asked = 0;
+    const late = { ...driver("", []), copyText: async () => ({ text: ++asked < 2 ? "build it" : long, clipboardRestored: true, how: "button" }) } as unknown as DesktopDriver;
+    expect(await copiedReply(late, window(1), "build it", long, 3_000)).toBe(long);
+  });
+
+  it("is needed exactly when it holds files, commands or code", () => {
+    expect(needsExact("File: src/a.js\nconst a = 1;", [])).toBe(true);
+    expect(needsExact('<tool_call>{"name":"Bash"}</tool_call>', [])).toBe(true);
+    expect(needsExact("x".repeat(300), [button("Copy code", 1)])).toBe(true);
+    expect(needsExact("323", [button("Copy code", 1)])).toBe(false);
+  });
+
   it("is known by its many tiny pieces", () => {
     expect(fragmented(Array.from({ length: 60 }, () => ":"))).toBe(true);
     expect(fragmented(["A normal sentence of an answer."])).toBe(false);
@@ -170,6 +185,15 @@ describe("buttons that could send", () => {
     const at = (name: string, left: number): UiaNode => ({ ...base, id: name, type: "Button", name, rect: [left, 743, left + 28, 771] });
     const found = sendButtons([box, at("Choose agent", 320), at("C C:", 400), at("C:", 440), at("Select model", 470), at("Open project", 500), at("", 960)], box);
     expect(found.map((b) => b.node.name)).toEqual([""]);
+  });
+
+  it("are never a wide toolbar button in the message box's row", () => {
+    const box: UiaNode = { ...base, id: "in", type: "Edit", name: "Prompt", rect: [280, 690, 990, 735] };
+    const plugins: UiaNode = { ...base, id: "p", type: "Button", name: "Plugins", focusable: true, rect: [1000, 692, 1092, 720] };
+    const arrow: UiaNode = { ...base, id: "a", type: "Button", name: "", focusable: true, rect: [1002, 738, 1030, 766] };
+    expect(sendButtons([box, plugins], box)).toEqual([]);
+    // A small icon at the box's right end still is one.
+    expect(sendButtons([box, arrow], box).map((b) => b.node.id)).toEqual(["a"]);
   });
 });
 

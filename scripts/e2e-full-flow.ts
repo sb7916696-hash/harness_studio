@@ -1,5 +1,5 @@
 /**
- * THE-VEL, the whole flow end to end, runnable by hand.
+ * Harness-Studio, the whole flow end to end, runnable by hand.
  *
  *   npx vite-node scripts/e2e-full-flow.ts                      deterministic scenarios: fake Gateway + stand-in CLI agents (no network, no paid agent)
  *   npx vite-node scripts/e2e-full-flow.ts --real-gateway       the brain leg through the REAL OpenClaw Gateway + Python worker (needs 127.0.0.1:18890; skipped with a message when none answers)
@@ -7,7 +7,7 @@
  *
  * The real-agent smoke (--real) creates a temp workspace and runs "create a file named hello.txt containing the word hello"
  * through: harness (in-process, isolated data/home) -> session on router/auto -> the router's own connection proof of that
- * agent -> the agent answers with THE-VEL <tool_call> commands -> the HARNESS writes the file (harness-owned writes ON) ->
+ * agent -> the agent answers with Harness-Studio <tool_call> commands -> the HARNESS writes the file (harness-owned writes ON) ->
  * snapshot diff -> verification -> outcome ledger. It spends a real prompt or two of that agent's own allowance (the
  * connection proof, then the task); allow up to 5 minutes for a slow free route. Run it once per agent, never in a loop.
  * The agent keeps using its own sign-in (that is the point), so only the harness's data is isolated, not the agent's home.
@@ -271,7 +271,7 @@ async function realSmoke(agentId: string): Promise<void> {
     const dec = ctx.router.decisions.at(-1);
     stage("router decision on record", dec !== undefined && dec.picked !== null, JSON.stringify(dec?.tried.map((t) => t.key + ":" + t.result + (t.detail !== "" ? "(" + t.detail.slice(0, 100) + ")" : ""))));
     const tools = detail.messages.flatMap((m) => m.blocks).filter((b) => b.kind === "tool_use").map((b) => b.toolName);
-    stage("agent asked THE-VEL for a Write; the harness ran it", tools.includes("Write"), "tool calls: " + tools.join(", "));
+    stage("agent asked Harness-Studio for a Write; the harness ran it", tools.includes("Write"), "tool calls: " + tools.join(", "));
     const hello = path.join(workspace, "hello.txt");
     stage("hello.txt exists in the workspace", fs.existsSync(hello), fs.existsSync(hello) ? JSON.stringify(fs.readFileSync(hello, "utf8")) : "");
     const diff = diffSnapshot(snapshot);

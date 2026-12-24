@@ -8,7 +8,7 @@ import { Icon } from "./icons";
 export type Mode = "default" | "auto" | "acceptEdits" | "plan" | "bypass";
 
 const ITEMS: Array<{ key: Exclude<Mode, "bypass">; label: string; hint: string }> = [
-  { key: "auto", label: "Auto", hint: "UNIVERSAL-HARNESS handles permission decisions; asks only before destructive commands" },
+  { key: "auto", label: "Auto", hint: "Harness-Studio handles permission decisions; asks only before destructive commands" },
   { key: "default", label: "Manual", hint: "Always ask before making changes" },
   { key: "acceptEdits", label: "Accept edits", hint: "Automatically accept all file edits" },
   { key: "plan", label: "Plan", hint: "Create a plan before making changes" },

@@ -29,13 +29,13 @@ describe("ACP flag spelling is decided by the version's help", () => {
     expect(chooseAcpArgs(acp, "  --experimental-acp  Starts the agent in ACP mode")).toBe(true);
     expect(acp.args).toEqual(["--experimental-acp"]);
   });
-  it("Qwen Code help lists only --acp", () => {
-    const acp = acpDef("qwen-code");
+  it("a help with only --acp picks it (Qwen Code's recorded help)", () => {
+    const acp = { args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"] };
     expect(chooseAcpArgs(acp, help("qwen-full.txt"))).toBe(true);
     expect(acp.args).toEqual(["--acp"]);
   });
   it("no listed flag means no ACP", () => {
-    expect(chooseAcpArgs(acpDef("qwen-code"), "--prompt only")).toBe(false);
+    expect(chooseAcpArgs({ args: ["--acp"], helpArgs: ["--help"], requires: ["--acp"] }, "--prompt only")).toBe(false);
   });
 });
 

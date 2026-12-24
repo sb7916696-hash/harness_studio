@@ -1,51 +1,35 @@
 /**
- * Top bar: inline-editable title, workspace + branch badge, context-window pill
- * (click to compact), running cost, and the checkpoint revert menu.
+ * Top bar: inline-editable title, workspace + branch badge, a compact context
+ * usage meter (click for the Context panel), and the terminal/browser toggles.
  */
-import { useEffect, useRef, useState } from "react";
-import { formatClock, formatCost, formatTokens, percent } from "../lib/format";
+import { useState } from "react";
+import { formatTokens, percent } from "../lib/format";
 import { useApp } from "../store/app";
 import { useSession } from "../store/session";
+import { ExtensionsMenu } from "./ExtensionsMenu";
 import { Icon } from "./icons";
-import { Badge, IconButton } from "./primitives";
-
+import { IconButton } from "./primitives";
+import { useNetworkState } from "../lib/network";
 export function Header() {
   const railOpen = useApp((s) => s.railOpen);
   const toggleRail = useApp((s) => s.toggleRail);
-  const inspectorOpen = useApp((s) => s.inspectorOpen);
   const toggleInspector = useApp((s) => s.toggleInspector);
-  const theme = useApp((s) => s.theme);
-  const toggleTheme = useApp((s) => s.toggleTheme);
   const providers = useApp((s) => s.providers);
   const workspace = useApp((s) => s.workspace);
   const workPanel = useApp((s) => s.workPanel);
   const setWorkPanel = useApp((s) => s.setWorkPanel);
   const trust = useApp((s) => s.trust);
   const setTrustDialogOpen = useApp((s) => s.setTrustDialogOpen);
+  const setSettingsOpen = useApp((s) => s.setSettingsOpen);
 
   const detail = useSession((s) => s.detail);
-  const usage = useSession((s) => s.usage);
   const contextBudget = useSession((s) => s.contextBudget);
   const connection = useSession((s) => s.connection);
-  const compact = useSession((s) => s.compact);
-  const revert = useSession((s) => s.revert);
+  const network = useNetworkState();
   const setTitle = useSession((s) => s.setTitle);
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [revertOpen, setRevertOpen] = useState(false);
-  const revertRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!revertOpen) return;
-    const onDown = (event: MouseEvent): void => {
-      if (revertRef.current !== null && !revertRef.current.contains(event.target as Node)) {
-        setRevertOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [revertOpen]);
 
   const provider = providers.find((p) => p.id === detail?.providerId);
   const model = provider?.models.find((m) => m.id === detail?.modelId);
@@ -64,12 +48,17 @@ export function Header() {
 
   return (
     <header
-      className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-surface px-2"
+      className="hs-glass relative z-10 flex h-12 shrink-0 items-center gap-2 border-b border-line px-2.5"
       data-testid="top-header"
     >
       {!railOpen && (
-        <IconButton icon="panel-left" label="Show session rail" onClick={toggleRail} />
+        <IconButton icon="panel-left" label="Show session rail (Ctrl+B)" onClick={toggleRail} data-testid="rail-open" />
       )}
+
+      <div className="flex shrink-0 items-center gap-1.5 max-[520px]:hidden" data-testid="app-brand">
+        <span className="hs-wordmark-bloom text-[12.5px] font-semibold tracking-tight text-fg max-[900px]:hidden">Harness-Studio</span>
+        <span aria-hidden className="mx-1 h-4 w-px bg-line max-[900px]:hidden" />
+      </div>
 
       <div className="min-w-0 flex-1">
         {editing ? (
@@ -134,24 +123,45 @@ export function Header() {
         </button>
       )}
 
+      {network !== "ok" && (
+        <span
+          className={
+            "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] " +
+            (network === "offline"
+              ? "border-danger/40 bg-danger/10 text-danger"
+              : "border-warn/40 bg-warn/10 text-warn")
+          }
+          title={
+            network === "offline"
+              ? "The harness server is not answering. Work is paused until it returns."
+              : "The harness server is answering slowly. Replies may take longer."
+          }
+          data-testid="network-badge"
+          data-state={network}
+        >
+          <Icon name={network === "offline" ? "alert" : "loader"} size={11} className={network === "slow" ? "hs-spin" : undefined} />
+          {network === "offline" ? "network error" : "network slow"}
+        </span>
+      )}
+
       {connection !== "open" && (
-        <Badge tone="warn" testId="connection-badge">
+        <span
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2 font-mono text-[10px] text-muted"
+          data-testid="connection-badge"
+        >
+          <Icon name="loader" size={11} className="hs-spin text-accent" />
           {connection === "connecting" ? "connecting" : "reconnecting"}
-        </Badge>
+        </span>
       )}
 
       <button
         type="button"
-        onClick={() => void compact()}
-        title="Context window usage — click to compact"
+        onClick={() => toggleInspector()}
+        title="Context window usage — click for details"
         className="group flex items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted hover:border-line-strong hover:text-fg"
         data-testid="usage-pill"
       >
-        <span className="max-[720px]:hidden">
-          {formatTokens(used)}
-          {contextWindow > 0 ? " / " + formatTokens(contextWindow) : ""}
-        </span>
-        <span className="relative h-1 w-10 overflow-hidden rounded-full bg-surface-3 max-[720px]:hidden">
+        <span className="relative h-1 w-12 overflow-hidden rounded-full bg-surface-3">
           <span
             className={
               "absolute inset-y-0 left-0 rounded-full " +
@@ -160,56 +170,29 @@ export function Header() {
             style={{ width: Math.max(2, pct) + "%" }}
           />
         </span>
-        <span>{pct}%</span>
+        <span className="tabular-nums">{pct}%</span>
+        <span className="hidden tabular-nums text-faint min-[760px]:inline">
+          {formatTokens(used)}
+          {contextWindow > 0 ? " / " + formatTokens(contextWindow) : ""}
+        </span>
       </button>
 
-      <span
-        className="rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted max-[720px]:hidden"
-        data-testid="session-cost"
-        title="Running session cost"
-      >
-        {formatCost(usage.costUsd)}
-      </span>
+      <ExtensionsMenu />
 
-      <div className="relative" ref={revertRef}>
-        <button
-          type="button"
-          onClick={() => setRevertOpen(!revertOpen)}
-          disabled={(detail?.checkpoints.length ?? 0) === 0}
-          className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-[10px] text-muted hover:text-fg disabled:opacity-40"
-          data-testid="checkpoints-button"
-          title="Revert to a checkpoint"
-        >
-          <Icon name="refresh" size={10} />
-          <span className="max-[720px]:hidden">Checkpoints</span>
-          <span className="text-faint">{detail?.checkpoints.length ?? 0}</span>
-        </button>
-        {revertOpen && (
-          <div
-            className="hs-scroll absolute right-0 top-7 z-30 max-h-72 w-64 overflow-y-auto rounded-md border border-line bg-surface p-1 shadow-lg"
-            data-testid="checkpoints-menu"
-          >
-            {[...(detail?.checkpoints ?? [])].reverse().map((checkpoint) => (
-              <button
-                key={checkpoint.ckptId}
-                type="button"
-                onClick={() => {
-                  setRevertOpen(false);
-                  void revert(checkpoint.ckptId);
-                }}
-                className="flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left hover:bg-surface-2"
-              >
-                <Icon name="clock" size={11} />
-                <span className="flex-1 font-mono text-[11px] text-muted">
-                  {formatClock(checkpoint.createdAt)}
-                </span>
-                <span className="font-mono text-[10px] text-faint">{checkpoint.files} files</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <IconButton
+        icon="settings"
+        label="Settings"
+        onClick={() => setSettingsOpen(true)}
+        data-testid="open-settings"
+      />
 
+      <IconButton
+        icon="folder"
+        label="Toggle project files"
+        active={workPanel === "files"}
+        onClick={() => setWorkPanel(workPanel === "files" ? null : "files")}
+        data-testid="toggle-files"
+      />
       <IconButton
         icon="terminal"
         label="Toggle terminal (Ctrl+`)"
@@ -224,22 +207,6 @@ export function Header() {
         onClick={() => setWorkPanel(workPanel === "browser" ? null : "browser")}
         data-testid="toggle-browser"
       />
-      <IconButton
-        icon={theme === "dark" ? "sun" : "moon"}
-        label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-        onClick={toggleTheme}
-        data-testid="theme-toggle"
-      />
-      <IconButton
-        icon="panel-right"
-        label="Toggle inspector"
-        active={inspectorOpen}
-        onClick={toggleInspector}
-        data-testid="toggle-inspector"
-      />
-      {railOpen && (
-        <IconButton icon="panel-left" label="Hide session rail" active onClick={toggleRail} />
-      )}
     </header>
   );
 }

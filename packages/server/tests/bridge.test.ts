@@ -142,9 +142,9 @@ describe("what the app lacked", () => {
     expect(detectMissing("")).toEqual([]);
   });
 
-  it("the retry message says THE-VEL supplies it and carries the supplied files", () => {
+  it("the retry message says Harness-Studio supplies it and carries the supplied files", () => {
     const m = retryMessage(["files", "paste"], "<supplied_files>x</supplied_files>");
-    expect(m).toMatch(/THE-VEL reads and writes the user's files/);
+    expect(m).toMatch(/Harness-Studio reads and writes the user's files/);
     expect(m).toContain("<supplied_files>x</supplied_files>");
     expect(MAX_BRIDGE_ROUNDS).toBe(2);
   });

@@ -1,6 +1,6 @@
 /** Fixes found by the real-app live run (docs/engineering/live/real-desktop-live-results.md). Pure: no process, no window. */
 import { describe, expect, it } from "vitest";
-import { extractReply, findInput, LIMIT_TEXT, looksBusy, TRANSIENT_STATUS } from "../src/router/desktop/heuristics.js";
+import { contentLines, extractReply, findInput, LIMIT_TEXT, looksBusy, TRANSIENT_STATUS } from "../src/router/desktop/heuristics.js";
 import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/driver.js";
 import { humanLikeAsk } from "../src/router/desktop/human-like.js";
 
@@ -11,6 +11,13 @@ describe("real-app live fixes (unit)", () => {
     expect(TRANSIENT_STATUS.test("Starting chat")).toBe(true);
     expect(TRANSIENT_STATUS.test("Thinking...")).toBe(true);
     expect(TRANSIENT_STATUS.test("Starting chat is great")).toBe(false);
+    // The app was not sure its server had the message yet: what it said then was taken for the answer.
+    const checking = extractReply(["What should we work on?"], ["What should we work on?", "hello", "Checking delivery \u00b7 server didn't answer in time"], "hello", new Set());
+    expect(checking?.text ?? "").toBe("");
+    for (const about of ["Freebuff 0.0.212 installs when idle Waiting for work to finish.", "Update ready", "Restart to update"]) {
+      expect(extractReply(["What should we work on?"], ["What should we work on?", "hello", about], "hello", new Set())?.text ?? "").toBe("");
+    }
+    expect(extractReply(["What should we work on?"], ["What should we work on?", "hello", "Node 22.1 is the newest version."], "hello", new Set())?.text).toBe("Node 22.1 is the newest version.");
     const r = extractReply(["What should we work on?"], ["What should we work on?", "hello", "Starting chat\nStarting chat"], "hello", new Set());
     expect(r.text).toBe("");
     expect(looksBusy([node("Text", "Thinking\nThinking")])).toBe(true);
@@ -79,5 +86,23 @@ describe("real-app live fixes: safety and honest labels (mock driver)", () => {
     const r = await humanLikeAsk(driver, win("Chrome_CDP", 7_000_000_000_001), "hello", { timing: { pollMs: 50, quietMs: 100, replyTimeoutMs: 5000 } });
     expect(r).toMatchObject({ ok: true, readVia: "cdp", mode: "background" });
     expect(r.detail).toContain("DevTools");
+  });
+});
+
+describe("an agent app at work (as Antigravity shows it)", () => {
+  const put = (type: string, name: string, rect: [number, number, number, number]): UiaNode => ({ ...node(type, name), id: name + rect[1], rect });
+  const chat = (...more: UiaNode[]) => [put("Text", "What is 21 * 13?", [549, 82, 1134, 200]), put("Text", "just now", [1034, 223, 1089, 239]), put("Button", "Copy", [1095, 219, 1119, 243]), ...more, { ...put("Edit", "Message input", [386, 698, 1144, 738]), focusable: true }];
+
+  it("is busy while it says so to a screen reader, or offers to cancel with a key", () => {
+    expect(looksBusy(chat(put("Text", "Agent working", [381, 249, 382, 250])))).toBe(true);
+    expect(looksBusy(chat(put("Button", "Cancel (Ctrl+D)", [1114, 740, 1142, 768])))).toBe(true);
+    expect(looksBusy(chat(put("Button", "Cancel", [1114, 740, 1142, 768]), put("Text", "273", [389, 253, 441, 276])))).toBe(false);
+  });
+
+  it("never takes the age of a message for the answer", () => {
+    expect(contentLines(chat(put("Text", "273", [389, 253, 441, 276])))).toEqual(["What is 21 * 13?", "273"]);
+    expect(contentLines(chat(put("Text", "2m", [1040, 300, 1060, 316]), put("Button", "Copy", [1065, 298, 1085, 318])))).toEqual(["What is 21 * 13?"]);
+    // The same words with no button beside them are something the chat said.
+    expect(contentLines(chat(put("Text", "5 min", [389, 253, 441, 276])))).toEqual(["What is 21 * 13?", "5 min"]);
   });
 });

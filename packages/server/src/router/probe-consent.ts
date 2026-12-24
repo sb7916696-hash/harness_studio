@@ -1,11 +1,11 @@
 /**
- * Which agents THE-VEL may send a REAL model prompt to on its own (connection proofs, model tests, autopilot, start-up).
+ * Which agents Harness-Studio may send a REAL model prompt to on its own (connection proofs, model tests, autopilot, start-up).
  *
  * Owner rule (live run 2026-11-25, finding F1): no prompts and no quota spent on login-gated or paid agents without explicit
  * permission. So the default is read-only discovery (--version / --help / ACP initialize / MCP initialize / model listing);
  * a prompt goes only to an agent that is
  *  - allowed by an explicit user action (UI or API: `allow`), persisted per agent, or
- *  - proven free-local (it answered through THE-VEL's own local endpoint, which spends nothing).
+ *  - proven free-local (it answered through Harness-Studio's own local endpoint, which spends nothing).
  * The persisted allow-list starts EMPTY. An explicit `deny` beats every default.
  */
 import fs from "node:fs";
@@ -24,7 +24,7 @@ export class ProbeConsent {
   private data: ConsentFile = { version: 1, allowed: [], denied: [] };
 
   /**
-   * `automatic`: the owner's decision of 2026-11-27, replacing the rule above for the running app: THE-VEL connects every
+   * `automatic`: the owner's decision of 2026-11-27, replacing the rule above for the running app: Harness-Studio connects every
    * agent by itself (one small test prompt, which uses that agent's quota). A denied agent stays denied.
    */
   constructor(private readonly file: string | null, private readonly automatic = false) {
@@ -93,5 +93,5 @@ export function describeTestSpend(name: string): string {
 export function notTestedNote(name: string, basis: "not-allowed" | "denied"): string {
   return basis === "denied"
     ? "Not tested: you turned testing off for " + name + ". Read-only discovery only (its help and listings); no prompt was sent."
-    : "Not tested: " + name + " may need a login or a paid plan, so THE-VEL sent no prompt (read-only discovery only: its help and listings). Press Test connection to allow one small test; it will use " + name + "'s own quota.";
+    : "Not tested: " + name + " may need a login or a paid plan, so Harness-Studio sent no prompt (read-only discovery only: its help and listings). Press Test connection to allow one small test; it will use " + name + "'s own quota.";
 }

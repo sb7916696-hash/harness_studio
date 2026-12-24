@@ -1,7 +1,7 @@
 /** A short follow-up stays part of its task: it keeps its tools and difficulty, and slow apps lose points. */
 import { describe, expect, it } from "vitest";
 import type { CanonicalMessage } from "@harness-studio/shared";
-import { ALLOWANCE_POINTS, carriedRating, isNewPrompt, ongoingWork, slowPoints } from "../src/router/models.js";
+import { ALLOWANCE_POINTS, carriedRating, isNewPrompt, ongoingWork, quickPoints, slowPoints } from "../src/router/models.js";
 import { isConversation, ratePrompt } from "../src/router/rate.js";
 import { isExample, parseReply } from "../src/router/cli-text.js";
 import { closingCommands } from "../src/acp.js";
@@ -90,6 +90,9 @@ describe("which allowance is spent first", () => {
 
 describe("an app with slow steps", () => {
   it("loses points only past half a minute, up to a limit", () => {
+    expect(quickPoints(undefined)).toBe(0);
+    expect(quickPoints(9_000)).toBeGreaterThan(quickPoints(15_000));
+    expect(quickPoints(30_000)).toBe(0);
     expect(slowPoints(undefined)).toBe(0);
     expect(slowPoints(30_000)).toBe(0);
     expect(slowPoints(80_000)).toBe(10);

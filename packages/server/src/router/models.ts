@@ -1,11 +1,11 @@
 /**
- * The router picks a MODEL for each prompt; THE-VEL is the head and runs every tool.
+ * The router picks a MODEL for each prompt; Harness-Studio is the head and runs every tool.
  *
  * Candidates, best first for the prompt's level:
- *  1. direct models: every model THE-VEL can call itself (OpenCode Zen, OpenRouter, Groq,
+ *  1. direct models: every model Harness-Studio can call itself (OpenCode Zen, OpenRouter, Groq,
  *     Gemini, local Ollama / LM Studio…), with real tool calls. Free and local first; paid ones
  *     only when the user allowed paid use. These do most of the work: fast and streaming.
- *  2. CLI models in text-command mode (agy, Codex, Claude Code): the agent only thinks, THE-VEL
+ *  2. CLI models in text-command mode (agy, Codex, Claude Code): the agent only thinks, Harness-Studio
  *     runs the commands it writes (cli-text.ts). Slower: every step is a CLI call.
  *  3. last resort: a CLI agent doing the whole task with its own tools (router.ts).
  *
@@ -13,6 +13,8 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { layoutSection } from "@harness-studio/harness";
 import { isBlocked } from "./blocked-models.js";
 import { APP_REGISTRY } from "../desktop-scan.js";
@@ -20,7 +22,7 @@ import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
 import { classifyUnavailable, describeUnavailable, type Unavailable } from "./availability.js";
 import type { CanonicalMessage } from "@harness-studio/shared";
-import { buildHandoff, hasWorkSoFar, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
+import { buildHandoff, hasImages, hasWorkSoFar, imagesAsText, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
 import { tierOf, type Tier } from "../model-pool.js";
 import { fitFor, levelIndex, levelResolver, type Level, type LevelResult, directPoints, qualityPoints } from "./levels.js";
 import { buildTaskPrompt, keepsRequestVerbatim, type BuiltPrompt } from "./prompt-builder.js";
@@ -30,6 +32,7 @@ import { tieBreakByReliability } from "../outcomes/tiebreak.js";
 import { cliTextStream, type CliLaunch, type Way } from "./cli-text.js";
 import { connectorHttpStream } from "./connector-streams.js";
 import { guardIntentOnly } from "./intent-guard.js";
+import { checkRuleAmbiguity, looksAmbiguous } from "./ambiguity.js";
 import { gateApproval } from "./approval-gate.js";
 import { DEFAULT_REPAIR_ROUNDS, withRepair, type RepairHooks, type RepairRound } from "./repair.js";
 import type { ApprovalPattern } from "../connectors/cookbook.js";
@@ -50,6 +53,7 @@ import type { Connections } from "./connect.js";
 import { namedFiles, taskBrief } from "./brief.js";
 import { isConversation, ratePrompt, type Difficulty, type Rating } from "./rate.js";
 import { analyzeTask, boundBrainRating, type TaskAnalysis } from "./task-analysis.js";
+import { pictureWords } from "./desktop/picture-words.js";
 import { compareLevels } from "./levels.js";
 import type { Router } from "./router.js";
 import { DEFAULT_LIMITS, type RouterLimits } from "./settings.js";
@@ -114,7 +118,7 @@ function identityOf(c: ModelCandidate): { appId: string; modelId: string | null;
 }
 
 export interface ModelSource {
-  /** Every model THE-VEL can call itself, from the configured providers. */
+  /** Every model Harness-Studio can call itself, from the configured providers. */
   direct: () => Promise<DirectModel[]>;
   /** Paid direct models are used only when the user allowed it. */
   allowPaid: () => boolean;
@@ -171,7 +175,7 @@ export interface RouteLive {
 }
 
 export interface RouteState {
-  /** The request THE-VEL asked the user to clarify; the next prompt is the answer to that question. */
+  /** The request Harness-Studio asked the user to clarify; the next prompt is the answer to that question. */
   clarifying?: string;
   /** For the current prompt: the earlier request it clarifies. */
   clarified?: string;
@@ -180,7 +184,7 @@ export interface RouteState {
   current: ModelCandidate | null;
   queue: ModelCandidate[];
   rating: Rating | null;
-  /** The section of THE-VEL's system prompt written for the prompt in progress (brief.ts). */
+  /** The section of Harness-Studio's system prompt written for the prompt in progress (brief.ts). */
   brief?: string;
   /** The prompt in progress is small talk: answered on the fast path, with no tools sent. */
   conversation?: boolean;
@@ -218,7 +222,7 @@ export interface RouteState {
 /** What preparing a CLI candidate produced: launch arguments (session name, verified model and effort), bridge context and notes. */
 export interface CliPrep {
   launch?: CliLaunch;
-  /** The files block THE-VEL supplies because the app cannot reach the files itself. */
+  /** The files block Harness-Studio supplies because the app cannot reach the files itself. */
   context?: string;
   notes: string[];
 }
@@ -244,7 +248,7 @@ export interface BrainAdviceLike {
 }
 export type BrainHook = (input: { prompt: string; rating: Rating; queue: ModelCandidate[] }) => Promise<BrainAdviceLike | null>;
 
-/** The user telling THE-VEL to act without asking. */
+/** The user telling Harness-Studio to act without asking. */
 const GO_AHEAD = /\b(just do it|do it anyway|go ahead|you (decide|choose|pick)|(use )?your (own )?(best )?(judg(e)?ment|guess|call)|best guess|(don'?t|do not|stop) ask(ing)?( me)?|no (more )?questions|surprise me)\b/i;
 export const saysGoAhead = (text: string): boolean => GO_AHEAD.test(text);
 
@@ -254,15 +258,81 @@ export function clarifyingQuestion(reason: string): string {
   return "Before I run anything: this request is unclear (" + why + "). What exactly should change, where, and how will we know it is done? Reply with the details, or say \"just do it\" and I will make my best guess.";
 }
 
-export function checkRuleAmbiguity(text: string): string | null {
-  const norm = text.trim().toLowerCase();
-  if (/^(do (the )?thing( with the stuff)?|can you (look at|check) that thing( from yesterday)?|make it better|fix it|do something|handle the stuff)\b/i.test(norm)) {
-    return "ambiguous_request";
+export { checkRuleAmbiguity };
+
+interface BrainProviderConfig {
+  adapter: ProviderAdapter;
+  auth: ProviderAuthContext;
+  model: ModelInfo;
+}
+
+interface BrainClassification {
+  intent: string;
+  level: Difficulty;
+  confidence: number;
+  timeEstimate: "short" | "medium" | "long";
+  preferredApp?: string;
+  needsInformation?: { reason: string };
+  reasoning: string;
+}
+
+async function callBrainProvider(
+  config: BrainProviderConfig,
+  prompt: string,
+  apps: string[],
+  rating: Rating,
+): Promise<BrainClassification | null> {
+  try {
+    const brainPrompt = buildBrainPrompt(prompt, apps, rating);
+    let fullText = "";
+    for await (const event of config.adapter.stream(
+      { 
+        model: config.model.id,
+        system: "",
+        messages: [{ id: "brain-" + Date.now(), role: "user", blocks: [{ kind: "text", text: brainPrompt }] }], 
+        tools: [], 
+        metadata: { thinking: { level: "low" } }
+      },
+      config.auth,
+      new AbortController().signal,
+    )) {
+      if (event.type === "text-delta") {
+        fullText += event.text;
+      } else if (event.type === "finish") {
+        break;
+      }
+    }
+    // Try to extract JSON from the response
+    const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return parsed as BrainClassification;
+    }
+    return null;
+  } catch {
+    return null;
   }
-  if (/(run the migration.*don'?t run the migration|do not delete.*delete)/i.test(norm)) {
-    return "conflicting_instructions";
-  }
-  return null;
+}
+
+function buildBrainPrompt(prompt: string, apps: string[], rating: Rating): string {
+  return `You are the routing brain for Harness-Studio. Classify this prompt for routing to desktop chat apps.
+
+Available apps: ${apps.join(", ")}
+
+Prompt: ${prompt}
+
+Current difficulty: ${rating.level} (${rating.confidence * 100}% confident)
+
+Analyze and respond with ONLY this JSON (no extra text):
+{
+  "intent": "one of: code, debug, review, research, write, refactor, test, deploy, config, explain, other",
+  "level": "easy|medium|hard",
+  "confidence": 0.0-1.0,
+  "timeEstimate": "short|medium|long",
+  "preferredApp": "app id from available apps, or null",
+  "needsInformation": { "reason": "why more info needed" } or null,
+  "reasoning": "brief explanation"
+}`;
 }
 
 /** The harness speaking to the model (a reminder, a hook's feedback): not a request of the user's. */
@@ -319,6 +389,8 @@ const MAX_WAITS = 3;
 /** An app whose steps take longer than this loses points, one for each further five seconds, up to the most. */
 const SLOW_STEP_MS = 30_000;
 const SLOW_MOST_POINTS = 30;
+/** An app that answers quickly gains a few points: of two that can do the step, the quick one is asked first. */
+export const quickPoints = (stepMs: number | undefined): number => (stepMs === undefined || stepMs >= SLOW_STEP_MS ? 0 : stepMs < 12_000 ? 4 : stepMs < 20_000 ? 2 : 0);
 export const slowPoints = (stepMs: number | undefined): number => (stepMs === undefined ? 0 : Math.min(SLOW_MOST_POINTS, Math.max(0, Math.floor((stepMs - SLOW_STEP_MS) / 5_000))));
 
 /** Parameter count in billions from a name like "lfm-3-1.7b" or "Xing4.0 29B A4B" (total, not active). */
@@ -332,18 +404,24 @@ export class ModelRouter {
   private cliRun: Runner | undefined;
   private connections: Connections | null = null;
   /** Whether an agent may edit the project with its own tools ("Require harness-owned writes"). */
-  private policy: { mayActDirectly(agentId: string): boolean } = { mayActDirectly: () => false };
+  private policy: { mayActDirectly(agentId: string): boolean; desktopOnly?: () => boolean } = { mayActDirectly: () => false };
   /** Desktop chat apps the user allowed and connected (router/desktop): candidates like any other model. */
   private desktop: DesktopManager | null = null;
   /** One AppControl per app (control.ts): names the session, selects and verifies the model and effort, plans the bridge. */
   private controls: ControlHub | null = null;
   private brain: BrainHook | null = null;
+  /** Optional brain provider: when configured, this model is used for routing decisions instead of OpenClaw. */
+  private brainProvider: {
+    adapter: ProviderAdapter;
+    auth: ProviderAuthContext;
+    model: ModelInfo;
+  } | null = null;
   /** What is known about each limit (quota-policy.ts): stated limits and observed exhaustion. Null: no quota check. */
   private quota: QuotaLedger | null = null;
 
   constructor(private readonly router: Router) {}
 
-  /** How long each app's steps have been taking (a running average since the server started). */
+  /** How long each app's steps have been taking (a running average, kept over restarts). */
   private readonly pace = new Map<string, number>();
 
   /** The longest a step waits for a resting model to come back (tests do not wait unless they set it). */
@@ -366,7 +444,21 @@ export class ModelRouter {
 
   noteStepTime(appId: string, ms: number): void {
     const before = this.pace.get(appId);
-    this.pace.set(appId, before === undefined ? ms : (before + ms) / 2);
+    this.pace.set(appId, Math.round(before === undefined ? ms : (before + ms) / 2));
+    if (this.paceFile === null) return;
+    try {
+      fs.mkdirSync(path.dirname(this.paceFile), { recursive: true });
+      fs.writeFileSync(this.paceFile, JSON.stringify(Object.fromEntries(this.pace)));
+    } catch { /* measured again after the next start */ }
+  }
+
+  private paceFile: string | null = null;
+  /** What was measured before a restart still counts: a slow app must not be tried first again every time. */
+  keepPace(file: string): void {
+    this.paceFile = file;
+    try {
+      for (const [id, ms] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>)) if (typeof ms === "number" && ms > 0 && !this.pace.has(id)) this.pace.set(id, ms);
+    } catch { /* nothing measured yet */ }
   }
 
   /** Same-agent repair rounds a step gets (intent-only or empty reply) before the next model takes it. 0 switches repair off. */
@@ -421,6 +513,30 @@ export class ModelRouter {
   }
 
   /**
+   * The same facts, one group per line: the message a person reads when nothing can take a step. Long
+   * lists are shortened ("and 448 more") so the reason is readable instead of one endless line.
+   */
+  describeRejectionsDetailed(): string {
+    const group = (why: string, who: string[]): string => {
+      const shown = who.slice(0, 5).join(", ");
+      const rest = who.length > 5 ? shown + ", and " + (who.length - 5) + " more" : shown;
+      return "• " + why + " (" + who.length + "): " + rest;
+    };
+    return [...this.rejections.entries()]
+      .filter(([why]) => !/^resting until /i.test(why))
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, 8)
+      .map(([why, who]) => group(why, who))
+      .join("\n");
+  }
+
+  /** A rest reason cut to what a person needs (provider JSON bodies are long and repeat the model name). */
+  private shortReason(reason: string): string {
+    const text = reason.replace(/\s+/g, " ").trim();
+    return text.length <= 140 ? text : text.slice(0, 137).trimEnd() + "…";
+  }
+
+  /**
    * Records that a model of a provider hit its quota. The first one is taken as that model's own
    * limit; a second, different model of the same provider within ten minutes means the allowance
    * belongs to the account, and the whole provider rests (so each remaining model isn't tried to find out).
@@ -434,13 +550,18 @@ export class ModelRouter {
     return hits.size >= 2;
   }
 
-  /** The ways THE-VEL found to reach each CLI agent as a model (connect.ts). */
+  /** The ways Harness-Studio found to reach each CLI agent as a model (connect.ts). */
   setConnections(connections: Connections): void {
     this.connections = connections;
   }
 
-  setPolicy(policy: { mayActDirectly(agentId: string): boolean }): void {
+  setPolicy(policy: { mayActDirectly(agentId: string): boolean; desktopOnly?: () => boolean }): void {
     this.policy = policy;
+  }
+
+  /** True while the user has limited the router to desktop chat apps (Settings → Routing, a test scope). */
+  private desktopOnly(): boolean {
+    return this.policy.desktopOnly?.() === true;
   }
 
   /** The desktop apps manager; null: none. Building the router starts nothing: an app is driven only when it was allowed and connected. */
@@ -466,6 +587,42 @@ export class ModelRouter {
   /** The routing brain (OpenClaw): advises on a prompt's level and the application the user named; never blocks. */
   setBrain(brain: BrainHook | null): void {
     this.brain = brain;
+  }
+
+  /** Configures a brain provider: a user-chosen model that replaces OpenClaw for routing decisions. */
+  setBrainProvider(config: { adapter: ProviderAdapter; auth: ProviderAuthContext; model: ModelInfo } | null): void {
+    this.brainProvider = config;
+    // When a brain provider is set, create a BrainHook that uses it
+    if (config !== null) {
+      this.brain = async (input: { prompt: string; rating: Rating; queue: ModelCandidate[] }): Promise<BrainAdviceLike | null> => {
+        try {
+          const apps = input.queue
+            .map((c) => identityOf(c).appId)
+            .filter((id): id is string => id !== null);
+          const classification = await callBrainProvider(config, input.prompt, apps, input.rating);
+          if (!classification) return null;
+          // Only a level the router knows: a model that answers "none" or prose keeps the rules' rating.
+          const level = classification.level === "easy" || classification.level === "medium" || classification.level === "hard" ? classification.level : input.rating.level;
+          // "Needs more information" stops the turn with a question: only acted on when the request text itself reads as
+          // vague or contradictory (router/ambiguity.ts). A classifier that misreads a plain instruction as unclear must
+          // not keep the turn from routing. A model that answers `"needsInformation": null` means "nothing to ask": keep
+          // it absent, not null (the routing code tests for presence, and a null would crash it).
+          const unclear = classification.needsInformation != null && looksAmbiguous(input.prompt);
+          const ignored = classification.needsInformation != null && !unclear;
+          const advice: BrainAdviceLike = {
+            rating: level !== input.rating.level ? { level, confidence: classification.confidence, why: [classification.reasoning] } : undefined,
+            preferApp: classification.preferredApp,
+            note: `Brain: ${classification.intent}, ${classification.level}, ${classification.timeEstimate} (${classification.reasoning})` + (ignored ? "; unclear label ignored: the request reads clearly, routing as usual" : ""),
+            ...(unclear ? { needsInformation: classification.needsInformation } : {}),
+          };
+          return advice;
+        } catch {
+          return null;
+        }
+      };
+    } else {
+      this.brain = null;
+    }
   }
 
   /** The quota ledger: read before a routed turn starts, written when a limit is hit. */
@@ -532,7 +689,8 @@ export class ModelRouter {
     };
     this.rejections = rejected;
     const limits = this.limits();
-    if (this.source !== null) {
+    const desktopOnly = this.desktopOnly();
+    if (this.source !== null && !desktopOnly) {
       let direct: DirectModel[] = [];
       try {
         direct = await this.source.direct();
@@ -576,18 +734,28 @@ export class ModelRouter {
         keep({ kind: "direct", key, label: m.providerId + " · " + m.label, tier, level: lv.level, score, why: parts.join(", "), model: m, meta: { levelResult: lv, fit, cost: m.local ? "local" : m.free ? "free" : "paid", appId: null } }, restInfo(resting));
       }
     }
-    // CLI models as plain thinkers.
-    // Small talk never starts the agent scan: an agent already proved connected is enough.
-    const agents = opts.conversation === true ? null : await this.router.installed();
-    for (const agent of this.router.poolAgents()) {
-      // Only agents THE-VEL has connected itself: it found a way their help allows and saw it work.
+    // CLI models as plain thinkers. Desktop-only scope routes through the desktop apps' windows alone: a command line
+    // is a different transport, so its agents are not candidates (and the scan that finds them is not even started).
+    const agents = desktopOnly || opts.conversation === true ? null : await this.router.installed();
+    const cliAgents = desktopOnly ? [] : this.router.poolAgents();
+    // Include CLI agents when their associated desktop app is connected, even in desktopOnly mode.
+    const desktopApps = this.desktop?.readyApps() ?? [];
+    const connectedCliIds = new Set(desktopApps.map((d) => APP_REGISTRY.find((a) => a.id === d.id)?.cli).filter((id): id is string => id !== undefined));
+    for (const agent of cliAgents) {
+      // Only agents Harness-Studio has connected itself: it found a way their help allows and saw it work.
       const way = this.connections?.wayFor(agent.agentId) ?? null;
       if (limits.localOnly) {
         reject("local-only mode is on", agent.name);
         continue;
       }
-      if (way === null || (agents !== null && !agents.some((a) => a.id === agent.agentId && a.ready))) {
+      // Allow CLI agents when their associated desktop app is connected, or when not in desktopOnly mode.
+      const isConnectedViaDesktop = connectedCliIds.has(agent.agentId);
+      if (!isConnectedViaDesktop && (agents === null || !agents.some((a) => a.id === agent.agentId && a.ready))) {
         reject(this.connections?.stateOf?.(agent.agentId) === "not tested" ? "not connected (no proved way in: not tested yet; Test connection in Settings > Routing allows it)" : "not connected (no proved way in)", agent.name);
+        continue;
+      }
+      if (way === null) {
+        reject("not connected (no proved way in)", agent.name);
         continue;
       }
       // A way with no read-only mode lets the agent edit files itself: only with the user's say-so.
@@ -606,7 +774,7 @@ export class ModelRouter {
           const recent = this.router.recentUse(agent.agentId);
           const lv = levelResolver.resolve({ key, modelId: "default", legacyTier: "balanced" });
           const fit = fitFor(level, lv.level);
-          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4 - slowPoints(this.pace.get(agent.agentId)), why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; THE-VEL runs its commands") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
+          keep({ kind: "cli-text", key, label: agent.name + " · its default model", tier: "balanced", level: lv.level, score: fit + 10 - recent * 4 - slowPoints(this.pace.get(agent.agentId)) + quickPoints(this.pace.get(agent.agentId)), why: "the model " + agent.name + " was proved with on this start" + (acts ? "; may also edit files itself: snapshot first" : "; Harness-Studio runs its commands") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: null, way, acts, meta: { levelResult: lv, fit, cost: "unknown", appId: agent.agentId } }, restInfo(defaultRest));
         }
         continue;
       }
@@ -625,10 +793,16 @@ export class ModelRouter {
         const fit = fitFor(level, lv.level);
         let score = fit + (way.model === m.modelId ? 10 : 0) + qualityPoints(level, lv.score);
         const recent = this.router.recentUse(agent.agentId);
-        score -= recent * 4 + slowPoints(this.pace.get(agent.agentId));
-        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (THE-VEL runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
+        score -= recent * 4 + slowPoints(this.pace.get(agent.agentId)) - quickPoints(this.pace.get(agent.agentId));
+        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (Harness-Studio runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
       }
     }
+    // One look at the screen, so an app that is already open is tried before one that has to be started and waited for.
+    // Never in a test (it would probe the machine), and never able to hold a prompt up: a driver that is slow to answer
+    // just means no app is known to be open.
+    const onScreen = this.desktop !== null && process.env.VITEST === undefined
+      ? await Promise.race([this.desktop.visibleApps().catch(() => new Set<string>()), new Promise<Set<string>>((resolve) => setTimeout(() => resolve(new Set<string>()), 1500))])
+      : new Set<string>();
     // Desktop chat apps: allowed by the user and connected (a profile that round-tripped). Their model is whatever the app is set to.
     if (this.desktop !== null) {
       for (const d of this.desktop.readyApps()) {
@@ -643,13 +817,24 @@ export class ModelRouter {
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
         const recent = this.router.recentUse(d.id);
-        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 - recent * 4 - slowPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, driven through its window; THE-VEL runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
+        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 + (onScreen.has(d.id) ? 6 : 0) - recent * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, driven through its window; Harness-Studio runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
       }
     }
     // Installed desktop apps that are closed or not connected yet: opened and connected when picked. Never for small talk, and not
     // while the same product answers over its command line; a command line that needs a sign-in falls back to the app here.
     if (this.desktop !== null && opts.conversation !== true && !limits.localOnly) {
-      const overCli = new Set(out.flatMap((c) => (c.kind === "cli-text" ? [c.agentId] : [])));
+      // Only a command line that can really take this step keeps its app out: connected, not resting, not
+      // blocked and allowed to run. A CLI that ran out of allowance (or that the user turned paid use off for)
+      // used to hide the app as well, so Freebuff and ChatGPT desktop never appeared.
+      const overCli = new Set(
+        out.flatMap((c) => {
+          if (c.kind !== "cli-text" || c.agentId === undefined) return [];
+          if (this.router.restOf(c.key) !== undefined) return [];
+          if (isBlocked(this.blocked, c.key, c.label)) return [];
+          if (c.meta?.cost === "paid" && !limits.allowPaid) return [];
+          return [c.agentId];
+        }),
+      );
       for (const d of this.desktop.openableApps?.() ?? []) {
         const cli = APP_REGISTRY.find((a) => a.id === d.id)?.cli;
         if (cli !== undefined && overCli.has(cli)) continue;
@@ -657,7 +842,7 @@ export class ModelRouter {
         if (this.router.restOf(key) !== undefined) continue;
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
-        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; THE-VEL runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
+        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 + (onScreen.has(d.id) ? 16 : 0) - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; Harness-Studio runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
       }
     }
     for (const c of out) {
@@ -668,8 +853,8 @@ export class ModelRouter {
     out.sort((a, b) => b.score - a.score || measured(b) - measured(a));
     // Then the outcome ledger's reliability reorders equal policy scores: what really worked here outranks a public score.
     const ordered = this.tieBreak(out, level);
-    // Last resort: an agent doing the whole task itself, only if the user let it edit files.
-    if (opts.conversation !== true && !limits.localOnly) {
+    // Last resort: an agent doing the whole task itself, only if the user let it edit files (never in desktop-only scope).
+    if (opts.conversation !== true && !limits.localOnly && !desktopOnly) {
       for (const c of this.router.rank(level).filter((r) => this.mayDoWholeTask(r.model.agentId)).slice(0, 3)) {
         const lv = c.level ?? this.router.levelOfModel(c.model);
         ordered.push({ kind: "agent", key: c.model.key + "#whole", label: c.model.agentId + " · " + c.model.label + " (whole task)", tier: c.model.tier, level: lv.level, score: -100, why: "last resort: the agent does the whole task with its own tools", meta: { levelResult: lv, fit: fitFor(level, lv.level), cost: costOfAccess(c.model.access), appId: c.model.agentId } });
@@ -681,7 +866,7 @@ export class ModelRouter {
   }
 
   /**
-   * An agent may do a whole task only when the user let it edit files AND it has a proved way in (a connection THE-VEL saw
+   * An agent may do a whole task only when the user let it edit files AND it has a proved way in (a connection Harness-Studio saw
    * work, or an MCP worker that is pulling tasks right now). A model list alone is never proof (finding F2).
    */
   private mayDoWholeTask(agentId: string): boolean {
@@ -719,18 +904,25 @@ export class ModelRouter {
   }
 
   private async *run(state: RouteState, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
+    // Lock check: without the brain key the Universal Router does not route at all. Tests run the
+    // router with their own fixtures (no vault), so they are exempt.
+    if (this.brainProvider === null && process.env.VITEST === undefined) {
+      yield { type: "error", error: { kind: "invalid_request", detail: "Universal Router is locked: no brain provider configured. Add an API key in Settings → Routing." } };
+      return;
+    }
     // The same task, between models (one stopped making progress, or the harness sent a reminder): it is not rated or questioned again.
     if (!isNewPrompt(req.messages) && state.current === null && state.rating !== null) {
       if (state.queue.every((q) => this.router.restOf(q.key) !== undefined)) state.queue = await this.rank(state.rating.level, { conversation: state.conversation === true });
     } else if (isNewPrompt(req.messages) || state.current === null) {
       // Fast path: small talk doesn't wait for the agents to be prepared, scan anything, get a
-      // task brief or carry THE-VEL's tool schemas.
+      // task brief or carry Harness-Studio's tool schemas.
       const chat = isNewPrompt(req.messages) && isConversation(lastUserText(req.messages));
       state.conversation = chat;
       if (!chat) {
-        const step = this.router.preparationStep();
+        // Desktop-only scope: the installed CLI agents are not scanned or prepared at all.
+        const step = this.desktopOnly() ? null : this.router.preparationStep();
         if (step !== null) yield { type: "thinking-delta", text: "Getting the models on this device ready: " + step + "…\n" };
-        await this.router.waitUntilReady();
+        if (!this.desktopOnly()) await this.router.waitUntilReady();
       }
       const prompt = lastUserText(req.messages);
       // A message that continues work already under way is never stopped with a question, and keeps that work's difficulty.
@@ -743,7 +935,7 @@ export class ModelRouter {
       delete state.prepared;
       delete state.built;
       delete state.continuity;
-      // A prompt that follows THE-VEL's question answers it: never asked twice in a row.
+      // A prompt that follows Harness-Studio's question answers it: never asked twice in a row.
       delete state.clarified;
       if (state.clarifying !== undefined) {
         state.clarified = state.clarifying;
@@ -768,7 +960,7 @@ export class ModelRouter {
         } catch { /* the rules answer */ }
         // needs_information stops the turn with a question, unless the user already answered one or told us to just do it.
         // A harness repair round and a resumed task continue accepted work: never stopped.
-        if (advice?.needsInformation !== undefined && !ongoing && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
+        if (advice?.needsInformation != null && !ongoing && state.clarified === undefined && resumed === null && !saysGoAhead(prompt) && !prompt.startsWith("Verification failed:")) {
           const question = clarifyingQuestion(advice.needsInformation.reason);
           state.clarifying = prompt;
           state.queue = [];
@@ -792,7 +984,7 @@ export class ModelRouter {
           }
           if (advice.preferApp !== undefined) {
             const app = advice.preferApp;
-            state.queue = [...state.queue.filter((q) => identityOf(q).appId === app), ...state.queue.filter((q) => identityOf(q).appId !== app)];
+            if (mayPutFirst(state.queue, app, prompt)) state.queue = [...state.queue.filter((q) => identityOf(q).appId === app), ...state.queue.filter((q) => identityOf(q).appId !== app)];
           }
         }
       }
@@ -896,9 +1088,18 @@ export class ModelRouter {
             continue;
           }
         }
-        const resting = this.router.resting().slice(0, 3).map((r) => r.key + " (" + r.reason + ")").join(", ");
-        const because = this.describeRejections();
-        yield { type: "error", error: { kind: "invalid_request", detail: "No model can take this step. " + (resting !== "" ? "Resting after a limit or failure: " + resting + ". " : "") + (because !== "" ? "Left out: " + because + "." : "") } };
+        // Every reason on its own line: one model per line with its real reason, so the message is read instead of scrolled past.
+        const restingLines = this.router
+          .resting()
+          .slice(0, 6)
+          .map((r) => "• " + r.key + " — " + this.shortReason(r.reason) + " (back at " + new Date(r.until).toLocaleTimeString() + ")")
+          .join("\n");
+        const because = this.describeRejectionsDetailed();
+        const detail = ["No model can take this step."];
+        if (restingLines !== "") detail.push("", "Resting after a limit or failure:", restingLines);
+        if (because !== "") detail.push("", "Left out:", because);
+        detail.push("", "Add a working provider key, sign in to an app, or retry after a rest ends.");
+        yield { type: "error", error: { kind: "invalid_request", detail: detail.join("\n") } };
         return;
       }
       if (state.current === null) yield { type: "thinking-delta", text: "→ " + c.label + " (" + c.why + ")\n" };
@@ -911,7 +1112,7 @@ export class ModelRouter {
       yield { type: "answered-by", ...who };
       const guard: GuardRef = {};
       try {
-        // THE-VEL's own system prompt, plus the part written for this prompt, for whichever model.
+        // Harness-Studio's own system prompt, plus the part written for this prompt, for whichever model.
         // The brief goes with the user's prompt, not into the system prompt: the system prompt and
         // tools must stay byte-for-byte the same between calls, or provider prompt caching misses.
         // A CLI app is prepared by its control: a session named after the purpose, the verified model and effort, the bridge's context.
@@ -928,7 +1129,7 @@ export class ModelRouter {
         }
         // A desktop chat starts with the purpose title as its first line (and as a new chat when an earlier model failed on this prompt).
         if (c.kind === "desktop-text" && state.title !== undefined && state.current === null) this.desktop?.setNextTitle(c.appId, state.title);
-        // The structured, versioned task prompt for this attempt (prompt-builder.ts): the user's request verbatim in its own section, THE-VEL's
+        // The structured, versioned task prompt for this attempt (prompt-builder.ts): the user's request verbatim in its own section, Harness-Studio's
         // rules and any continuation labelled as generated. One prompt per attempt; the next step of the same attempt sends the same text.
         let built: BuiltPrompt | undefined;
         // Each model that takes the work is shown the folders as they are now, so it adds to that layout instead of making its own.
@@ -991,7 +1192,7 @@ export class ModelRouter {
       if (signal.aborted) return;
       if (c.kind !== "direct") this.noteStepTime(who.appId, Date.now() - started);
       if (failure === null) {
-        // What THE-VEL itself observed: one more request (and the tokens the app reported) on this model and application.
+        // What Harness-Studio itself observed: one more request (and the tokens the app reported) on this model and application.
         if (this.quota !== null && state.conversation !== true) {
           this.quota.record("model", c.key, Date.now(), { requests: 1, tokens: stepTokens });
           this.quota.record("application", who.appId, Date.now(), { requests: 1, tokens: stepTokens });
@@ -1025,9 +1226,11 @@ export class ModelRouter {
         if (failure.state === "CONTEXT_LIMIT") {
           state.contextFailure = failure.reason;
         } else {
-          // Only waits THE-VEL chose (nothing from the provider) grow with repeated failures.
+          // Only waits Harness-Studio chose (nothing from the provider) grow with repeated failures.
           const backoff = failure.basis === "assumed" && (failure.state === "BUSY" || failure.state === "RATE_LIMITED");
-          this.router.rest(account ? provider + "/*" : c.key, failure.until - Date.now(), failure.state + ": " + failure.reason, failure.state, { backoff });
+          // Trying a desktop app again costs a minute or more of the user's time, not a second: it is left alone longer.
+          const restMs = Math.max(failure.until - Date.now(), c.kind === "desktop-text" && backoff ? DESKTOP_BUSY_REST_MS : 0);
+          this.router.rest(account ? provider + "/*" : c.key, restMs, failure.state + ": " + failure.reason, failure.state, { backoff });
           restedWhole = account;
         }
         yield { type: "thinking-delta", text: "✗ " + describeUnavailable(c.label, failure) + ". Next model takes this step…\n" };
@@ -1165,7 +1368,7 @@ export class ModelRouter {
 
   /**
    * Makes a CLI candidate ready through its control (control.ts), the same way for every app: a fresh session named after the purpose
-   * (the app's own name option, only when its help lists one), the chosen model and effort applied and verified, and whether THE-VEL
+   * (the app's own name option, only when its help lists one), the chosen model and effort applied and verified, and whether Harness-Studio
    * bridges the files the app cannot reach. Nothing is guessed: what could not be verified is said, and the app's own model is used.
    */
   async prepareCli(c: Extract<ModelCandidate, { kind: "cli-text" }>, route: CliRoute, cwd: string, signal: AbortSignal): Promise<CliPrep> {
@@ -1228,19 +1431,25 @@ export class ModelRouter {
   }
 
   private open(c: ModelCandidate, req: HarnessModelRequest, cwd: string, signal: AbortSignal, resolve: Resolve, guard: GuardRef = {}, sessionKey = "default", launch?: CliLaunch, repair?: RepairHooks): AsyncIterable<ProviderEvent> {
+    if (c.kind !== "direct" && hasImages(req.messages)) {
+      // Apps and command lines take text only.
+      const go = (messages: HarnessModelRequest["messages"]) => this.open(c, { ...req, messages }, cwd, signal, resolve, guard, sessionKey, launch, repair);
+      return (async function* () { yield* go(await imagesAsText(req.messages, pictureWords)); })();
+    }
     if (c.kind === "direct") {
       const quota = this.quota;
       return (async function* () {
         const { adapter, model, auth } = await resolve(c.model.providerId, c.model.modelId);
         // The provider's documented rate-limit headers go into the ledger (evidence "provider-header"), at the model's own key.
         const withHook = quota === null ? auth : { ...auth, onRateLimit: (info: Parameters<QuotaLedger["observeRateLimit"]>[2]) => quota.observeRateLimit("model", c.key, info) };
-        yield* adapter.stream({ ...req, model: model.id }, withHook, signal);
+        const messages = model.supportsVision ? req.messages : await imagesAsText(req.messages, pictureWords);
+        yield* adapter.stream({ ...req, messages, model: model.id }, withHook, signal);
       })();
     }
     if (c.kind === "desktop-text") {
       const desktop = this.desktop;
       if (desktop === null) return (async function* (): AsyncGenerator<ProviderEvent> { yield { type: "error", error: { kind: "invalid_request", detail: "desktop apps are not available" } }; })();
-      return desktop.stream(c.appId, req, signal, { newChat: c.newChat === true });
+      return desktop.stream(c.appId, req, signal, { newChat: c.newChat === true, ...(sessionKey !== "default" ? { conversation: sessionKey } : {}) });
     }
     if (c.kind === "cli-text") {
       const way = c.acts ? { ...c.way, mayAct: true } : c.way;
@@ -1275,6 +1484,24 @@ export class ModelRouter {
   }
 }
 
+/** How far behind the best one an application may be for the routing brain's taste to put it first. */
+const TASTE_POINTS = 8;
+
+/**
+ * The brain sees names only: not that an app is slow, failing or weaker. Its choice counts when the user named the application, or when
+ * the ranking (level, speed, past runs) has it about as high as the best one.
+ */
+export function mayPutFirst(queue: ReadonlyArray<ModelCandidate>, app: string, prompt: string): boolean {
+  const of = queue.filter((q) => identityOf(q).appId === app);
+  if (of.length === 0) return false;
+  const words = [app.replace(/^found-/, ""), ...of.map((q) => q.label.split(/ [\u00b7(]/)[0]!)].map((w) => w.toLowerCase().trim()).filter((w) => w.length >= 3);
+  if (words.some((w) => prompt.toLowerCase().includes(w))) return true;
+  return Math.max(...of.map((q) => q.score)) >= queue[0]!.score - TASTE_POINTS;
+}
+
+/** How long a desktop app whose own service failed is not tried again (it grows with every further failure). */
+const DESKTOP_BUSY_REST_MS = 10 * 60_000;
+
 /** The request with the brief added to the user's latest prompt (a copy; history is untouched). */
 function withTaskBrief(req: HarnessModelRequest, brief: string): HarnessModelRequest {
   const at = req.messages.map((m) => m.role === "user" && m.blocks.some((b) => b.kind === "text") && !m.blocks.some((b) => b.kind === "tool_result")).lastIndexOf(true);
@@ -1299,7 +1526,7 @@ async function* guarded(inner: () => AsyncIterable<ProviderEvent>, cwd: string, 
   try {
     snap = takeSnapshot(cwd);
   } catch (e) {
-    yield { type: "error", error: { kind: "invalid_request", detail: "THE-VEL could not copy the folder before letting " + who + " edit it (" + (e as Error).message + "), so it was not run." } };
+    yield { type: "error", error: { kind: "invalid_request", detail: "Harness-Studio could not copy the folder before letting " + who + " edit it (" + (e as Error).message + "), so it was not run." } };
     return;
   }
   ref.snap = snap;

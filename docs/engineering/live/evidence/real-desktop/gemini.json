@@ -64,7 +64,7 @@
       "effortControl": false
     },
     "controlCount": 21,
-    "reason": "The window asks for a sign-in instead of showing a message box; THE-VEL does not sign in for you."
+    "reason": "The window asks for a sign-in instead of showing a message box; Harness-Studio does not sign in for you."
   },
   "visibleTextCount": 20,
   "visibleTextSample": [

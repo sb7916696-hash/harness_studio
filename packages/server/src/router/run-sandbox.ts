@@ -1,5 +1,5 @@
 /**
- * Per-task isolation for every call THE-VEL makes through a user's AI application.
+ * Per-task isolation for every call Harness-Studio makes through a user's AI application.
  *
  * The rule: a routed call never touches the user's own sessions, history or settings. It gets
  *  - a NEW session (never --continue / --resume / ACP session/load of one the user made), and
@@ -55,7 +55,6 @@ const AGENT_POLICY: Record<string, Partial<SessionPolicy>> = {
   "claude-code": { forbiddenFlags: ["-c", "-r"], ephemeralFlags: ["--no-session-persistence"] },
   codex: { forbiddenWords: ["resume"], ephemeralFlags: ["--ephemeral"] },
   "gemini-cli": { forbiddenFlags: ["-r"] },
-  "qwen-code": { forbiddenFlags: ["-c", "-r"] },
   "cursor-agent": { forbiddenFlags: ["-r"] },
   "copilot-cli": { forbiddenFlags: ["-r"] },
   opencode: { fresh: "LOCAL-HTTP: POST /session per call (deleted after); ACP: session/new only", forbiddenFlags: ["-c", "-s"] },
@@ -108,8 +107,21 @@ export function ephemeralArgs(agentId: string, help: string): string[] {
 const AGENT_ENV: Record<string, (p: (name: string) => string) => Record<string, string>> = {
   // https://opencode.ai/docs/config: OPENCODE_CONFIG is an extra config file, merged under the user's.
   opencode: (p) => ({ OPENCODE_CONFIG: p("opencode.json") }),
-  // Aider writes its chat / input / LLM history into the working folder unless told otherwise.
-  aider: (p) => ({ AIDER_CHAT_HISTORY_FILE: p("aider.chat.history.md"), AIDER_INPUT_HISTORY_FILE: p("aider.input.history"), AIDER_LLM_HISTORY_FILE: p("aider.llm.history") }),
+  // Aider writes its chat / input / LLM history into the working folder unless told otherwise, and offers URLs / release notes.
+  aider: (p) => ({
+    AIDER_CHAT_HISTORY_FILE: p("aider.chat.history.md"),
+    AIDER_INPUT_HISTORY_FILE: p("aider.input.history"),
+    AIDER_LLM_HISTORY_FILE: p("aider.llm.history"),
+    AIDER_GIT: "false",
+    AIDER_GITIGNORE: "false",
+    AIDER_BROWSER: "false",
+    AIDER_GUI: "false",
+    AIDER_SHOW_RELEASE_NOTES: "false",
+    AIDER_SHOW_MODEL_WARNINGS: "false",
+    AIDER_DETECT_URLS: "false",
+    AIDER_CHECK_UPDATE: "false",
+    AIDER_ANALYTICS: "false",
+  }),
 };
 
 /** The config a harness-owned OpenCode starts with: nothing shared, nothing updated. */

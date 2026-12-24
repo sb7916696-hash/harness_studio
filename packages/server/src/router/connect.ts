@@ -1,12 +1,12 @@
 /**
- * THE-VEL connects every CLI agent it finds by itself: nobody tells it how to drive a given agent,
+ * Harness-Studio connects every CLI agent it finds by itself: nobody tells it how to drive a given agent,
  * and the user is never handed a fix to carry out.
  *
  * The ladder, per agent, stopping at the first step that passes its REAL test:
  *
- *  1. LOCAL-HTTP: the agent's own server, when THE-VEL knows its API (OpenCode's `serve`, whose
+ *  1. LOCAL-HTTP: the agent's own server, when Harness-Studio knows its API (OpenCode's `serve`, whose
  *     OpenAPI document lists per-request tool switches, the model, tokens and structured errors).
- *     Its tools are switched off: the agent is only a brain, and THE-VEL runs every command.
+ *     Its tools are switched off: the agent is only a brain, and Harness-Studio runs every command.
  *  2. CLI-HEADLESS: a one-shot flag its `--help` shows (`-p`, `--print`, `exec`, `run`…), in a
  *     read-only or plan mode the help lists, held to a JSON reply when the help offers that.
  *  3. ACP: recorded when the agent has it, but not used while "Require harness-owned writes" is on,
@@ -28,6 +28,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HarnessModelRequest } from "@harness-studio/providers";
 import { agentEnv, agentFile, CLI_AGENTS, unwrapShim, type CliAgentDef } from "../agents.js";
+import { readCli } from "../cli-reads.js";
 import { textOf } from "../model-pool.js";
 import { classifyUnavailable, describeUnavailable, type Unavailable } from "./availability.js";
 import crypto from "node:crypto";
@@ -53,7 +54,7 @@ import { describeTestSpend, notTestedNote, type ProbeConsent } from "./probe-con
  */
 export function wayMayAct(way: Way & { id?: string; actsItself?: boolean }): boolean {
   if (way.transport === "LOCAL-HTTP") return way.actsItself === true; // its tools are switched off per request
-  if (way.transport === "CLI-ACP") return way.actsItself === true; // THE-VEL refuses its edits, deletes and commands
+  if (way.transport === "CLI-ACP") return way.actsItself === true; // Harness-Studio refuses its edits, deletes and commands
   if (way.transport === "PTY") return true; // in its own terminal it keeps its own tools
   return way.actsItself === true || (way.id ?? "").startsWith("no read-only mode");
 }
@@ -72,7 +73,12 @@ export interface WayOption extends Way {
 /** Raised whenever the ways tried change, so results of an older finder are not kept. */
 export const FINDER_VERSION = 11;
 /** How long a connection proved with a real answer is trusted across restarts. */
-export const KEEP_PROVED_MS = 6 * 60 * 60_000;
+export const KEEP_PROVED_MS = 24 * 60 * 60_000;
+/** How long "no way found" stands for the same version: its service can have been down or its free use spent on the day it was tried. */
+export const NO_WAY_KEEP_MS = 3 * 24 * 60 * 60_000;
+/** How long an agent that could not be used is left alone before the background tries it again (states not listed are tried again at once). */
+const HALF_DAY_MS = 12 * 60 * 60_000;
+const LEAVE_ALONE_MS: Partial<Record<ConnectionState, number>> = { "quota exhausted": 3 * 60 * 60_000, "not signed in": HALF_DAY_MS, "needs sign-in": HALF_DAY_MS, "uses an API key": HALF_DAY_MS, "interactive only": HALF_DAY_MS };
 
 /** The honest badge for how an agent is reached. */
 export type TransportBadge = "CLI-ACP" | "LOCAL-HTTP" | "CLI-HEADLESS" | "MCP-SERVER" | "PTY" | "MCP-WORKER" | "API-KEY" | "INTERACTIVE-ONLY" | "DESKTOP";
@@ -514,7 +520,7 @@ export class Connections {
       : this.connect(agent!, { force: true, allowPrompt: true });
   }
 
-  /** The way THE-VEL proved for an agent in this session, or null while it has none. */
+  /** The way Harness-Studio proved for an agent in this session, or null while it has none. */
   wayFor(agentId: string): WayOption | null {
     const c = this.data.agents[agentId];
     return c?.state === "connected" && c.hasUsableQuota ? c.way : null;
@@ -611,9 +617,19 @@ export class Connections {
     return job;
   }
 
+  private leftAlone(known: Connection, version: string): boolean {
+    const wait = LEAVE_ALONE_MS[known.state];
+    if (wait === undefined || known.finder !== FINDER_VERSION || this.now() - known.at >= wait || this.now() < known.at) return false;
+    // An unread version ("?") is not a new one.
+    return known.agentVersion === version || known.agentVersion === "?" || version === "?";
+  }
+
   private async work(agent: ConnectAgent, opts: { force?: boolean; allowPrompt?: boolean }): Promise<Connection> {
     const known = this.data.agents[agent.id];
     if (!opts.force && known?.state === "connected" && known.hasUsableQuota && known.agentVersion === agent.version && this.provedThisRun.has(agent.id)) return known;
+    // An agent that was tried and could not be used stays as it was for a while: each try starts its program again (and some of
+    // those open windows or web pages of their own). "Connect" and "Test" try at once; so does a new version of the agent.
+    if (!opts.force && opts.allowPrompt !== true && known !== undefined && !this.userCommands.has(agent.id) && this.leftAlone(known, agent.version)) return known;
     const explainNow: { v?: string[] } = {};
     const localNote: { v?: NonNullable<Connection["localModel"]> } = {};
     const record = (c: Omit<Connection, "agentId" | "name" | "agentVersion" | "at" | "finder">): Connection => {
@@ -648,8 +664,10 @@ export class Connections {
     }
     const probeFor = async (d: CliAgentDef | undefined): Promise<Connection | null> => {
       const target = agent.target ?? uh?.target(agent, d) ?? null;
+      // Its interactive screen is opened only when the user asks for a connection: in the background, some agents answer that by
+      // opening a sign-in or model page in the browser.
       if (uh === undefined || target === null) return null;
-      probed = await discoverUnknown(uh, target, opts.force === true, d === undefined ? "auto" : "never").catch(() => null);
+      probed = await discoverUnknown(uh, target, opts.force === true, d === undefined && opts.force === true ? "auto" : "never").catch(() => null);
       if (probed?.blocked != null) {
         const pay = probed.blocked === "needs-payment";
         return record({ state: pay ? "quota exhausted" : "needs sign-in", transport: null, way: null, handshakeOk: true, hasUsableQuota: false, answeredModel: null, note: (pay ? "Needs payment or credits: " : "Needs sign-in: ") + probed.discovered.plan.explanation.join("; "), tried: [], blocked: probed.blocked, explain: explainPlan(probed.discovered.plan) });
@@ -678,16 +696,16 @@ export class Connections {
     // used (the router takes API-key models again), but labelled by what answers, not by its name.
     const backing = (this.hooks.apiKeyBacking ?? apiKeyBacking)(agent.id);
     const backingNote = backing !== null ? " Its own settings send every prompt to " + backing + ", which runs on an API key: that provider is what answers." : "";
-    const readHelp = this.hooks.help ?? ((d: CliAgentDef, f: string, args: string[]) => textOf(f, args, 30_000).catch(() => ""));
+    const readHelp = this.hooks.help ?? ((d: CliAgentDef, f: string, args: string[]) => readCli(f, args, () => textOf(f, args, 30_000)).catch(() => ""));
     const help = await readHelp(def, file, def.helpArgs);
     const topHelp = def.helpArgs.length > 1 ? await readHelp(def, file, ["--help"]) : help;
     // The approval flags its own help lists: what the router's gate (approval-gate.ts) may choose from; none is applied by this.
     this.approvalByAgent.set(agent.id, approvalOptionsFromHelp(help + "\n" + topHelp));
     const shell = unwrapShim(file) === null && /\.(cmd|bat)$/i.test(file);
     const ways: WayOption[] = [];
-    // Ladder step 1: its own server, when THE-VEL knows that server's API.
+    // Ladder step 1: its own server, when Harness-Studio knows that server's API.
     if (agent.id === "opencode" && /^\s+\S*\s*serve\b/m.test(topHelp)) ways.push({ id: "opencode serve · tools off · " + "<tool_call> text", args: [], inline: true, structured: false, transport: "LOCAL-HTTP" });
-    // Ladder step 1b: one live ACP session, its own edits and commands refused by THE-VEL. Fastest
+    // Ladder step 1b: one live ACP session, its own edits and commands refused by Harness-Studio. Fastest
     // for multi-step work: started once, keeps the conversation, streams its thinking.
     if (def.acp !== undefined) ways.push({ id: "ACP · live session · own changes refused · <tool_call> text", args: [], inline: true, structured: false, transport: "CLI-ACP" });
     // Ladder step 1c: the agent as an MCP server (`<agent> mcp-server`): from its docs (catalog) or
@@ -721,7 +739,7 @@ export class Connections {
       // A changed CLI version (or moved program) is said, so the user sees why the old finding was not reused.
       explainNow.v = [...(dsc.reprobed && dsc.staleReason !== null && dsc.staleReason !== "no stored profile" ? ["probed again: " + dsc.staleReason] : []), ...explainPlan(dsc.plan)];
     }
-    if (ways.length === 0) return record({ state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag and no server THE-VEL can drive." + acpNote, tried: [] });
+    if (ways.length === 0) return record({ state: "no way found", transport: null, way: null, handshakeOk: false, hasUsableQuota: false, answeredModel: null, note: "Its help shows no one-shot prompt flag and no server Harness-Studio can drive." + acpNote, tried: [] });
     // A way that worked before is proved again first (one call), so "connected" is never stale.
     const previous = !opts.force && known?.way !== null && known?.way !== undefined && known.agentVersion === agent.version && known.finder === FINDER_VERSION ? known.way : null;
     // Never a TUI flag where a documented non-interactive subcommand exists.
@@ -734,7 +752,7 @@ export class Connections {
       : [...safe, ...ways.filter((w) => wayMayAct(w))];
     // Nothing worked before and nothing new is possible: kept, until the agent changes.
     const triedBefore = new Set(known?.tried.map((t) => t.way) ?? []);
-    if (!opts.force && known?.state === "no way found" && known.agentVersion === agent.version && known.finder === FINDER_VERSION && ways.every((w) => triedBefore.has(w.id))) return known;
+    if (!opts.force && known?.state === "no way found" && known.agentVersion === agent.version && known.finder === FINDER_VERSION && this.now() - known.at < NO_WAY_KEEP_MS && ways.every((w) => triedBefore.has(w.id))) return known;
     // Read-only by default: a REAL prompt goes only to an agent the user allowed (or one proven free-local), or on an explicit test.
     if (this.hooks.consent !== undefined && opts.allowPrompt !== true) {
       const verdict = this.hooks.consent.verdict(agent.id, { freeLocal: known?.localModel?.state === "uses local model" });
@@ -797,7 +815,7 @@ export class Connections {
         handshakeOk: true,
         hasUsableQuota: true,
         answeredModel: found.endpoint.model ?? null,
-        note: "Its other ways failed; pointed at the local endpoint " + found.endpoint.baseUrl + " a real task was answered in " + Math.round(result.ms / 1000) + "s and the endpoint's request counter moved (" + moved + "): it uses the local model. THE-VEL runs its commands." + acpNote + backingNote,
+        note: "Its other ways failed; pointed at the local endpoint " + found.endpoint.baseUrl + " a real task was answered in " + Math.round(result.ms / 1000) + "s and the endpoint's request counter moved (" + moved + "): it uses the local model. Harness-Studio runs its commands." + acpNote + backingNote,
         tried,
       });
     };
@@ -851,7 +869,7 @@ export class Connections {
           handshakeOk: true,
           hasUsableQuota: true,
           answeredModel: result.answeredModel ?? null,
-          note: "A real model answered a real task in " + Math.round(result.ms / 1000) + "s" + (result.answeredModel != null ? " (" + result.answeredModel + ")" : " (the agent doesn't report which model)") + ". " + (acts ? "It also edited files itself, so it runs only with direct file access allowed, between a snapshot and a diff." : "THE-VEL runs its commands.") + acpNote + backingNote,
+          note: "A real model answered a real task in " + Math.round(result.ms / 1000) + "s" + (result.answeredModel != null ? " (" + result.answeredModel + ")" : " (the agent doesn't report which model)") + ". " + (acts ? "It also edited files itself, so it runs only with direct file access allowed, between a snapshot and a diff." : "Harness-Studio runs its commands.") + acpNote + backingNote,
           tried,
         });
       }

@@ -1,7 +1,7 @@
 /**
  * Routing → Brain: the OpenClaw Gateway that hosts the routing model (the primary brain). The Gateway only answers routing
  * questions (intent, level, time, unclear, named app); the CLI and desktop AI apps stay the workers. If it is off, slow or wrong,
- * UNIVERSAL-HARNESS's own rules route the prompt.
+ * Harness-Studio's own rules route the prompt.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { OpenClawPutBody, OpenClawView } from "../../lib/routing-types";
@@ -84,7 +84,7 @@ export function BrainTab() {
         </div>
         <div className="text-[10px] leading-4 text-faint">
           The first answer after the Gateway starts waits for the model to load (about 10 to 20 seconds for the trained model), so a deadline
-          of 30000 avoids a fallback on that first prompt. UNIVERSAL-HARNESS also sends one warm-up question in the background.
+          of 30000 avoids a fallback on that first prompt. Harness-Studio also sends one warm-up question in the background.
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button

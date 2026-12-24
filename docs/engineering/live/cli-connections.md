@@ -20,7 +20,7 @@ Cost rule kept: no prompt was sent to any paid or login-gated agent; every API-k
 
 `POST /api/router/scan` (isolated server on 4852) returns 29 entries. CLI rows, raw transcripts in `tests/fixtures/acp/*.log` (user name redacted):
 
-| Entry | Installed | Ways THE-VEL builds from its help | ACP handshake (initialize + session/new) | Why not connected / status |
+| Entry | Installed | Ways Harness-Studio builds from its help | ACP handshake (initialize + session/new) | Why not connected / status |
 |---|---|---|---|---|
 | OpenCode 1.19.5 | yes (npm .cmd) | serve (tools off), ACP, headless | OK 4.9 s, 83 models, modes build/plan | Connected. Zen free allowance flaky: serve way fails "Free usage exceeded, subscribe to Go" (D-2). PASS (connects) |
 | Goose | yes | ACP, headless | OK 2.8 s, 192 models | Connection possible; model needs provider config. NOT TESTED beyond handshake (provider login) |

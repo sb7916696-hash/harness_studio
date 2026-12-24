@@ -33,7 +33,7 @@ function nextId(): string {
 
 /**
  * System-prompt preamble instructing a tool-less model to emit machine-parsable
- * tool invocations. ORIGINAL text written for THE-VEL.
+ * tool invocations. ORIGINAL text written for Harness-Studio.
  */
 export function buildToolExtractionSystemPrompt(tools: ToolSchema[], repairFeedback?: string): string {
   const advertised = toDraft07Tools(tools);

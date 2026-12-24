@@ -2,7 +2,7 @@
  * Model profiles: what the router knows about how good each model is, per capability.
  *
  * Two sources are blended. Priors come from the user's `model-benchmarks.json`, each entry
- * with its source and date; THE-VEL ships none, so nothing here is made up. Live numbers come
+ * with its source and date; Harness-Studio ships none, so nothing here is made up. Live numbers come
  * from this machine: how fast a model answers and how often its requests go through. A model
  * with no data at all scores a neutral 50 with low confidence. The more live samples a model
  * has, the more they count: priors lead on day one, measurements after a few dozen steps.
@@ -201,7 +201,7 @@ export class ModelProfileRegistry {
 /** The schema shipped next to the user's file, so editors can check it. */
 export const BENCHMARK_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
-  title: "THE-VEL model benchmarks",
+  title: "Harness-Studio model benchmarks",
   type: "object",
   required: ["version", "entries"],
   properties: {

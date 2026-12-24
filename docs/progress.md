@@ -868,7 +868,7 @@ from `~/.config/opencode`; Claude Code–style project context.
 **Config imported**
 - `.opencode/opencode.json`: 16 providers (anthropic, openai, google, openrouter,
   zai, deepseek, groq, xai, moonshot, minimax, cerebras, nvidia, ollama, lmstudio,
-  llama.cpp, opencode-zen) + the 15 original MCP servers.
+  llama.cpp, opencode) + the 15 original MCP servers.
 - `.harness/settings.json`: 11 OpenAI-compatible gateways (`customProviders`) with
   per-provider context windows and 7 MCP servers (`mcpServers`, `${secret:KEY}`
   refs only).

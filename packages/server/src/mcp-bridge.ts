@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * THE-VEL as an MCP server for desktop apps, over stdio. Add it to Claude Desktop's
+ * Harness-Studio as an MCP server for desktop apps, over stdio. Add it to Claude Desktop's
  * `claude_desktop_config.json` or Antigravity's `mcp_config.json`:
  *
- *   "the-vel": { "command": "node", "args": ["<THE-VEL>/packages/server/dist/mcp-bridge.js", "--port", "4747"] }
+ *   "the-vel": { "command": "node", "args": ["<Harness-Studio>/packages/server/dist/mcp-bridge.js", "--port", "4747"] }
  *
- * Then tell the app's model to work on THE-VEL's tasks. Every tool call is forwarded to the
- * THE-VEL app running on this machine, which must be open.
+ * Then tell the app's model to work on Harness-Studio's tasks. Every tool call is forwarded to the
+ * Harness-Studio app running on this machine, which must be open.
  */
 import readline from "node:readline";
 import { readApiTokenFile } from "./middleware/api-token.js";
@@ -18,12 +18,12 @@ const BASE = "http://127.0.0.1:" + PORT;
 const TOOLS = [
   {
     name: "harness_get_next_task",
-    description: "Ask THE-VEL for the next task for this app. Waits up to 25 seconds for one. Do the task in full, then send the result with harness_submit_output, then ask again. Messages from other apps come with it.",
+    description: "Ask Harness-Studio for the next task for this app. Waits up to 25 seconds for one. Do the task in full, then send the result with harness_submit_output, then ask again. Messages from other apps come with it.",
     inputSchema: { type: "object", properties: { app_name: { type: "string", description: "This app's name, such as Claude Desktop or Antigravity" } }, required: ["app_name"] },
   },
   {
     name: "harness_submit_output",
-    description: "Send THE-VEL the result of the task you took. Set limit_reached to true if you ran out of credit or hit a usage limit, so THE-VEL gives the task to another model.",
+    description: "Send Harness-Studio the result of the task you took. Set limit_reached to true if you ran out of credit or hit a usage limit, so Harness-Studio gives the task to another model.",
     inputSchema: {
       type: "object",
       properties: {
@@ -39,7 +39,7 @@ const TOOLS = [
   },
   {
     name: "harness_register_app_models",
-    description: "Tell THE-VEL which models and thinking levels this app offers, so it can show them.",
+    description: "Tell Harness-Studio which models and thinking levels this app offers, so it can show them.",
     inputSchema: {
       type: "object",
       properties: { app_name: { type: "string" }, sub_models: { type: "array", items: { type: "string" } }, thinking_levels: { type: "array", items: { type: "string" } } },
@@ -77,10 +77,10 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<st
       body: JSON.stringify(args),
     });
   } catch {
-    return "THE-VEL isn't running on port " + PORT + ". Start it with npm start, then try again.";
+    return "Harness-Studio isn't running on port " + PORT + ". Start it with npm start, then try again.";
   }
   const body = (await res.json()) as { text?: string; error?: { message?: string } };
-  if (!res.ok) return "THE-VEL refused: " + (body.error?.message ?? "HTTP " + res.status);
+  if (!res.ok) return "Harness-Studio refused: " + (body.error?.message ?? "HTTP " + res.status);
   return body.text ?? JSON.stringify(body);
 }
 

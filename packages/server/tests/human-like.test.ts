@@ -179,7 +179,9 @@ describe("human-like last resort (mock / local fixture)", () => {
     expect(await humanLikeAsk(m, m.window, "hello there", { timing })).toMatchObject({ ok: false, failure: "no-reply" });
     const u = new Chat({ opaque: true });
     expect(await humanLikeAsk(u, u.window, "hello there", { timing })).toMatchObject({ ok: false, failure: "unreadable", mode: null });
-  }, 30_000);
+    // An empty tree is polled adaptively (~40 s) before it is declared unreadable: a real Chromium app
+    // builds its tree late, so the wait is the intended behaviour, not a hang.
+  }, 90_000);
 
   it("a refusal from the guards stops before anything is typed", async () => {
     const c = new Chat();
@@ -252,7 +254,8 @@ describe("reading the reply back when UIA shows no text (mock / local fixture; t
     expect(c.calls).toContain("wake");
     expect(c.calls.some((x) => x.startsWith("insert"))).toBe(false);
     expect(r.detail).toMatch(/OCR reads 1 lines/);
-  }, 30_000);
+    // Same adaptive wait (~40 s) before an empty tree counts as unreadable.
+  }, 90_000);
 });
 
 describe("human-like through the desktop manager (the normal stream path)", () => {

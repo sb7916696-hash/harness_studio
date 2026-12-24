@@ -1,4 +1,4 @@
-# UNIVERSAL-HARNESS — master handoff (written 2026-11-26)
+# Harness-Studio — master handoff (written 2026-11-26)
 
 Purpose of this file: let a new coding agent (the owner is moving from Claude Code to Antigravity because of token limits) continue the project without guessing. Everything here comes from the work done and the reports in this repo. Where something is not verified, it says so. When this file and the code disagree, trust the code and the evidence files, then fix this file.
 
@@ -120,7 +120,7 @@ NEW LIVE PASS (build + independent `npm test`): antigravity-cli (website and app
 
 Built: Claude models blocked by default (`router/blocked-models.ts`, HARNESS_BLOCKED_MODELS replaces the list); no program the
 harness starts can open a web address (`no-open.cjs`); desktop apps get 60 s to load; app assistant presses through an app's own
-screens, opens the harness's own project (`~/.harness/app-projects/<app>`, was `~/UNIVERSAL-HARNESS/app-history`) and answers the
+screens, opens the harness's own project (`~/.harness/app-projects/<app>`, was `~/Harness-Studio/app-history`) and answers the
 folder box, never sign-in, payment, agreement, removal or "locate" buttons; starter programs resolved to the real one; Windows UI
 Automation key presses fixed (`[uint16]`); grey hint text told apart from typed text; code replies read through the app's Copy
 button; combo-box message boxes; a fresh answer lifts a sign-in rest.
@@ -142,7 +142,7 @@ Not passed: antigravity-cli (gemini keeps asking to approve a plan because ACP p
 
 ## 0b. 2026-11-27 evening (newest)
 
-LIVE through OpenClaw (Qwen 3.5 4B brain, `scripts/live/build-project.mjs`, which now requires the brain unless --no-brain): OpenCode CLI website PASS with one repair round (brain 2 decisions, 0 fallbacks, 176 s); OpenCode desktop website PASS (opened by the harness, about 416 s); OpenCode CLI application PASS (earlier, rule routing); ChatGPT needs-payment. Desktop apps THE-VEL starts are now hidden (`router/desktop/hidden-launch.ts`, HARNESS_SHOW_APPS=1 shows them; hiding verified on a throwaway Chrome fixture; not watched on a real AI app). Remaining features built (lazy loading, history folder, loading states, browser, auto-connect switch). Verification: lint, harness 537, providers 123, server 1630/31 skipped, security 66, e2e run/desktop/router/autopilot/remaining-features (others passed earlier the same day); pytest not re-run.
+LIVE through OpenClaw (Qwen 3.5 4B brain, `scripts/live/build-project.mjs`, which now requires the brain unless --no-brain): OpenCode CLI website PASS with one repair round (brain 2 decisions, 0 fallbacks, 176 s); OpenCode desktop website PASS (opened by the harness, about 416 s); OpenCode CLI application PASS (earlier, rule routing); ChatGPT needs-payment. Desktop apps Harness-Studio starts are now hidden (`router/desktop/hidden-launch.ts`, HARNESS_SHOW_APPS=1 shows them; hiding verified on a throwaway Chrome fixture; not watched on a real AI app). Remaining features built (lazy loading, history folder, loading states, browser, auto-connect switch). Verification: lint, harness 537, providers 123, server 1630/31 skipped, security 66, e2e run/desktop/router/autopilot/remaining-features (others passed earlier the same day); pytest not re-run.
 
 NOT DONE: live tests of the other CLIs (antigravity-cli, copilot-cli, auto-vibe, codex, claude-code, gemini-cli, qwen-code, goose, aider, auggie, iflow, cline, freebuff) and desktop apps (freebuff, gemini-app); OpenCode desktop send used a button named "Choose agent" and its connect check may have read the side bar: inspect; UIA-only apps still need the foreground; owner rule: app testing runs through the harness and OpenClaw, not through Claude agents.
 
@@ -182,7 +182,7 @@ Ports 4747, 18890, 8089, 8090 are confirmed closed and free. Working tree is cle
 ---------------------------------------------------------------------------
 ## 1. What the product is (the goal)
 
-UNIVERSAL-HARNESS (older names: THE-VEL, harness-studio). The harness is "the head": it owns tool calls, file writes, verification and the task record. A small LOCAL brain model decides where a prompt should go; the work is done by existing coding agents (CLI agents, desktop apps, chatbots) through ONE generic connection mechanism — no per-app code.
+Harness-Studio (older names: Harness-Studio, harness-studio). The harness is "the head": it owns tool calls, file writes, verification and the task record. A small LOCAL brain model decides where a prompt should go; the work is done by existing coding agents (CLI agents, desktop apps, chatbots) through ONE generic connection mechanism — no per-app code.
 
 Pipeline: `User prompt -> OpenClaw Gateway (vci-router plugin) -> local brain (Qwen3.5 4B, BotPsy 0.8B fallback) -> application/model selection -> real coding agent -> result collection -> harness file writing -> build/test verification (repair rounds) -> final report`.
 

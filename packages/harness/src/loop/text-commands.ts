@@ -3,6 +3,8 @@
  * exist is run as those tool calls, so the work carries on; a command that cannot be read is reported, so the model can be told.
  * A command quoted inside an explanation (text after it, or a code block) is left alone.
  */
+import { knownToolName } from "../tools/repair.js";
+
 export interface TextCommand {
   name: string;
   input: Record<string, unknown>;
@@ -88,8 +90,9 @@ function readOne(text: string): { call: TextCommand; length: number } | null {
   const end = objectEnd(text, open[0].length);
   if (end < 0) return null;
   try {
-    const parsed = parseCommandJson(text.slice(open[0].length, end)) as { name?: unknown; arguments?: unknown; input?: unknown };
-    const input = parsed.arguments ?? parsed.input ?? {};
+    const parsed = parseCommandJson(text.slice(open[0].length, end)) as { name?: unknown; arguments?: unknown; input?: unknown; parameters?: unknown; args?: unknown };
+    const given = parsed.arguments ?? parsed.input ?? parsed.parameters ?? parsed.args ?? {};
+    const input = typeof given === "string" ? parseCommandJson(given) : given;
     if (typeof parsed.name !== "string" || typeof input !== "object" || input === null || Array.isArray(input)) return null;
     return { call: { name: parsed.name, input: input as Record<string, unknown> }, length: end };
   } catch {
@@ -109,8 +112,9 @@ export function commandsInText(reply: string, toolNames: ReadonlySet<string>): T
   let left = reply.slice(at);
   while (left !== "") {
     const one = readOne(left);
-    if (one === null || !toolNames.has(one.call.name)) break;
-    calls.push(one.call);
+    const name = one === null ? null : knownToolName(one.call.name, toolNames);
+    if (one === null || name === null) break;
+    calls.push({ ...one.call, name });
     left = left.slice(one.length).replace(CLOSERS, "");
   }
   if (calls.length > 0 && left === "") return { calls, rest: before.trim(), unreadable: false };
@@ -118,10 +122,30 @@ export function commandsInText(reply: string, toolNames: ReadonlySet<string>): T
   return /<\/(?:tool_call|function|parameter)>\s*$|^<(?:tool_call|function=)[^\n]*$/.test(reply.slice(at).trim()) ? { ...none, unreadable: true } : none;
 }
 
+const MAKES = /\b(?:build|create|write|make|implement|generate|scaffold|set up|develop|add|code)\b/i;
+/** Asked about, not asked for. */
+const ASKS_ABOUT = /^\s*(?:how|what|why|when|where|which|who|explain|describe|does|do|is|are|should|tell me)\b/i;
+const FILE_NAME = /(?<![\w./:@\\-])(?:[\w.-]+\/)*[\w-][\w.-]*\.(?:[cm]?[jt]sx?|py|java|kt|go|rs|rb|php|cs|c|h|cpp|hpp|swift|dart|lua|sh|ps1|sql|html?|s?css|vue|svelte|json|ya?ml|toml|md|txt|csv|xml|env|ini)(?![\w/-]|\.\w)/gi;
+/** Libraries that are named like a file. */
+const NOT_A_FILE = /^(?:node|next|nuxt|vue|react|three|express|d3|p5|chart|discord|ember|backbone|alpine|angular|babylon|moment|require|socket\.io)\.js$/i;
+
+/** The files a request asks to be made ("Build …: src/store.js, public/index.html"), as they are written there. A question names none. */
+export function filesAskedFor(request: string): string[] {
+  if (!MAKES.test(request) || ASKS_ABOUT.test(request)) return [];
+  return [...new Set((request.match(FILE_NAME) ?? []).filter((f) => !NOT_A_FILE.test(f) && !f.includes("..")))].slice(0, 60);
+}
+
 /** A reply whose last sentence announces a next action instead of doing it. */
 const ANNOUNCES = /\b(?:let me(?! know)|i['’]?ll(?! be)|i will(?! be)|i am going to|i['’]m going to|now (?:i['’]?ll|let me|check|run|create|wait|start)|next,? i)\b[^.!?\n]{0,200}[.:…]?\s*$/i;
 /** Words with which a model says it cannot go on without the user. */
 const WAITS = /\b(?:cannot|can['’]t|could not|couldn['’]t|unable|blocked|need(?:s)? (?:you|your)|waiting for|please (?:provide|confirm|tell|give|share|run)|password)\b/i;
+
+/** It asks the user something or says what it lacks. "Waiting for…" alone does not count: that can be a status line. */
+export const asksUser = (reply: string): boolean => {
+  // Only what it says at the end: words in the code of a long answer are not said to the user, and "could not run the tests" lacks nothing.
+  const end = reply.replace(/```[\s\S]*?```/g, "").trim().slice(-600);
+  return /\?$/.test(end) || /\b(?:(?:cannot|can['’]t|could not|couldn['’]t|unable to)(?! (?:run|test|verify|execute|check)\b)|unable(?! to\b)|blocked|need(?:s)? (?:you|your)|please (?:provide|confirm|tell|give|share))\b/i.test(end);
+};
 
 export const announcesAction = (reply: string): boolean => ANNOUNCES.test(reply.trim());
 export const waitsForUser = (reply: string): boolean => /\?\s*$/.test(reply.trim()) || WAITS.test(reply);

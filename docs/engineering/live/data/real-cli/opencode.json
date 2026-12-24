@@ -24,7 +24,7 @@
     "handshakeOk": true,
     "hasUsableQuota": true,
     "answeredModel": "opencode/deepseek-v4.1-flash-free",
-    "note": "A real model answered a real task in 241s (opencode/deepseek-v4.1-flash-free). THE-VEL runs its commands.",
+    "note": "A real model answered a real task in 241s (opencode/deepseek-v4.1-flash-free). Harness-Studio runs its commands.",
     "tried": [
       {
         "way": "opencode serve · tools off · <tool_call> text",

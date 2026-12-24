@@ -7,7 +7,7 @@ Classes: LIVE (real installed app), LOCAL-FIXTURE (private headless Chromium pag
 
 ### chatgpt, website, attempt 1 (LIVE, 16:50-16:55)
 
-Opened by THE-VEL and closed after. The Connect test message went in; the app showed "Reconnecting n/5 ... unexpected status 402 Payment R(equired)". Status of the app: **needs-payment** (no second attempt; `application` not run). Result `data/build-project/chatgpt-website.json`.
+Opened by Harness-Studio and closed after. The Connect test message went in; the app showed "Reconnecting n/5 ... unexpected status 402 Payment R(equired)". Status of the app: **needs-payment** (no second attempt; `application` not run). Result `data/build-project/chatgpt-website.json`.
 
 Harness gaps seen in this run, fixed afterwards (MOCK tests in `desktop-chat-activity.test.ts`, not re-proved live):
 - 184 s with no activity line while connecting: stages and a 15 s heartbeat are now sent during Connect.
@@ -15,7 +15,7 @@ Harness gaps seen in this run, fixed afterwards (MOCK tests in `desktop-chat-act
 
 ### opencode-desktop, website, attempt 1 (LIVE, 17:01-17:03)
 
-Opened by THE-VEL and closed after. Failed in Connect: "the message box disappeared; nothing more was sent". Result `data/build-project/opencode-desktop-website.json`.
+Opened by Harness-Studio and closed after. Failed in Connect: "the message box disappeared; nothing more was sent". Result `data/build-project/opencode-desktop-website.json`.
 
 Follow-up without sending anything (LIVE, `desk-inspect.mjs`, a scratch script): the new-session screen has a "Prompt" box and a "Send" button; the sidebar is collapsed, so "New session" is off screen (the harness did not use it); the box still held the harness's own test message, so it never left (that draft was cleared). Probable cause: sending covered the composer (a dialog), and the harness then pressed keys on a stale control id and did not say what the app showed.
 
@@ -34,7 +34,7 @@ Chat applications (ChatGPT chat, Gemini, other chatbots) cannot create files on 
 | A chat app was asked to send Write commands only; a rendered reply shows no code fences | `file-reply.ts`: "File: path" + code block becomes a normal Write (workspace paths only; nothing inside a file is run); code blocks are marked by the DevTools snapshot and given back fenced; apps that may not edit are told to answer this way | `desktop-file-reply.test.ts`, `desktop-reply-render.test.ts` |
 | No file ability recorded per app | `app-registry.json` `desktop.capabilities.files`; `stream` option `mayAct` honoured only when true (the router does not pass it yet) | same |
 | After a failed send, a key went to a stale control id; a covering dialog was reported as "message box disappeared" | no more keys; the dialog's text (or its limit line) is the error; Escape, then the own draft is removed | `desktop-chat-activity.test.ts` |
-| An unsent test message left in the box blocked every later run | text that is only THE-VEL's is removed first; anything else is left alone | same |
+| An unsent test message left in the box blocked every later run | text that is only Harness-Studio's is removed first; anything else is left alone | same |
 | "New session" in a collapsed side bar was ignored | off-screen new-chat controls are used (DOM click) | same |
 | No new-chat control: the open chat was used even when it held a conversation | only an empty start screen is adopted (and marked); otherwise nothing is sent | same |
 | Model picker: nothing offered to the router; models under "More models" missing or not selectable | list read after Connect and kept in the profile; `readyApps()` carries `models`; `stream` takes `model`/`effort`, selected and verified before sending; plain history links are never taken for the picker | `desktop-models.test.ts` |

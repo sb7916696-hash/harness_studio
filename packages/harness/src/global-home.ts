@@ -82,7 +82,7 @@ function copyOldData(home: string, paths: GlobalHomePaths): boolean {
 }
 
 /**
- * Providers and MCP servers from THE-VEL's own project settings become global, because
+ * Providers and MCP servers from Harness-Studio's own project settings become global, because
  * otherwise they vanish as soon as another folder is opened. MCP servers run commands, so
  * this happens only if the user already trusted that folder. What the user set wins.
  */
@@ -127,7 +127,7 @@ export function ensureGlobalHome(opts: { home?: string; installRoot?: string } =
 }
 
 /**
- * Copies skills kept in THE-VEL's own folder to the global one. It can be a lot of files,
+ * Copies skills kept in Harness-Studio's own folder to the global one. It can be a lot of files,
  * so it runs in the background; existing skills are never overwritten.
  */
 export async function copyInstallSkills(opts: { home?: string; installRoot: string }): Promise<boolean> {

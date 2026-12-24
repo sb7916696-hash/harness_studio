@@ -80,7 +80,7 @@ dynamically; **Cmd** used by a script or `package.json` command; **Tst** a test 
 
 ### 3.6 `report.md` (root, file, 29,381 bytes)
 
-- Purpose: "THE-VEL: the real report", written 2026-11-07, built from the user's `harness.db` sessions and the project folder on disk. A dated, honest status report.
+- Purpose: "Harness-Studio: the real report", written 2026-11-07, built from the user's `harness.db` sessions and the project folder on disk. A dated, honest status report.
 - Trk yes. Imp no. Cmd no. Tst no.
 - Doc: listed as a root file in `docs/vci-brain/VCI_BRAIN_INTEGRATION_PLAN.md` line 66; `docs/vci-brain/DUPLICATE_AND_UNUSED_CODE_REPORT.md` mentions it as a stray tracked item.
 - Data: **yes**: it quotes the user's session history and measured token numbers (a historical record, not reproducible from the repo).

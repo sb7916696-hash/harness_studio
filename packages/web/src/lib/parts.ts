@@ -268,7 +268,7 @@ export function projectTranscript(detail: SessionDetailResponse): TranscriptPart
         .join("");
       // Pure tool_result carriers are folded into the tool part below.
       if (text.trim() === "") continue;
-      // UNIVERSAL-HARNESS talking to the model, not the user talking.
+      // Harness-Studio talking to the model, not the user talking.
       if (text.startsWith("<harness_reminder>")) continue;
       const split = splitAttachments(text);
       parts.push({

@@ -4,9 +4,12 @@
  * a captcha or "unusual traffic" page, an error-page redirect). An engine that showed one is remembered and skipped for a
  * cooldown and the next engine is tried. A challenge is REPORTED, never solved or bypassed.
  *
+ * No engine is filtered by subject: any site a user asks for, or a result they click, is opened as-is. Adult sites are
+ * ordinary websites here; only non-web schemes and cloud-metadata hosts are refused (controller.ts).
+ *
  * Live results from this machine are recorded in docs/engineering/live/browser-search-and-fetch.md.
  */
-import { detectChallenge, EngineHealth, orderEngines } from "@harness-studio/harness";
+import { detectChallenge, EngineHealth } from "@harness-studio/harness";
 
 export interface SearchEngine {
   id: string;
@@ -19,16 +22,20 @@ export interface SearchEngine {
   resultSelector: string;
 }
 
-/** Default order. DuckDuckGo first (the product's long-standing default); the rest by how they behaved in live tests. */
+/**
+ * Default order. Bing is first because its no-JavaScript results page renders in the harness browser;
+ * the rest follow by how reliably each answered in live tests. DuckDuckGo's HTML endpoint is kept as a
+ * fallback, not the first choice: its scripted page often shows an error when signed out.
+ */
 export const SEARCH_ENGINES: readonly SearchEngine[] = [
-  { id: "duckduckgo", label: "DuckDuckGo", base: "https://duckduckgo.com/", param: "q", resultSelector: "[data-testid='result'], article[data-nrn='result'], .result" },
-  { id: "bing", label: "Bing", base: "https://www.bing.com/search", param: "q", resultSelector: "li.b_algo" },
+  { id: "bing", label: "Bing", base: "https://www.bing.com/search", param: "q", extra: { form: "QBLH" }, resultSelector: "#b_results li.b_algo, ol#b_results > li.b_algo" },
   { id: "brave", label: "Brave Search", base: "https://search.brave.com/search", param: "q", resultSelector: "#results .snippet, .snippet[data-type='web']" },
-  { id: "wikipedia", label: "Wikipedia", base: "https://en.wikipedia.org/w/index.php", param: "search", extra: { fulltext: "1" }, resultSelector: ".mw-search-result, .mw-search-results li" },
-  { id: "mojeek", label: "Mojeek", base: "https://www.mojeek.com/search", param: "q", resultSelector: "ul.results-standard li" },
-  { id: "startpage", label: "Startpage", base: "https://www.startpage.com/do/search", param: "q", resultSelector: ".result, .w-gl__result" },
-  { id: "google", label: "Google", base: "https://www.google.com/search", param: "q", resultSelector: "#search a h3, #rso a h3" },
+  { id: "duckduckgo", label: "DuckDuckGo", base: "https://html.duckduckgo.com/html/", param: "q", resultSelector: ".result, .results .result__body" },
+  { id: "mojeek", label: "Mojeek", base: "https://www.mojeek.com/search", param: "q", resultSelector: "ul.results-standard > li, .results-standard .result" },
 ];
+
+/** The engine tried first when the user has not chosen one. */
+export const DEFAULT_ENGINE_ID = "bing";
 
 export const SEARCH_ENGINE_IDS: readonly string[] = SEARCH_ENGINES.map((e) => e.id);
 
@@ -48,18 +55,23 @@ export interface SearchConfig {
   disabled: string[];
 }
 
+/** Only known engines are kept; the preferred one moves to the front. */
 export function normalizeSearchConfig(value: unknown): SearchConfig {
-  const v = (value ?? {}) as { preferred?: unknown; disabled?: unknown };
-  const preferred = typeof v.preferred === "string" && SEARCH_ENGINE_IDS.includes(v.preferred) ? v.preferred : null;
-  const disabled = Array.isArray(v.disabled) ? v.disabled.filter((id): id is string => typeof id === "string" && SEARCH_ENGINE_IDS.includes(id)) : [];
+  const v = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  const preferred = typeof v.preferred === "string" && SEARCH_ENGINE_IDS.includes(v.preferred) ? v.preferred : DEFAULT_ENGINE_ID;
+  const disabled = Array.isArray(v.disabled)
+    ? [...new Set(v.disabled.filter((id): id is string => typeof id === "string" && SEARCH_ENGINE_IDS.includes(id)))]
+    : [];
   return { preferred, disabled };
 }
 
-/** The engines to try right now, in order. If every engine is disabled the chain still falls back to the default list. */
+/** Every enabled engine, the preferred one first, then the default order. */
 export function chainOrder(config: SearchConfig): SearchEngine[] {
-  const ids = orderEngines(SEARCH_ENGINE_IDS, config.preferred ?? undefined, config.disabled);
-  const list = ids.length > 0 ? ids : [...SEARCH_ENGINE_IDS];
-  return list.map((id) => engineById(id)!);
+  const ids = [config.preferred ?? DEFAULT_ENGINE_ID, ...SEARCH_ENGINE_IDS.filter((id) => id !== (config.preferred ?? DEFAULT_ENGINE_ID))];
+  return ids
+    .filter((id) => !config.disabled.includes(id))
+    .map((id) => engineById(id))
+    .filter((e): e is SearchEngine => e !== undefined);
 }
 
 export interface PageEvidence {

@@ -556,14 +556,14 @@ describe("which folder to open", () => {
     expect(initialWorkspace(project, home)).toBe(project);
   });
 
-  it("started from THE-VEL's folder: the last one used, never THE-VEL itself", () => {
+  it("started from Harness-Studio's folder: the last one used, never Harness-Studio itself", () => {
     const app = tempDir("vel-q-app-");
     fs.mkdirSync(path.join(app, "packages", "harness"), { recursive: true });
     fs.writeFileSync(path.join(app, "packages", "harness", "package.json"), "{}");
     const home = tempDir("vel-q-h-");
 
     const first = initialWorkspace(app, home);
-    expect(first).toBe(path.join(home, "THE-VEL Projects"));
+    expect(first).toBe(path.join(home, "Harness-Studio Projects"));
     expect(fs.statSync(first).isDirectory()).toBe(true);
 
     const last = tempDir("vel-q-last-");
@@ -571,7 +571,7 @@ describe("which folder to open", () => {
     expect(initialWorkspace(app, home)).toBe(last);
 
     fs.rmSync(last, { recursive: true, force: true });
-    expect(initialWorkspace(app, home)).toBe(path.join(home, "THE-VEL Projects"));
+    expect(initialWorkspace(app, home)).toBe(path.join(home, "Harness-Studio Projects"));
     expect(recentWorkspaces(home)).toEqual([]);
   });
 });

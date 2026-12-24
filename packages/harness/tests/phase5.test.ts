@@ -478,7 +478,7 @@ describe("Phase 5 — memory files (AGENTS.md)", () => {
 describe("Phase 5 — system prompt assembly", () => {
   it("assembles identity + mode + memory + environment + skills sections", () => {
     fs.writeFileSync(path.join(tmp, "AGENTS.md"), "REMEMBER-THIS", "utf-8");
-    const skillBody = { id: "review", name: "review", description: "review it", source: "project" as const, baseDir: tmp, markdown: "m", files: [], autoinvoke: true };
+    const skillBody = { id: "review", name: "review", description: "debug failing tests and optimize slow requests", source: "project" as const, baseDir: tmp, markdown: "m", files: [], autoinvoke: true };
     const asm = assembleSystemPrompt({ workspaceRoot: tmp, mode: "plan", skillBodies: new Map([["review", skillBody]]) });
     expect(asm.systemPrompt).toContain(DEFAULT_SYSTEM_PROMPT.slice(0, 60));
     expect(asm.systemPrompt).toContain("# Mode: Plan (research only)");

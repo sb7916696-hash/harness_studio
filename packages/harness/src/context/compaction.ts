@@ -9,6 +9,7 @@
  */
 import type { CanonicalMessage } from "@harness-studio/shared";
 import { estimateTokens, historyCharCount } from "./budget.js";
+import { emptyRecord, mergeRecords, readRecord, recordOf, renderRecord, userWords } from "./task-record.js";
 
 const COMPACTED_UP_TO_FLOOR = 0.60;
 
@@ -60,7 +61,7 @@ function messageText(m: CanonicalMessage): string {
  */
 export function extractiveSummary(messages: CanonicalMessage[]): string {
   if (messages.length === 0) return "## Goal\n(none)\n\n## Next steps\n(continue the session as normal)";
-  const userTexts = messages.filter((m) => m.role === "user").map(messageText).filter((t) => t.length > 0);
+  const userTexts = messages.map(userWords).filter((t) => t.length > 0);
   const assistantTexts = messages.filter((m) => m.role === "assistant").map(messageText).filter((t) => t.length > 0);
   const toolCalls: string[] = [];
   for (const m of messages) {
@@ -174,7 +175,10 @@ export function orderCompactedHistory(messages: CanonicalMessage[]): CanonicalMe
 export async function compactHistory(req: CompactionRequest): Promise<CompactionOutcome> {
   const beforeTokens = Math.ceil(historyCharCount(req.messages) / 4);
   const maxTokens = Math.max(1_000, Math.floor(req.window * (req.floorFraction ?? COMPACTED_UP_TO_FLOOR)));
-  const tail = chooseRetainedTail(req.messages, maxTokens);
+  // An earlier summary is always folded into the new one, never kept beside it: on reload only the last summary is read.
+  const summaries = req.messages.filter(isCompactionSummary);
+  const messages = req.messages.filter((m) => !isCompactionSummary(m));
+  const tail = chooseRetainedTail(messages, maxTokens);
   // Signed thinking is bound to the exact history it was produced under, so a
   // retained turn may keep its text and tool calls but not its thinking.
   const retained = tail.map((m) =>
@@ -182,8 +186,7 @@ export async function compactHistory(req: CompactionRequest): Promise<Compaction
       ? { ...m, blocks: m.blocks.filter((b) => b.kind !== "thinking") }
       : m,
   );
-  const droppedEnd = req.messages.length - retained.length;
-  const dropped = req.messages.slice(0, droppedEnd);
+  const dropped = [...summaries, ...messages.slice(0, messages.length - retained.length)];
   // An earlier summary is not summarized again (that nested each summary inside the next): only
   // its goal is carried over, once, when the new region doesn't state one.
   const region = dropped.filter((m) => !isCompactionSummary(m));
@@ -204,6 +207,9 @@ export async function compactHistory(req: CompactionRequest): Promise<Compaction
   } else if (earlierGoal !== null && !body.includes(earlierGoal)) {
     body = "Earlier goal: " + earlierGoal + "\n\n" + body;
   }
+  // The facts since the start of the task, those of earlier compactions included.
+  const record = renderRecord(mergeRecords(dropped.filter(isCompactionSummary).map((m) => readRecord(messageText(m))).reduce(mergeRecords, emptyRecord()), recordOf(region)));
+  if (record !== "") body += "\n\n" + record;
   const summaryMessage: CanonicalMessage = {
     id: "compaction-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
     role: "user",

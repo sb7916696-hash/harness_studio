@@ -4,12 +4,12 @@
  * not from code written per agent.
  *
  * Each registry entry gives its launch as an npm package (`npx <package> <args>`), a uv package
- * (`uvx <package> <args>`), or a platform binary (`./goose acp`). THE-VEL uses an entry only when
+ * (`uvx <package> <args>`), or a platform binary (`./goose acp`). Harness-Studio uses an entry only when
  * that agent is already installed here: its binary on PATH, or its npm package installed globally
  * (the package's own `bin` names it). It never downloads an agent or adapter by itself: that would
  * install software without the user's say-so.
  *
- * A snapshot ships with THE-VEL (acp-registry.json) and is refreshed from the registry at most
+ * A snapshot ships with Harness-Studio (acp-registry.json) and is refreshed from the registry at most
  * once a day into ~/.harness/acp-registry.json, so new agents and changed flags arrive by themselves.
  */
 import { execFile } from "node:child_process";
@@ -56,7 +56,7 @@ function bundled(): RegistryAgent[] {
   return [];
 }
 
-/** The registry's entries reduced to what THE-VEL needs, for this platform. */
+/** The registry's entries reduced to what Harness-Studio needs, for this platform. */
 export function simplify(raw: { agents?: Array<Record<string, unknown>> }, platform = process.platform): RegistryAgent[] {
   const plat = platform === "win32" ? "windows-x86_64" : platform === "darwin" ? "darwin-aarch64" : "linux-x86_64";
   return (raw.agents ?? []).flatMap((a) => {
@@ -129,7 +129,7 @@ function npmGlobalRoot(): Promise<string | null> {
 
 /**
  * Every registry agent that is installed here, with its ACP command. `which` finds a program on
- * PATH (the same lookup THE-VEL uses for every agent).
+ * PATH (the same lookup Harness-Studio uses for every agent).
  */
 export async function localAcpAgents(which: (command: string) => Promise<string | null>, registry: RegistryAgent[] = loadRegistry()): Promise<LocalAcpAgent[]> {
   const out: LocalAcpAgent[] = [];

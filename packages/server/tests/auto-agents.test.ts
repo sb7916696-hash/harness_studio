@@ -25,7 +25,7 @@ describe("auto-detected CLI agents", () => {
     expect(def?.acpOnly).toBe(true);
   });
 
-  it("an interactive-only program is not an agent THE-VEL can send prompts to", () => {
+  it("an interactive-only program is not an agent Harness-Studio can send prompts to", () => {
     expect(defFromHelp("freebuff", "Usage: freebuff [options] [command]\n  --continue  Continue\n  --cwd <dir>\n")).toBeNull();
   });
 });
@@ -38,11 +38,13 @@ describe("lean runs", () => {
     const { leanConfig, agentEnv } = await import("../src/agents.js");
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "thevel-lean-"));
     fs.mkdirSync(path.join(cwd, ".opencode"));
-    fs.writeFileSync(path.join(cwd, ".opencode", "opencode.json"), '{\n  // a comment\n  "mcp": { "github": {}, "docker": {} }\n}\n');
+    fs.writeFileSync(path.join(cwd, ".opencode", "opencode.json"), '{\n  // a comment\n  "mcp": { "github": {}, "docker": {}, "neon": { "type": "remote", "url": "https://mcp.example" } }\n}\n');
     const lean = leanConfig("opencode", cwd);
     const mcp = (JSON.parse(lean!.OPENCODE_CONFIG_CONTENT!) as { mcp: Record<string, { enabled: boolean }> }).mcp;
-    expect(mcp.github).toEqual({ enabled: false });
-    expect(mcp.docker).toEqual({ enabled: false });
+    // Whole entries: OpenCode 2 drops one that says no more than "enabled: false" and starts the server after all.
+    expect(mcp.github).toEqual({ type: "local", command: ["off"], enabled: false });
+    expect(mcp.neon).toEqual({ type: "remote", url: "http://127.0.0.1:9", enabled: false });
+    expect(mcp.docker).toEqual({ type: "local", command: ["off"], enabled: false });
     expect(agentEnv("opencode", cwd).OPENCODE_CONFIG_CONTENT).toBe(lean!.OPENCODE_CONFIG_CONTENT);
     // Other agents, and plain calls, are unchanged; the user's files are never written.
     expect(leanConfig("codex", cwd)).toBeNull();
@@ -59,11 +61,13 @@ describe("lean runs", () => {
     const { leanConfig, agentEnv } = await import("../src/agents.js");
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "thevel-lean-"));
     fs.mkdirSync(path.join(cwd, ".opencode"));
-    fs.writeFileSync(path.join(cwd, ".opencode", "opencode.json"), '{\n  // a comment\n  "mcp": { "github": {}, "docker": {} }\n}\n');
+    fs.writeFileSync(path.join(cwd, ".opencode", "opencode.json"), '{\n  // a comment\n  "mcp": { "github": {}, "docker": {}, "neon": { "type": "remote", "url": "https://mcp.example" } }\n}\n');
     const lean = leanConfig("opencode", cwd);
     const mcp = (JSON.parse(lean!.OPENCODE_CONFIG_CONTENT!) as { mcp: Record<string, { enabled: boolean }> }).mcp;
-    expect(mcp.github).toEqual({ enabled: false });
-    expect(mcp.docker).toEqual({ enabled: false });
+    // Whole entries: OpenCode 2 drops one that says no more than "enabled: false" and starts the server after all.
+    expect(mcp.github).toEqual({ type: "local", command: ["off"], enabled: false });
+    expect(mcp.neon).toEqual({ type: "remote", url: "http://127.0.0.1:9", enabled: false });
+    expect(mcp.docker).toEqual({ type: "local", command: ["off"], enabled: false });
     expect(agentEnv("opencode", cwd).OPENCODE_CONFIG_CONTENT).toBe(lean!.OPENCODE_CONFIG_CONTENT);
     // Other agents, and plain calls, are unchanged; the user's files are never written.
     expect(leanConfig("codex", cwd)).toBeNull();

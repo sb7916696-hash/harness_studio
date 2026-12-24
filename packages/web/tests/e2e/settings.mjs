@@ -157,7 +157,7 @@ async function main() {
     await id("settings-drawer").waitFor();
 
     // Every tab opens without a crash.
-    for (const name of ["providers", "connectors", "mcp", "skills", "plugins", "hooks", "schedules", "import", "appearance"]) {
+    for (const name of ["providers", "extensions", "router", "schedules", "import", "appearance"]) {
       await tab(name);
       check((await id("crash-screen").count()) === 0, "the " + name + " tab crashed");
     }
@@ -184,25 +184,24 @@ async function main() {
     check(!fs.readFileSync(path.join(home, ".harness", "settings.json"), "utf-8").includes("gateway-key"), "a key was written to a settings file");
 
     // Connectors: the directory, then a full sign-in in a real browser tab.
-    await tab("connectors");
+    await tab("extensions");
     await id("connector-filter").fill("linear");
     await id("connector-linear").waitFor();
     await id("connector-filter").fill("");
     await id("connector-name").fill("Stand In Service");
     await id("connector-url").fill(service.url);
-    const popup = context.waitForEvent("page");
     await id("connector-add").click();
-    const signIn = await popup;
-    await signIn.waitForLoadState();
-    await signIn.getByRole("heading", { name: "Connected" }).waitFor();
-    await signIn.close();
-    await tab("mcp");
+    // Sign-in opens in Harness-Studio's own Browser panel, completes OAuth, and connects the MCP server.
+    await page.waitForFunction(async () => {
+      const b = await (await fetch("/api/browser")).json();
+      return typeof b.title === "string" && b.title.includes("Connected");
+    }, { timeout: 15_000 });
     await page.getByText("stand-in-service").first().waitFor();
     await page.locator("div", { hasText: /^stand-in-service/ }).getByText("connected", { exact: true }).first().waitFor({ timeout: 10_000 });
     assertions += 1;
 
     // Hooks: a starting point fills the form; saving lists it.
-    await tab("hooks");
+    await tab("extensions");
     await id("hook-templates").getByText("Check shell commands for danger").click();
     check((await id("hook-kind").inputValue()) === "prompt", "the template didn't choose its hook type");
     await id("hook-add").click();
@@ -210,7 +209,7 @@ async function main() {
     assertions += 1;
 
     // Plugins: its settings form appears and saves.
-    await tab("plugins");
+    await tab("extensions");
     await id("plugin-source").fill(plugin);
     await id("plugin-install").click();
     const options = id("plugin-options-demo-plugin");
@@ -264,7 +263,7 @@ async function main() {
     const problems = [];
     // Through the debugger, since the app's content security policy rightly refuses inline scripts.
     await page.evaluate(axeSource);
-    for (const name of ["appearance", "providers", "connectors", "hooks", "schedules"]) {
+    for (const name of ["appearance", "providers", "extensions", "schedules"]) {
       await tab(name);
       const result = await page.evaluate(async () => {
         const res = await window.axe.run('[data-testid="settings-drawer"]', { resultTypes: ["violations"] });
@@ -277,6 +276,7 @@ async function main() {
 
     // Worktree: a session on its own branch, listed with the project.
     await page.keyboard.press("Escape");
+    await id("session-rail-wrapper").hover();
     await id("new-worktree").click();
     await id("new-worktree-name").fill("feature-x");
     await page.keyboard.press("Enter");

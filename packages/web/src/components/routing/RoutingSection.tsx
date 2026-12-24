@@ -1,11 +1,13 @@
 /**
- * Settings → Routing: how UNIVERSAL-HARNESS decides where each prompt goes. The primary brain is the routing model hosted by OpenClaw; the
+ * Settings → Routing: how Harness-Studio decides where each prompt goes. The primary brain is the routing model hosted by OpenClaw; the
  * CLI and desktop AI apps on this computer are the workers. This replaces the old single-page "Universal Router" screen; every
  * control it had is still here, split by purpose.
  */
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { Skeleton } from "../primitives";
+import { BrainKeyForm } from "../RouterKeyDialog";
+import { Icon } from "../icons";
 import { errorText, useApp } from "../../store/app";
 import { AppsTab, ModelsTab } from "./AppsTab";
 import { AutopilotTab } from "./AutopilotTab";
@@ -34,8 +36,29 @@ type TabId = (typeof TABS)[number]["id"];
 
 export function RoutingSection() {
   const toastNow = useApp((s) => s.toastNow);
+  const routerLocked = useApp((s) => s.routerLocked);
   const [tab, setTab] = useState<TabId>("live");
   const [view, setView, load] = useRouterView(tab === "apps" ? 2000 : 15_000);
+
+  // No brain key: nothing here is usable yet, so the key form is the whole page. This is not a
+  // hint that can be dismissed — saving a working key is what unlocks every setting below.
+  if (routerLocked) {
+    return (
+      <div className="flex flex-col gap-3" data-testid="routing-locked">
+        <div className="flex items-start gap-2 rounded-md border border-accent/40 bg-accent/10 px-3 py-2">
+          <Icon name="shield" size={14} className="mt-0.5 shrink-0 text-accent" />
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-medium text-fg">Routing is locked</div>
+            <p className="mt-0.5 text-[11px] leading-4 text-muted">
+              The Universal Router needs one model API key to think with. Paste it below: it is tested
+              first, and only a key that answers unlocks the rest of these settings.
+            </p>
+          </div>
+        </div>
+        <BrainKeyForm compact onSaved={() => void load()} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3" data-testid="routing-section">

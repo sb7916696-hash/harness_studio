@@ -14,6 +14,7 @@ import { CdpDriver, DesktopManager, HybridDesktopDriver, ProfileStore, UiaDriver
 import { contentLines } from "../src/router/desktop/heuristics.js";
 import { edgePath, MODELS, PASSWORD_VALUE, startFixtureServer, type Fixture } from "./fixtures/desktop/fixture-chat.js";
 import { endpointAnswers, tempProfileDir } from "../src/router/desktop/cdp-launch.js";
+import { isFiller, LOADING_PAGE } from "../src/router/desktop/cdp-driver.js";
 
 const REAL = process.env.HARNESS_DESKTOP_REAL === "1" && edgePath() !== null;
 
@@ -21,7 +22,25 @@ describe("parseChord", () => {
   it("reads chords, and refuses a key it does not know", () => {
     expect(parseChord("CTRL+SHIFT+O")).toMatchObject({ mods: 10, key: { code: "KeyO" } });
     expect(parseChord("ENTER").key.text).toBe("\r");
-    expect(() => parseChord("CTRL+PRINTSCREEN")).toThrow(/not one THE-VEL knows/);
+    expect(() => parseChord("CTRL+PRINTSCREEN")).toThrow(/not one Harness-Studio knows/);
+  });
+});
+
+describe("a page that only fills the window", () => {
+  it("is known by its address", () => {
+    expect(["data:text/html,<body>", "about:blank", ""].map((u) => isFiller(u))).toEqual([true, true, true]);
+    expect(["data:text/html,<body>", "about:blank"].map((u) => isFiller(u, u))).toEqual([true, true]);
+    // A window the app fills by script has no address of its own, but a title.
+    expect(isFiller("about:blank", "My chat")).toBe(false);
+    expect(isFiller("chrome-error://chromewebdata/", "127.0.0.1")).toBe(true);
+    expect(["http://127.0.0.1:60424/", "file:///C:/app/index.html", "app://main"].map((u) => isFiller(u))).toEqual([false, false, false]);
+  });
+
+  it("is no window yet: the app is still starting", async () => {
+    const loading = { hwnd: 0, pid: 1, title: "", className: LOADING_PAGE, rect: [0, 0, 0, 0], visible: false, exePath: "a.exe", version: "" };
+    const cdp = { supported: () => ({ ok: true, reason: "" }), listWindows: async () => [loading], hasEndpoint: async () => true } as unknown as CdpDriver;
+    const uia = { supported: () => ({ ok: true, reason: "" }), listWindows: async () => [{ ...loading, className: "Chrome_WidgetWin_1", visible: true }] } as unknown as UiaDriver;
+    expect(await new HybridDesktopDriver(uia, cdp).listWindows({ exe: "a.exe" })).toEqual([]);
   });
 });
 

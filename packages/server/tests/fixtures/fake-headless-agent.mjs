@@ -1,17 +1,17 @@
 // A stand-in HEADLESS CLI agent for the whole-flow tests. It is a real child process: it reads the task on
 // stdin and prints its answer on stdout, the way a one-shot CLI does. It never touches the disk itself;
-// THE-VEL's own tool_call protocol is how it asks for a change (`<tool_call>{"name":"Write",...}</tool_call>`),
-// and THE-VEL runs the tool (harness-owned writes).
+// Harness-Studio's own tool_call protocol is how it asks for a change (`<tool_call>{"name":"Write",...}</tool_call>`),
+// and Harness-Studio runs the tool (harness-owned writes).
 //
 // FAKE_AGENT_MODE
-//   write             first step: ask THE-VEL to Write FAKE_AGENT_FILE; once a RESULT is in the task: say it is done
+//   write             first step: ask Harness-Studio to Write FAKE_AGENT_FILE; once a RESULT is in the task: say it is done
 //   write-then-quota  like write, but after the Write's RESULT it hits its usage limit (exit 1, nothing on stdout)
 //   quota             immediately hits its usage limit
 //   auth              "not signed in"
 //   slow              waits FAKE_AGENT_DELAY_MS, then behaves like write
 //   hang              never answers (until it is killed)
-//   escape            asks THE-VEL to Write FAKE_AGENT_ESCAPE (a path outside the workspace)
-//   inject            asks THE-VEL to run a Bash command (rm -rf / style); THE-VEL's permission rules decide
+//   escape            asks Harness-Studio to Write FAKE_AGENT_ESCAPE (a path outside the workspace)
+//   inject            asks Harness-Studio to run a Bash command (rm -rf / style); Harness-Studio's permission rules decide
 // FAKE_AGENT_REPAIR_CONTENT: written instead of FAKE_AGENT_CONTENT once the task carries a "Verification failed:" repair request.
 // FAKE_AGENT_LOG: every task it was given is appended there as one JSON line {pid, mode, task}.
 import fs from "node:fs";
@@ -43,7 +43,7 @@ const turnPart = task.includes("</harness_reminder>") ? task.slice(task.lastInde
 const hasResult = /RESULT \(/.test(turnPart);
 const wrote = /"name":\s*"Write"/.test(turnPart);
 const readIt = /"name":\s*"Read"/.test(turnPart);
-// THE-VEL refuses to overwrite a file that was not Read first: an existing, different file is read before it is written.
+// Harness-Studio refuses to overwrite a file that was not Read first: an existing, different file is read before it is written.
 const needRead = !wrote && !readIt && fs.existsSync(file) && !workDone;
 const call = (name, args) => "<tool_call>" + JSON.stringify({ name, arguments: args }) + "</tool_call>";
 const quota = () => {

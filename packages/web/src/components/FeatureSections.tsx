@@ -259,7 +259,7 @@ export function SchedulesSection() {
   return (
     <div className="flex flex-col gap-2" data-testid="schedules-section">
       <p className="text-[11px] leading-5 text-faint">
-        Runs a prompt on a schedule in this folder, as a new session. It only runs while UNIVERSAL-HARNESS is open. If a run needs
+        Runs a prompt on a schedule in this folder, as a new session. It only runs while Harness-Studio is open. If a run needs
         your approval, it waits for you.
       </p>
       {tasks === null && <Skeleton label="Reading scheduled tasks…" testId="schedules-skeleton" error={failure} onRetry={load} />}
@@ -317,6 +317,19 @@ export function SchedulesSection() {
         className={INPUT}
         data-testid="schedule-when"
       />
+      <div className="flex flex-wrap gap-1" data-testid="schedule-quick">
+        {["every 15m", "every 30m", "every 1h", "every 6h", "daily 09:00"].map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className={"rounded-full border border-line px-2 py-0.5 font-mono text-[10px] " + (schedule.trim() === preset ? "border-accent text-accent" : "text-muted hover:text-fg")}
+            onClick={() => setSchedule(preset)}
+            data-testid={"schedule-preset-" + preset.replace(/\s+/g, "-")}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
       <button type="button" className={BUTTON} disabled={name.trim() === "" || prompt.trim() === "" || schedule.trim() === ""} onClick={add} data-testid="schedule-add">
         Schedule it
       </button>
@@ -363,7 +376,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error("UNIVERSAL-HARNESS UI crashed", error, info.componentStack);
+    console.error("Harness-Studio UI crashed", error, info.componentStack);
   }
 
   override render(): ReactNode {

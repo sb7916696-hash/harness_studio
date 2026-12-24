@@ -1,6 +1,6 @@
 /**
  * THE EASE RANKING: when one product can be reached in several ways (Codex CLI and Codex desktop, Antigravity's agy and its IDE,
- * Gemini CLI and the Gemini app, OpenCode CLI and desktop, Claude Code and Claude Desktop), THE-VEL uses the EASIEST way that works.
+ * Gemini CLI and the Gemini app, OpenCode CLI and desktop, Claude Code and Claude Desktop), Harness-Studio uses the EASIEST way that works.
  * "Easy" means few moving parts and structured output, so the way breaks least: a documented interface beats a text screen scrape.
  *
  *   rank 5  official-api   the vendor's own HTTP API, or a local server the app documents (LOCAL-HTTP)

@@ -345,39 +345,37 @@ describe("search chain over local engine stand-ins", () => {
   });
   const baseUrls = (): Record<string, string> => ({ duckduckgo: root + "/html", "duckduckgo-lite": root + "/lite", wikipedia: root + "/wiki", "duckduckgo-instant": root + "/instant" });
 
-  it("skips an engine that answers 418, uses the next, names the engine, and does not ask the blocked one again during the cooldown", async () => {
+  it("reports a bot check without bypassing it and without naming the engine in the model's notice", async () => {
     const health = new EngineHealth();
-    const first = await searchWeb("java docs", 5, signal, { health, baseUrls: baseUrls() });
-    expect(first.ok && first.engine).toBe("duckduckgo-lite");
-    expect(first.ok && first.notice).toContain("Searched with DuckDuckGo Lite");
-    expect(first.ok && first.notice).toContain("blocked: HTTP 418");
-    expect(first.ok && first.results[0]!.url).toBe("https://example.org/lite");
-    expect(engines.html!.hits).toBe(1);
-    const second = await searchWeb("another", 5, signal, { health, baseUrls: baseUrls() });
-    expect(second.ok && second.skipped[0]!.reason).toContain("cooling down");
-    expect(engines.html!.hits).toBe(1); // not asked again
+    const blocked = await searchWeb("java docs", 5, signal, { health, baseUrls: baseUrls() });
+    expect(blocked.ok).toBe(false);
+    expect(!blocked.ok && blocked.error).toContain("bot check");
+    expect(!blocked.ok && blocked.error).not.toMatch(/duckduckgo|wikipedia/i);
+    // The engine is remembered as blocked, but there is no other engine to fall back to.
+    expect(health.snapshot()["duckduckgo"]?.state).toBe("blocked");
   });
-  it("detects a captcha page that answers 200 and falls through to the next engines", async () => {
+  it("reports a captcha page that answers 200 instead of treating it as results", async () => {
     engines.html!.status = 200;
     engines.html!.body = "<html><body>Please verify you are human. captcha</body></html>";
-    engines.lite!.body = "<html>unusual traffic from your computer network</html>";
     const found = await searchWeb("x", 5, signal, { health: new EngineHealth(), baseUrls: baseUrls() });
-    expect(found.ok && found.engine).toBe("wikipedia");
-    expect(found.ok && found.results[0]).toMatchObject({ title: "Java (language)", url: root + "/wiki/Java_(language)", snippet: "a language" });
-    expect(found.ok && found.skipped.map((s) => s.reason).join("|")).toContain("challenge text");
+    expect(found.ok).toBe(false);
+    expect(!found.ok && found.error).toContain("bot check");
   });
-  it("honours the preferred engine and reports a total failure without inventing results", async () => {
+  it("uses the one engine and reports a failure without inventing results", async () => {
     engines.html!.status = 200;
     engines.html!.body = ddgPage(3);
-    const preferredWiki = await searchWeb("q", 5, signal, { health: new EngineHealth(), preferred: "wikipedia", baseUrls: baseUrls() });
-    expect(preferredWiki.ok && preferredWiki.engine).toBe("wikipedia");
     const htmlOk = await searchWeb("q", 2, signal, { health: new EngineHealth(), baseUrls: baseUrls() });
     expect(htmlOk.ok && htmlOk.engine).toBe("duckduckgo");
     expect(htmlOk.ok && htmlOk.results.map((r) => r.url)).toEqual(["https://example.com/r0", "https://example.com/r1"]);
+    expect(htmlOk.ok && htmlOk.notice).not.toMatch(/duckduckgo|wikipedia/i);
+    // A saved preference no longer changes which engine answers.
+    const ignored = await searchWeb("q", 5, signal, { health: new EngineHealth(), preferred: "wikipedia", baseUrls: baseUrls() });
+    expect(ignored.ok && ignored.engine).toBe("duckduckgo");
     for (const e of Object.values(engines)) { e.status = 429; e.body = "slow down"; }
     const dead = await searchWeb("q", 5, signal, { health: new EngineHealth(), baseUrls: baseUrls() });
     expect(dead.ok).toBe(false);
-    expect(!dead.ok && dead.error).toContain("HTTP 429");
+    // A 429 is a rate-limit page, which reads as a bot check: reported, never bypassed.
+    expect(!dead.ok && dead.error).toContain("bot check");
   });
 });
 

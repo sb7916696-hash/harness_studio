@@ -1,8 +1,8 @@
 /**
  * A CLI agent reached as an MCP SERVER (transport "MCP-SERVER"): some agents expose themselves as an
- * MCP tool (`codex mcp-server`, `claude mcp serve`, `opensquilla mcp-server run`). THE-VEL starts
+ * MCP tool (`codex mcp-server`, `claude mcp serve`, `opensquilla mcp-server run`). Harness-Studio starts
  * that server with its own MCP client, finds the tool that takes a prompt from the tool's schema,
- * and calls it as THE-VEL's brain.
+ * and calls it as Harness-Studio's brain.
  *
  * Nothing here is per agent. From the schema:
  *  - the prompt goes in the first required string field named like prompt / message / task / query
@@ -61,7 +61,7 @@ export function pickPromptTool(tools: Array<{ name: string; inputSchema?: unknow
   return best === undefined ? null : { tool: best.tool, promptField: best.promptField, fixed: best.fixed };
 }
 
-/** Running MCP-server agents, one per agent and folder, kept while THE-VEL runs. */
+/** Running MCP-server agents, one per agent and folder, kept while Harness-Studio runs. */
 const servers = new Map<string, Promise<McpManager>>();
 
 async function serverFor(agentId: string, command: { file: string; args: string[] }, cwd: string, env: NodeJS.ProcessEnv): Promise<McpManager> {
@@ -82,7 +82,7 @@ export async function closeAllMcpAgents(): Promise<void> {
   await Promise.all(all.map((m) => m?.shutdown().catch(() => undefined)));
 }
 
-/** One step of an agent reached over its MCP server, as provider events THE-VEL's loop understands. */
+/** One step of an agent reached over its MCP server, as provider events Harness-Studio's loop understands. */
 export async function* mcpAgentStream(agentId: string, command: { file: string; args: string[] }, env: NodeJS.ProcessEnv, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
   let manager: McpManager;
   try {
@@ -100,7 +100,7 @@ export async function* mcpAgentStream(agentId: string, command: { file: string; 
   }
   const tool = tools.find((t) => t.name === pick.tool)!;
   yield { type: "answered-by", appId: agentId, modelId: null, transport: "MCP-SERVER", modelSource: "requested" };
-  if (Object.keys(pick.fixed).length > 0) yield { type: "thinking-delta", text: "Asked " + agentId + " for " + Object.entries(pick.fixed).map(([k, v]) => k + "=" + String(v)).join(", ") + " (its own changes off; THE-VEL runs every command)\n" };
+  if (Object.keys(pick.fixed).length > 0) yield { type: "thinking-delta", text: "Asked " + agentId + " for " + Object.entries(pick.fixed).map(([k, v]) => k + "=" + String(v)).join(", ") + " (its own changes off; Harness-Studio runs every command)\n" };
   const out = await tool.execute({ ...pick.fixed, [pick.promptField]: textModePrompt(req) }, { workspaceRoot: cwd, readFiles: new Map(), signal } as never);
   if (signal.aborted) return;
   if (out.isError) {

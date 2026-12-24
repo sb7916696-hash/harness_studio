@@ -56,7 +56,7 @@ and signing in to the CLI agents that are not signed in on this machine.
 |---|---|---|
 | Desktop apps and chatbots through one universal driver (UI Automation, no per-app code) | Done | Edge-window fixture chatbot: 11 of 11 live tests (calibration, profile reuse, focus guard, password fields never read, Regenerate never clicked, model picker, new chat); **real round trip on ChatGPT Desktop**: the PONG probe answered, a profile stored, a second run from the stored profile answered |
 | New named session per task, purpose title | Done | `purposeTitle`, used for the harness session, CLI session-name options where an app lists one, and desktop chats |
-| Bridge (THE-VEL as intermediary when an app cannot reach files, tools or enough input) | Done | planBridge, context supply, input fitting, numbered parts, relay loop capped at 2 rounds; flow tests |
+| Bridge (Harness-Studio as intermediary when an app cannot reach files, tools or enough input) | Done | planBridge, context supply, input fitting, numbered parts, relay loop capped at 2 rounds; flow tests |
 | Model and effort choice per task, levels from benchmarks | Done | one candidate per usable model, locked models never chosen, effort chosen from what the app lists |
 | Autopilot (discovers, benchmarks, levels and wires everything by itself) | Done | 8-step reconcile, state file, schedule, new-model detection; a real read-only run: 715 models, 318 measured, 209 estimated, 188 unmeasured |
 | One-command stack (Gateway, worker, harness, autopilot) | Done | `npm run stack`, `stack:status`, `stack:stop`; plugin source and Gateway config template saved in the repo |

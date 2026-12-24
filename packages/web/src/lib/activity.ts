@@ -58,6 +58,7 @@ export function activityKindForTool(name: string): ActivityKind {
     case "Browser":
       return "web";
     case "Task":
+    case "Team":
       return "delegating";
     case "TodoWrite":
     case "ExitPlanMode":

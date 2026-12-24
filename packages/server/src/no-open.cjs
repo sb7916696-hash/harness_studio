@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- a preload must be CommonJS */
 "use strict";
 /*
- * Preloaded (NODE_OPTIONS --require) into every Node program THE-VEL starts and their children: asking the system to open a web
+ * Preloaded (NODE_OPTIONS --require) into every Node program Harness-Studio starts and their children: asking the system to open a web
  * address does nothing. Node tools ignore the BROWSER setting on Windows (Cline opened openrouter.ai/models on every start).
  * Only calls that open a web address are replaced; every other process starts as asked.
  */
@@ -33,7 +33,7 @@ function opensWeb(file, args) {
     const script = decoded(list) || line;
     return START.test(script) && WEB.test(script);
   }
-  if (/^cmd(?:\.exe)?$/.test(base)) return /(?:^|\s|\/c\s*)start(?:\s|$)/i.test(line) && WEB.test(line);
+  if (/^cmd(?:\.exe)?$/.test(base)) return /(?:^|\s|\/c\s*|")start(?:\s|$)/i.test(line) && WEB.test(line);
   if (/^rundll32(?:\.exe)?$/.test(base)) return /FileProtocolHandler/i.test(line) && WEB.test(line);
   if (OPENERS.test(base) || BROWSERS.test(base)) return list.some((a) => /^https?:\/\//i.test(a));
   return false;

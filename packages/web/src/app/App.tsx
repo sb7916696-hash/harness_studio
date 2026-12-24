@@ -1,8 +1,8 @@
 /**
- * UNIVERSAL-HARNESS shell: rail · header · stream · inspector, with the composer
+ * Harness-Studio shell: rail · header · stream · inspector, with the composer
  * docked at the bottom and overlays for model/workspace/settings (master §11).
  */
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { SessionRail } from "../components/SessionRail";
 import { Header } from "../components/Header";
 import { SessionStream } from "../components/SessionStream";
@@ -15,6 +15,9 @@ import { SettingsDrawer } from "../components/SettingsDrawer";
 import { TrustDialog } from "../components/TrustDialog";
 import { WorkspaceDialog } from "../components/WorkspaceDialog";
 import { Toast } from "../components/Toast";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { RouterKeyDialog } from "../components/RouterKeyDialog";
+import { RouterLockNotice } from "../components/RouterLockNotice";
 import { StatusLine } from "../components/FeatureSections";
 import { ChatStatusLine } from "../components/ChatStatusLine";
 import { Icon } from "../components/icons";
@@ -32,7 +35,14 @@ export function App() {
   const init = useApp((s) => s.init);
   const activeSessionId = useApp((s) => s.activeSessionId);
   const railOpen = useApp((s) => s.railOpen);
+  const sessions = useApp((s) => s.sessions);
+  const [railHover, setRailHover] = useState(false);
+  // The rail rests as a narrow strip and opens when the pointer comes over it; the chat takes the
+  // freed width by itself (flex). With no sessions there is no rail at all.
+  const [railCollapsed, setRailCollapsed] = useState(true);
   const inspectorOpen = useApp((s) => s.inspectorOpen);
+  const newSession = useApp((s) => s.newSession);
+  const toastNow = useApp((s) => s.toastNow);
   const mode = useSession((s) => s.detail?.mode);
   const workPanel = useApp((s) => s.workPanel);
   // Loaded on first open: the terminal library is the bulk of the bundle.
@@ -44,6 +54,16 @@ export function App() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Turning Bypass on is confirmed once, in-app, with a toast that fades after five
+  // seconds. No standing red banner remains in the transcript.
+  const previousMode = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (mode === "bypass" && previousMode.current !== "bypass") {
+      toastNow("Bypass permissions on — tool calls run without asking for this session.", "info");
+    }
+    previousMode.current = mode;
+  }, [mode, toastNow]);
 
   useEffect(() => {
     if (activeSessionId === null) {
@@ -119,45 +139,100 @@ export function App() {
 
   if (!booted) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <div className="font-mono text-[11px] text-faint">connecting to harness…</div>
+      <div className="flex h-full flex-col items-center justify-center gap-7 bg-canvas" data-testid="boot-screen">
+        <div aria-hidden className="hs-aurora" />
+        <div className="hs-orbit relative" aria-hidden="true">
+          <span className="hs-orbit-ring hs-orbit-ring-a" />
+          <span className="hs-orbit-ring hs-orbit-ring-b" />
+          <span className="hs-orbit-core" />
+        </div>
+        <div className="relative flex flex-col items-center gap-1.5">
+          <div className="hs-wordmark hs-wordmark-bloom text-2xl leading-none">Harness-Studio</div>
+          <div className="hs-dots font-mono text-[11px] text-faint">connecting to harness</div>
+        </div>
       </div>
     );
   }
 
+  const railWidth = railCollapsed ? 48 : 264;
+  const showRail = sessions.length > 0;
+
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-canvas text-fg" data-testid="app-shell">
-      {railOpen && (
+      {showRail && railOpen ? (
         <div className="flex shrink-0 max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:shadow-xl">
-          <SessionRail />
+          <div
+            className="flex h-full flex-col transition-all duration-200 border-r border-line bg-surface/95"
+            style={{ width: railWidth }}
+            onMouseEnter={() => setRailCollapsed(false)}
+            onMouseLeave={() => setRailCollapsed(true)}
+            data-testid="session-rail-wrapper"
+          >
+            <SessionRail collapsed={railCollapsed} />
+          </div>
         </div>
-      )}
+      ) : showRail ? (
+        <>
+          {/* No collapse button: the rail is a pane that appears when the pointer comes to its edge. */}
+          <div
+            aria-hidden
+            className="group fixed inset-y-0 left-0 z-30 w-2.5"
+            onMouseEnter={() => setRailHover(true)}
+            data-testid="rail-hotzone"
+          />
+          {railHover && (
+            <div
+              className="hs-slide-in absolute inset-y-0 left-0 z-30 flex shadow-2xl"
+              onMouseLeave={() => setRailHover(false)}
+              data-testid="rail-hover"
+            >
+              <div
+                className="flex h-full flex-col transition-all duration-200 border-r border-line bg-surface/95"
+                style={{ width: 264 }}
+                data-testid="rail-hover-wrapper"
+              >
+                <SessionRail collapsed={false} />
+              </div>
+            </div>
+          )}
+        </>
+      ) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header />
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {mode === "bypass" && (
-              <div
-                data-testid="bypass-banner"
-                role="alert"
-                className="flex items-center gap-2 border-b border-danger/60 bg-danger/15 px-3 py-1.5 font-mono text-[11px] text-danger"
-              >
-                <Icon name="alert" size={12} />
-                <span className="font-semibold uppercase tracking-wider">Bypass mode</span>
-                <span className="text-danger/90">
-                  permission prompts are disabled for this session — every tool call runs without asking
-                </span>
-              </div>
-            )}
             {activeSessionId === null ? (
-              <div className="flex flex-1 items-center justify-center font-mono text-[11px] text-faint">
-                no session selected
+              <div className="relative flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center" data-testid="no-session">
+                <div aria-hidden className="hs-aurora" />
+                <div className="hs-wordmark hs-wordmark-bloom relative text-[clamp(2rem,6vw,3.25rem)] leading-none">Harness-Studio</div>
+                <p className="relative max-w-sm text-[12.5px] text-muted">
+                  No session is open. Start one and ask for a change; it works in this folder and keeps every step you can undo.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void newSession()}
+                  className="hs-lift relative inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface-2 px-3 text-[12px] text-fg hover:bg-surface-3"
+                  data-testid="no-session-new"
+                >
+                  <Icon name="plus" size={13} />
+                  New Session
+                </button>
               </div>
             ) : (
               <>
                 <SessionStream />
                 <ApprovalStack />
+                {mode === "bypass" && (
+                  <div
+                    role="alert"
+                    data-testid="bypass-banner"
+                    className="mx-3 mb-1 flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-1.5 text-[11.5px] text-danger"
+                  >
+                    <Icon name="alert" size={13} className="shrink-0" />
+                    <span>Bypass permissions is on — permission prompts are disabled for this session.</span>
+                  </div>
+                )}
                 <ActivityBar />
                 <StatusLine />
                 <ChatStatusLine />
@@ -182,6 +257,9 @@ export function App() {
       <SettingsDrawer />
       <WorkspaceDialog />
       <TrustDialog />
+      <ConfirmDialog />
+      <RouterKeyDialog />
+      <RouterLockNotice />
       <Toast />
     </div>
   );

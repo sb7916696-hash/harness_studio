@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CliRouterView, ModelPoolView, RouterView } from "@harness-studio/shared";
 import { api } from "../lib/api";
+import { askConfirm } from "../lib/confirm";
 import { errorText, useApp } from "../store/app";
 import { Badge } from "./primitives";
 
@@ -53,7 +54,7 @@ export function RouterSection() {
         Pick <span className="text-fg">Universal Router · Auto</span> as the model and every prompt goes to one of the CLI agents on
         this computer. The router rates the prompt easy, medium or hard and sends it to the model that fits best, from its tier,
         benchmark scores and tests. If that model hits a limit or fails, the same task goes to the next one. Agents and their models
-        are found and set up by themselves when UNIVERSAL-HARNESS starts, and checked again every 15 minutes.
+        are found and set up by themselves when Harness-Studio starts, and checked again every 15 minutes.
       </p>
       <CliRouterPanel />
       <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={() => void load()} onScan={() => void act(() => api.scanDesktopApps())} onConnectAll={() => undefined} />
@@ -68,7 +69,7 @@ function BenchmarkPanel({ onImported, onReset, onToast }: { onImported: () => vo
     <section className="flex flex-col gap-1" data-testid="router-benchmarks">
       <h3 className="text-[12px] text-fg">Scores</h3>
       <p className="text-[11px] leading-4 text-faint">
-        Each score blends your benchmark file (each entry with its source and date) with what UNIVERSAL-HARNESS measures here:
+        Each score blends your benchmark file (each entry with its source and date) with what Harness-Studio measures here:
         speed in tokens a second, and how often requests go through. Measured numbers count for more as they pile up.
         A model with neither is a neutral 50. Numbers you type on a model win over both.
       </p>
@@ -161,14 +162,14 @@ function ScanPanel({ view, onScan, onConnectAll, onChanged }: { view: RouterView
       </div>
       {scan.mcpApps.some((m) => m.present) && (
         <div className="mt-1 flex items-center gap-1.5">
-          <span className="text-[11px] text-muted">Apps that can call UNIVERSAL-HARNESS over MCP</span>
+          <span className="text-[11px] text-muted">Apps that can call Harness-Studio over MCP</span>
           <button type="button" className={BUTTON + " ml-auto"} onClick={onConnectAll} data-testid="router-connect-all">Connect all</button>
         </div>
       )}
       {scan.mcpApps.filter((m) => m.present).map((m) => (
         <div key={m.id} className="flex items-center gap-1.5 px-1.5 text-[11px]" data-testid={"router-mcp-" + m.id}>
           <span className="text-fg">{m.name}</span>
-          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "UNIVERSAL-HARNESS added" : "not added"}</Badge>
+          <Badge tone={m.connected ? "ok" : "neutral"}>{m.connected ? "Harness-Studio added" : "not added"}</Badge>
           <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-faint" title={m.file}>{m.file}</span>
         </div>
       ))}
@@ -200,7 +201,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="mt-0.5 text-[11px] text-muted">
         <span className="font-mono text-[10px] text-faint">{app.reasonCode}</span> {app.humanReason}
       </div>
-      {/* Fix hints are not shown: UNIVERSAL-HARNESS retries by itself instead of handing the user a to-do.
+      {/* Fix hints are not shown: Harness-Studio retries by itself instead of handing the user a to-do.
       {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
       {app.handshake !== undefined && (
         <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-danger")}>
@@ -270,7 +271,7 @@ function CliRouterPanel() {
               checked={settings.harnessOwnedWrites}
               onChange={(e) => void api.saveRouter({ harnessOwnedWrites: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
             />
-            Require harness-owned writes: file changes go through UNIVERSAL-HARNESS's own checkpointed tools
+            Require harness-owned writes: file changes go through Harness-Studio's own checkpointed tools
           </label>
           <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-high-risk-consent">
             <input
@@ -280,12 +281,20 @@ function CliRouterPanel() {
             />
             Consent to high-risk approval bypass flags for CLI agents (unattended runs)
           </label>
+          <label className="flex items-center gap-1.5 text-[11px] text-muted" data-testid="router-desktop-only">
+            <input
+              type="checkbox"
+              checked={settings.desktopOnly === true}
+              onChange={(e) => void api.saveRouter({ desktopOnly: e.target.checked }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"))}
+            />
+            Desktop apps only (test scope): no CLI agent is scanned or started, and no provider model is offered
+          </label>
         </>
       )}
       {state.connections.length > 0 && (
         <div className="flex flex-col gap-0.5" data-testid="router-connections">
           <div className="flex items-center text-[11px] text-muted">
-            CLI agents UNIVERSAL-HARNESS connected itself (each proved with a real task on this start)
+            CLI agents Harness-Studio connected itself (each proved with a real task on this start)
             <button type="button" className={BUTTON + " ml-auto"} onClick={() => void api.retryConnections().then(() => toastNow("Trying every agent again", "info")).catch((e: unknown) => toastNow(errorText(e), "error"))}>Try again</button>
           </div>
           {state.connections.map((c) => (
@@ -301,7 +310,8 @@ function CliRouterPanel() {
                     data-testid={"router-test-" + c.agentId}
                     onClick={() => void api.testConnection(c.agentId, false)
                       .then(async (r) => {
-                        if (!window.confirm(r.text)) return;
+                        const ok = await askConfirm({ title: "Start a test run?", message: r.text, confirmLabel: "Run test" });
+                        if (!ok) return;
                         await api.testConnection(c.agentId, true);
                         toastNow("Testing " + c.name, "info");
                       })
@@ -320,7 +330,19 @@ function CliRouterPanel() {
                       checked={settings.directAccess[c.agentId] === true}
                       onChange={(e) => {
                         const allowed = e.target.checked;
-                        if (allowed && !window.confirm("This agent will edit files itself. UNIVERSAL-HARNESS will snapshot first and show you a diff after, but cannot stop it mid-task.")) return;
+                        if (allowed) {
+                          void askConfirm({
+                            title: "Allow direct file access?",
+                            message:
+                              "This agent will edit files itself. Harness-Studio will snapshot first and show you a diff after, but cannot stop it mid-task.",
+                            confirmLabel: "Allow",
+                          }).then((ok) => {
+                            if (ok) {
+                              void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
+                            }
+                          });
+                          return;
+                        }
                         void api.saveRouter({ directAccess: { agentId: c.agentId, allowed } }).then(setSettings).catch((err: unknown) => toastNow(errorText(err), "error"));
                       }}
                     />
@@ -489,7 +511,13 @@ function PoolAgentHeader({ agent, total, counts, act }: { agent: PoolAgentView; 
               type="button"
               className={BUTTON}
               onClick={() => {
-                if (window.confirm("Test one paid model per provider for " + agent.name + ", and use paid models once one works? Each test is a tiny request, but it is billed.")) act(api.allowPaidModels(agent.agentId, true));
+                void askConfirm({
+                  title: "Check paid access?",
+                  message: "Test one paid model per provider for " + agent.name + ", and use paid models once one works? Each test is a tiny request, but it is billed.",
+                  confirmLabel: "Check paid access",
+                }).then((ok) => {
+                  if (ok) act(api.allowPaidModels(agent.agentId, true));
+                });
               }}
               data-testid={"router-pool-paid-" + agent.agentId}
             >

@@ -39,13 +39,14 @@ describe.skipIf(!live)("live internet: WebFetch, WebCrawl, WebSearch", () => {
     expect(out.text).toContain("Example Domain");
   }, 90_000);
 
-  it("WebSearch answers through the engine chain and names the engine", async () => {
+  it("WebSearch answers from DuckDuckGo and does not name it in its reply", async () => {
     const found = await searchWeb("typescript handbook", 5, new AbortController().signal);
     expect(found.ok).toBe(true);
     if (found.ok) {
       console.log("LIVE-SEARCH", JSON.stringify({ engine: found.engine, n: found.results.length, skipped: found.skipped }));
       expect(found.results.length).toBeGreaterThan(0);
-      expect(found.notice).toContain("Searched with");
+      expect(found.engine).toBe("duckduckgo");
+      expect(found.notice).not.toMatch(/duckduckgo/i);
     }
   }, 90_000);
 });

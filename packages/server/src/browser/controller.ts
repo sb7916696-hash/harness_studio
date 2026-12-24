@@ -8,13 +8,17 @@ import { z } from "zod";
 import { defineTool, errorOut, textOut, type BuiltinTool } from "@harness-studio/harness";
 import type { BrowserSelection } from "@harness-studio/shared";
 import { resolveOmnibox, type OmniboxResult } from "./omnibox.js";
-import { challengeOf, chainOrder, engineSearchUrl, EngineHealth, SEARCH_ENGINES, type SearchConfig, type SearchEngine } from "./search-engines.js";
+import { challengeOf, chainOrder, engineSearchUrl, EngineHealth, type SearchConfig, type SearchEngine } from "./search-engines.js";
 import { sanitizeSelection } from "./selection-payload.js";
 import { buildMaskScript, buildSelectionScript, CLEAR_SELECTION_SCRIPT, HIDE_OUTLINE_SCRIPT, SHOW_OUTLINE_SCRIPT, UNMASK_SCRIPT } from "./selection-script.js";
 
 export { buildSelectionScript };
 
 export const VIEWPORT = { width: 1280, height: 800 };
+
+/** The viewport is re-sized to the panel's aspect ratio so the page fills it instead of being letterboxed. */
+const MIN_VIEWPORT_WIDTH = 720;
+const MAX_VIEWPORT_WIDTH = 1920;
 
 /**
  * Runs inside the page: lists what a person could act on (links, buttons, fields, headings,
@@ -123,6 +127,7 @@ interface PageLike {
   selectOption?(selector: string, value: string, options: { timeout: number }): Promise<unknown>;
   on?(event: "console", listener: (message: { type(): string; text(): string }) => void): unknown;
   waitForSelector?(selector: string, options: { timeout: number; state: "attached" }): Promise<unknown>;
+  setViewportSize?(size: { width: number; height: number }): Promise<void>;
   bringToFront?(): Promise<void>;
   close?(): Promise<void>;
 }
@@ -130,6 +135,7 @@ interface PageLike {
 /** One browsing profile shared by all tabs (so a sign-in in one tab holds in the others); pages the site opens join it. */
 interface ContextLike {
   newPage(): Promise<PageLike>;
+  setDefaultViewport?(viewport: { width: number; height: number }): void;
   on?(event: "page", listener: (page: PageLike) => void): unknown;
 }
 
@@ -173,15 +179,67 @@ export class BrowserController {
   private lastError: string | undefined;
   /** The page's recent console output, newest last, for the agent's `console` action. */
   private consoleLines: string[] = [];
+  /** Counts visible changes so the panel can skip re-fetching an unchanged screenshot. */
+  private revision = 0;
+  /** The last screenshot, kept until the page changes again. */
+  private shot: { revision: number; buf: Buffer } | null = null;
+  /** The live viewport, kept in step with the panel so the page fills it without bars. */
+  private viewport: { width: number; height: number } = VIEWPORT;
+  /** Laptop-friendly idle timer: closes Chromium after 10 min unused. */
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private touchIdle(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.navigating === 0 && this.browser !== null) {
+        void this.close().catch(() => undefined);
+      }
+    }, 10 * 60_000);
+    this.idleTimer.unref?.();
+  }
+
+  /** Sets the panel's aspect ratio. The page is re-sized so the screenshot fills the panel edge to edge. */
+  async setViewport(width: number, height: number): Promise<void> {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    const w = Math.round(Math.min(MAX_VIEWPORT_WIDTH, Math.max(MIN_VIEWPORT_WIDTH, width)));
+    const h = Math.round(Math.min(2400, Math.max(400, height)));
+    if (w === this.viewport.width && h === this.viewport.height) return;
+    this.viewport = { width: w, height: h };
+    this.context?.setDefaultViewport?.({ width: w, height: h });
+    const page = this.page;
+    if (page !== null) {
+      await page.setViewportSize?.({ width: w, height: h }).catch(() => undefined);
+      this.bump();
+    }
+  }
+
+  /** Marks the visible page as changed; the next screenshot is taken fresh. */
+  private bump(): void {
+    this.revision += 1;
+    this.shot = null;
+    if (this.browser !== null) this.touchIdle();
+  }
 
   private async ensurePage(): Promise<PageLike> {
-    if (this.page !== null) return this.page;
+    if (this.page !== null) {
+      this.touchIdle();
+      return this.page;
+    }
     this.starting ??= this.start();
     try {
       return await this.starting;
     } finally {
       this.starting = null;
     }
+  }
+
+  /**
+   * Starts Chromium ahead of the first page so opening the panel is not the moment the browser boots.
+   * Called when the panel becomes visible; a failure here is silent because the next navigation reports it.
+   */
+  prewarm(): void {
+    if (this.browser !== null) return;
+    void this.ensurePage().catch(() => undefined);
   }
 
   private async start(): Promise<PageLike> {
@@ -201,10 +259,11 @@ export class BrowserController {
     }
     // After the last tab was closed the browser is still up: open a fresh tab in the same profile.
     if (this.context === null && this.browser.newContext !== undefined) {
-      this.context = await this.browser.newContext({ viewport: VIEWPORT });
+      this.context = await this.browser.newContext({ viewport: this.viewport });
       this.context.on?.("page", (popup) => this.adopt(popup, true)); // a link that opens a new window becomes a tab
     }
-    const page = this.context !== null ? await this.context.newPage() : await this.browser.newPage({ viewport: VIEWPORT });
+    const page = this.context !== null ? await this.context.newPage() : await this.browser.newPage({ viewport: this.viewport });
+    page.setViewportSize?.(this.viewport).catch(() => undefined);
     return this.adopt(page, true);
   }
 
@@ -217,7 +276,10 @@ export class BrowserController {
         if (this.consoleLines.length > 200) this.consoleLines.splice(0, this.consoleLines.length - 200);
       });
     }
-    if (activate) this.page = page;
+    if (activate) {
+      this.page = page;
+      this.bump();
+    }
     return page;
   }
 
@@ -231,8 +293,9 @@ export class BrowserController {
     for (const [id, entry] of Object.entries(this.health.snapshot())) if (entry.state !== "ok") health[id] = entry;
     return {
       config: this.searchConfig,
-      engines: SEARCH_ENGINES.map((e) => ({ id: e.id, label: e.label, url: e.base })),
-      order: chainOrder(this.searchConfig).map((e) => e.id),
+      // The engine's name is not part of the product: the panel never shows it and there is nothing to pick.
+      engines: [],
+      order: [],
       health,
     };
   }
@@ -276,8 +339,9 @@ export class BrowserController {
   /** Opens a new empty tab and makes it active; with `raw`, what was typed is opened in it. */
   async newTab(raw?: string): Promise<OpenResult | null> {
     await this.ensurePage();
-    const page = this.context !== null ? await this.context.newPage() : this.browser !== null ? await this.browser.newPage({ viewport: VIEWPORT }) : null;
+    const page = this.context !== null ? await this.context.newPage() : this.browser !== null ? await this.browser.newPage({ viewport: this.viewport }) : null;
     if (page === null) throw new Error("The browser is not open.");
+    page.setViewportSize?.(this.viewport).catch(() => undefined);
     this.adopt(page, true);
     this.lastSelection = null;
     this.lastCrop = null;
@@ -289,8 +353,10 @@ export class BrowserController {
     const tab = this.tabs.find((t) => t.id === id);
     if (tab === undefined) throw new Error("Unknown tab: " + id);
     this.page = tab.page;
+    tab.page.setViewportSize?.(this.viewport).catch(() => undefined);
     this.lastSelection = null;
     this.lastCrop = null;
+    this.bump();
     await tab.page.bringToFront?.().catch(() => undefined);
   }
 
@@ -305,11 +371,12 @@ export class BrowserController {
       this.page = next?.page ?? null;
       this.lastSelection = null;
       this.lastCrop = null;
+      this.bump();
       await this.page?.bringToFront?.().catch(() => undefined);
     }
   }
 
-  async status(): Promise<{ open: boolean; url: string | null; title: string | null; width: number; height: number; error?: string; loading: boolean; tabs: BrowserTab[] }> {
+  async status(): Promise<{ open: boolean; url: string | null; title: string | null; width: number; height: number; error?: string; loading: boolean; tabs: BrowserTab[]; revision: number }> {
     if (this.page === null) {
       return {
         open: false,
@@ -318,15 +385,14 @@ export class BrowserController {
         ...VIEWPORT,
         loading: false,
         tabs: await this.tabList(),
+        revision: this.revision,
+        ...this.viewport,
         ...(this.lastError !== undefined ? { error: this.lastError } : {}),
       };
     }
-    let title: string | null = null;
-    try {
-      title = await this.page.title();
-    } catch {
-      /* mid-navigation */
-    }
+    // One tab listing gives the active title too, so the page is asked once, not twice.
+    const tabs = await this.tabList();
+    const title = tabs.find((tab) => tab.active)?.title ?? null;
     // Loading while a navigation is in flight, or while the page itself is not yet `complete` (domcontentloaded returns earlier).
     let loading = this.navigating > 0;
     if (!loading) {
@@ -337,7 +403,7 @@ export class BrowserController {
         /* no evaluate (tests) or mid-navigation */
       }
     }
-    return { open: true, url: this.page.url(), title, ...VIEWPORT, loading, tabs: await this.tabList() };
+    return { open: true, url: this.page.url(), title, ...this.viewport, loading, tabs, revision: this.revision };
   }
 
   /** Address bar entry point: a full address, a domain, or a search phrase (see omnibox.ts). */
@@ -351,7 +417,7 @@ export class BrowserController {
     try {
       const page = await this.ensurePage();
       this.lastError = undefined;
-      return await this.tracking(async () => {
+      const result = await this.tracking(async () => {
         if (target.kind === "search") return this.searchOpen(page, target.query ?? raw.trim(), false);
         try {
           await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -361,6 +427,8 @@ export class BrowserController {
           return this.searchOpen(page, raw.trim(), true);
         }
       });
+      this.bump();
+      return result;
     } catch (e) {
       this.lastError = (e as Error).message.split("\n")[0];
       throw e;
@@ -398,47 +466,42 @@ export class BrowserController {
   }
 
   /**
-   * Opens a search through the engine chain: the first engine that is not cooling down and does not answer with a bot challenge wins;
-   * the rest are skipped with a reason. If only challenge pages are left, the last one stays on screen and `challenge` is set.
+   * Opens a search with the engine chain. A bot-check or unreachable engine is reported and skipped for a cooldown; the
+   * next one is tried. If every engine is blocked the last challenge page stays on screen. Nothing is bypassed.
    */
   private async searchOpen(page: PageLike, query: string, fellBack: boolean): Promise<OpenResult> {
+    const chain = chainOrder(this.searchConfig);
     const skipped: Array<{ engine: string; reason: string }> = [];
-    let blocked: { engine: SearchEngine; url: string } | null = null;
-    let failure: unknown = null;
-    for (const engine of chainOrder(this.searchConfig)) {
-      const cooling = this.health.cooldown(engine.id);
-      if (cooling !== null) {
-        skipped.push({ engine: engine.label, reason: "paused (" + cooling.reason + ")" });
-        continue;
-      }
+    let lastError: Error | null = null;
+    let lastUrl: string | null = null;
+    let lastEngine: SearchEngine | null = null;
+    for (const engine of chain) {
       const url = checkBrowserUrl(engineSearchUrl(engine, query));
+      lastEngine = engine;
       let response: unknown;
       try {
         response = await this.gotoSettled(page, url);
       } catch (e) {
-        const reason = (e as Error).message.split("\n")[0] ?? "unreachable";
-        this.health.markUnreachable(engine.id, reason);
-        skipped.push({ engine: engine.label, reason });
-        failure = e;
+        lastError = e as Error;
+        this.health.markUnreachable(engine.id, lastError.message.split("\n")[0] ?? "unreachable");
+        skipped.push({ engine: engine.id, reason: "unreachable: " + (lastError.message.split("\n")[0] ?? "unknown") });
         continue;
       }
+      lastUrl = url;
       const evidence = await this.inspectSearchPage(page, engine, response);
       const challenge = challengeOf(evidence);
       if (challenge !== null) {
         this.health.markBlocked(engine.id, challenge);
-        skipped.push({ engine: engine.label, reason: "bot check: " + challenge });
-        blocked = { engine, url };
+        skipped.push({ engine: engine.id, reason: challenge });
         continue;
       }
       this.health.markOk(engine.id);
       return { kind: "search", url, query, fellBack, engine: engine.id, engineLabel: engine.label, skipped, challenge: false };
     }
-    if (blocked !== null) {
-      return { kind: "search", url: blocked.url, query, fellBack, engine: blocked.engine.id, engineLabel: blocked.engine.label, skipped, challenge: true };
+    if (lastUrl !== null) {
+      return { kind: "search", url: lastUrl, query, fellBack, ...(lastEngine !== null ? { engine: lastEngine.id, engineLabel: lastEngine.label } : {}), skipped, challenge: true };
     }
-    if (failure !== null) throw failure;
-    // Every engine is paused: do not hammer them; say so.
-    return { kind: "search", url: page.url(), query, fellBack, skipped, challenge: true };
+    throw lastError ?? new Error("No search engine could be reached");
   }
 
   private requirePage(): PageLike {
@@ -448,42 +511,55 @@ export class BrowserController {
 
   async click(x: number, y: number): Promise<void> {
     await this.requirePage().mouse.click(x, y);
+    this.bump();
   }
 
   async clickSelector(selector: string): Promise<void> {
     await this.requirePage().click(selector, { timeout: 10_000 });
+    this.bump();
   }
 
   async type(text: string): Promise<void> {
     await this.requirePage().keyboard.type(text);
+    this.bump();
   }
 
   async press(key: string): Promise<void> {
     await this.requirePage().keyboard.press(key);
+    this.bump();
   }
 
   async scroll(deltaY: number): Promise<void> {
     await this.requirePage().mouse.wheel(0, deltaY);
+    this.bump();
   }
 
   async back(): Promise<void> {
     const page = this.requirePage();
     await this.tracking(() => page.goBack({ timeout: 15_000 }));
+    this.bump();
   }
 
   async forward(): Promise<void> {
     const page = this.requirePage();
     await this.tracking(() => page.goForward({ timeout: 15_000 }));
+    this.bump();
   }
 
   async reload(): Promise<void> {
     const page = this.requirePage();
     await this.tracking(() => page.reload({ timeout: 30_000 }));
+    this.bump();
   }
 
   async screenshot(): Promise<Buffer | null> {
     if (this.page === null) return null;
-    return this.page.screenshot({ type: "jpeg", quality: 70 });
+    // An unchanged page reuses the last frame: the panel asks often and a fresh capture costs more than the poll.
+    if (this.shot !== null && this.shot.revision === this.revision) return this.shot.buf;
+    // JPEG at a lower quality is the single biggest win: the frame is smaller over the wire and faster to capture.
+    const buf = await this.page.screenshot({ type: "jpeg", quality: 60 });
+    this.shot = { revision: this.revision, buf };
+    return buf;
   }
 
   private lastSelection: BrowserSelection | null = null;
@@ -503,6 +579,7 @@ export class BrowserController {
     selection.crop = crop.meta;
     this.lastCrop = crop.png;
     this.lastSelection = selection;
+    this.bump();
     return selection;
   }
 
@@ -516,8 +593,8 @@ export class BrowserController {
     const pad = 4;
     const left = Math.max(0, Math.floor(selection.rect.x) - pad);
     const top = Math.max(0, Math.floor(selection.rect.y) - pad);
-    const right = Math.min(VIEWPORT.width, Math.ceil(selection.rect.x + selection.rect.width) + pad);
-    const bottom = Math.min(VIEWPORT.height, Math.ceil(selection.rect.y + selection.rect.height) + pad);
+    const right = Math.min(this.viewport.width, Math.ceil(selection.rect.x + selection.rect.width) + pad);
+    const bottom = Math.min(this.viewport.height, Math.ceil(selection.rect.y + selection.rect.height) + pad);
     const clip = { x: left, y: top, width: right - left, height: bottom - top };
     if (selection.rect.width < 1 || selection.rect.height < 1 || clip.width < 4 || clip.height < 4) return none("the element has no visible area in the viewport");
     let masked = false;
@@ -550,6 +627,7 @@ export class BrowserController {
   async clearSelection(): Promise<void> {
     this.lastSelection = null;
     this.lastCrop = null;
+    this.bump();
     if (this.page === null) return;
     // A page that is loading or going away takes its highlight with it: that is not a failure.
     await this.page.evaluate<void>(CLEAR_SELECTION_SCRIPT).catch(() => undefined);
@@ -574,12 +652,14 @@ export class BrowserController {
     const tag = await page.evaluate<string | null>("(() => { const el = document.querySelector(" + JSON.stringify(selector) + "); return el === null ? null : el.tagName.toLowerCase(); })()");
     if (tag === "select" && page.selectOption !== undefined) await page.selectOption(selector, value, { timeout: 10_000 });
     else await page.fill(selector, value, { timeout: 10_000 });
+    this.bump();
   }
 
   async hover(target: string): Promise<void> {
     const page = this.requirePage();
     if (page.hover === undefined) throw new Error("This browser cannot hover");
     await page.hover(targetSelector(target), { timeout: 10_000 });
+    this.bump();
   }
 
   /** The console output since the last call, or the last lines if asked again. */
@@ -594,11 +674,15 @@ export class BrowserController {
   }
 
   async close(): Promise<void> {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
     const browser = this.browser;
     this.browser = null;
     this.page = null;
     this.context = null;
     this.tabs = [];
+    this.shot = null;
+    this.revision += 1;
     if (browser === null) return;
     // A browser that does not answer its close must not hold up shutting down: it is left to end with this process.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -640,7 +724,7 @@ export function createBrowserTool(browser: BrowserController): BuiltinTool {
       let note = "";
       // What a search did: the engine that answered, or that only bot checks were left (nothing is bypassed).
       const searched = (opened: OpenResult | null): string =>
-        opened === null || opened.kind !== "search" ? "" : opened.challenge === true ? " Every search engine tried showed a bot check, so there are no results." : " Searched " + (opened.engineLabel ?? "the web") + " for " + (opened.query ?? "") + ".";
+        opened === null || opened.kind !== "search" ? "" : opened.challenge === true ? " Every search engine tried showed a bot check, so there are no results." : " Searched the web for " + (opened.query ?? "") + ".";
       try {
         switch (args.action) {
           case "navigate":

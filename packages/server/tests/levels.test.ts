@@ -18,19 +18,20 @@ describe("five-level classification", () => {
   });
 
   it("derives a level from a benchmark score by the table's thresholds", () => {
-    // Calibrated 2026-11-16 (see LEVEL_TABLE): 0 / 34 / 56 / 71 / 82.
-    expect(LEVEL_TABLE.map((l) => l.minScore)).toEqual([0, 34, 56, 71, 82]);
+    // Calibrated 2026-12-10 (see LEVEL_TABLE): 0 / 57 / 76 / 89 / 97.
+    expect(LEVEL_TABLE.map((l) => l.minScore)).toEqual([0, 57, 76, 89, 97]);
     expect(levelFromScore(0)).toBe("low");
-    expect(levelFromScore(33.9)).toBe("low");
-    expect(levelFromScore(34)).toBe("medium");
-    expect(levelFromScore(55.9)).toBe("medium");
-    expect(levelFromScore(60)).toBe("high");
-    expect(levelFromScore(75)).toBe("max");
-    expect(levelFromScore(82)).toBe("extra");
+    expect(levelFromScore(56.9)).toBe("low");
+    expect(levelFromScore(57)).toBe("medium");
+    expect(levelFromScore(75.9)).toBe("medium");
+    expect(levelFromScore(76)).toBe("high");
+    expect(levelFromScore(88.9)).toBe("high");
+    expect(levelFromScore(89)).toBe("max");
+    expect(levelFromScore(96.9)).toBe("max");
     expect(levelFromScore(97)).toBe("extra");
     expect(levelFromScore(250)).toBe("extra");
-    const r = deriveLevel({ modelId: "m", legacyTier: "fast" }, { score: () => 95 });
-    expect(r).toMatchObject({ level: "extra", wire: "strong", basis: "benchmark", confidence: "measured", score: 95 });
+    const r = deriveLevel({ modelId: "m", legacyTier: "fast" }, { score: () => 99 });
+    expect(r).toMatchObject({ level: "extra", wire: "strong", basis: "benchmark", confidence: "measured", score: 99 });
   });
 
   it("estimates from the catalog tier when there is no score, and never reaches MAX or EXTRA that way", () => {
@@ -62,7 +63,7 @@ describe("five-level classification", () => {
   it("the shared resolver uses what was configured", () => {
     const r = new LevelResolver();
     expect(r.resolve({ modelId: "m", legacyTier: "balanced" }).basis).toBe("estimate");
-    r.configure({ score: (id) => (id === "m" ? 78 : null), sources: () => ["aider", "swe-bench"] });
+    r.configure({ score: (id) => (id === "m" ? 90 : null), sources: () => ["aider", "swe-bench"] });
     expect(r.resolve({ modelId: "m", legacyTier: "balanced" })).toMatchObject({ level: "max", basis: "benchmark", sources: ["aider", "swe-bench"] });
     expect(r.resolve({ modelId: "n", legacyTier: "balanced" }).basis).toBe("estimate");
   });

@@ -166,7 +166,11 @@ describe("through a session", () => {
     const text = said(detail);
     expect(text).toContain("No model can take this step");
     expect(text).toContain("paid, and paid use is off");
-    expect(text).toContain("Resting after a limit or failure: mock/* (BILLING_REQUIRED");
+    // Each reason on its own line, so a long provider message stays readable.
+    expect(text).toContain("Resting after a limit or failure:");
+    const reasons = text.split("\n").filter((line) => line.startsWith("• mock/* — BILLING_REQUIRED"));
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain("Insufficient credits");
   });
 
   it("a limit the provider calls per-model rests only that model; the next model answers", async () => {

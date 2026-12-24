@@ -88,7 +88,7 @@ describe("2. an interrupted run is marked interrupted, never left 'running', and
   const SLEEP = 'node -e "setTimeout(()=>{},25000)"';
 
   async function crashedMidRun(): Promise<{ crashed: Flow; id: string; live: Flow }> {
-    // The stand-in asks THE-VEL to run a long command; while it runs, a copy of the state is taken (the "crash").
+    // The stand-in asks Harness-Studio to run a long command; while it runs, a copy of the state is taken (the "crash").
     const live = await flow({ agents: AGENTS("inject", { FAKE_AGENT_COMMAND: SLEEP }) });
     const id = await live.newSession();
     expect((await live.post("/api/sessions/" + id + "/messages", { content: PROMPT })).status).toBe(202);

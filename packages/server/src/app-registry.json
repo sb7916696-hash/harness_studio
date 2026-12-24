@@ -177,12 +177,14 @@
       "kind": "gui",
       "match": [
         "opencode-aidesktop",
+        "ai.opencode.desktop",
+        "opencode-desktop.exe",
         "opencode desktop",
         "opencode.exe",
         "\\opencode\\"
       ],
       "cli": "opencode",
-      "notes": "The desktop app of OpenCode. Its command-line agent, opencode, is the way THE-VEL reaches it.",
+      "notes": "The desktop app of OpenCode. Its command-line agent, opencode, is the way Harness-Studio reaches it.",
       "desktop": { "capabilities": { "files": true }, "newChatShortcut": "ctrl+shift+o" }
     },
     {
@@ -267,6 +269,26 @@
       "match": [
         "gpt4all"
       ]
+    },
+    {
+      "id": "workbuddy",
+      "name": "WorkBuddy AI",
+      "kind": "gui",
+      "match": [
+        "workbuddy"
+      ],
+      "desktop": { "capabilities": { "files": true } }
+    },
+    {
+      "id": "blender",
+      "name": "Blender",
+      "kind": "gui",
+      "match": [
+        "blender.exe",
+        "\\blender foundation\\",
+        "\\blender\\"
+      ],
+      "notes": "External 3D application. Connect via Blender MCP (stdio) or desktop automation."
     }
   ],
   "keywords": [

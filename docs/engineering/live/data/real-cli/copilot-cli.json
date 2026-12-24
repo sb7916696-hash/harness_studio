@@ -27,7 +27,7 @@
     "handshakeOk": true,
     "hasUsableQuota": true,
     "answeredModel": null,
-    "note": "A real model answered a real task in 16s (the agent doesn't report which model). THE-VEL runs its commands.",
+    "note": "A real model answered a real task in 16s (the agent doesn't report which model). Harness-Studio runs its commands.",
     "tried": [
       {
         "way": "ACP · live session · own changes refused · <tool_call> text",

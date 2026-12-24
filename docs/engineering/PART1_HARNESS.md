@@ -1,6 +1,6 @@
-# THE-VEL engineering report — Part 1: the harness
+# Harness-Studio engineering report — Part 1: the harness
 
-This is a code-level handover for an engineer who will work on THE-VEL. Part 1 covers the harness:
+This is a code-level handover for an engineer who will work on Harness-Studio. Part 1 covers the harness:
 the engine, tools, safety layers, providers, server, storage and UI. It leaves out the Universal
 Router. [Part 2](PART2_UNIVERSAL_ROUTER.md) covers the router, which plugs into the harness
 as one more model provider.
@@ -12,9 +12,9 @@ Paths are relative to `harness-studio/`. Line numbers were taken on 2026-11-09 (
 
 ## 1. What the harness is
 
-THE-VEL is a local coding-agent harness in the style of Claude Code, built from three parts:
+Harness-Studio is a local coding-agent harness in the style of Claude Code, built from three parts:
 
-- **A loop.** A model streams text and tool calls. THE-VEL runs the tools under its own rules and
+- **A loop.** A model streams text and tool calls. Harness-Studio runs the tools under its own rules and
   sends the results back. This repeats until the model stops.
 - **A server.** One Node process (Fastify) on `127.0.0.1:4747` serves both the REST/SSE API and
   the built React UI.

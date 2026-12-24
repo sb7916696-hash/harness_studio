@@ -1,5 +1,5 @@
 /**
- * THE-VEL connects CLI agents by itself: from an agent's own --help it finds the ways to use it as
+ * Harness-Studio connects CLI agents by itself: from an agent's own --help it finds the ways to use it as
  * a model, tries them, and keeps the first that answers with a correct command. Stand-in agents.
  */
 import fs from "node:fs";
@@ -91,7 +91,7 @@ function register(help: string): string {
   return def.id;
 }
 
-describe("THE-VEL connecting an agent by itself", () => {
+describe("Harness-Studio connecting an agent by itself", () => {
   it("keeps the first way that answers with a correct command", async () => {
     const id = register(PLAN_JSON_HELP);
     const seen: string[][] = [];

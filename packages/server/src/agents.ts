@@ -1,5 +1,5 @@
 /**
- * Coding agents THE-VEL can hand work to without an API key.
+ * Coding agents Harness-Studio can hand work to without an API key.
  *
  * CLI agents (Claude Code, Codex, Gemini CLI and others) have a documented non-interactive
  * mode: given a task, they do it in a folder and print the result. The scan finds each one
@@ -7,8 +7,8 @@
  * version without them is never run with guessed arguments.
  *
  * MCP apps (Claude Desktop, Cursor, Windsurf, VS Code, Antigravity, LM Studio) can't be
- * given a task from outside, but they can call THE-VEL as an MCP server and pull tasks; this
- * is where each keeps its MCP settings, so THE-VEL can add itself to all of them at once.
+ * given a task from outside, but they can call Harness-Studio as an MCP server and pull tasks; this
+ * is where each keeps its MCP settings, so Harness-Studio can add itself to all of them at once.
  */
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -34,7 +34,7 @@ export class AccessNotRestrictable extends Error {
   }
 }
 
-/** How much an agent may do, from the THE-VEL session's own mode. */
+/** How much an agent may do, from the Harness-Studio session's own mode. */
 export type AgentAccess = "read" | "edit" | "full";
 
 export interface CliAgentDef {
@@ -54,7 +54,8 @@ export interface CliAgentDef {
   /** Its catalog entry: where it comes from, for the record. */
   catalog?: { repo: string; install: string | null };
   /** `file`: a different program that serves it over ACP (an installed adapter, from the ACP registry). */
-  acp?: { args: string[]; helpArgs: string[]; requires: string[]; file?: string; /** Older spellings of the same flag, tried in order when the help doesn't list `requires` (a version's help is the judge, never a fixed flag). */ alt?: Array<{ args: string[]; requires: string[] }> };
+  /** `ownFolder`: its option for another settings folder. A session of Harness-Studio's gets an empty one, so the MCP servers of the user's own set-up are not started with it. */
+  acp?: { args: string[]; helpArgs: string[]; requires: string[]; file?: string; ownFolder?: string; /** Older spellings of the same flag, tried in order when the help doesn't list `requires` (a version's help is the judge, never a fixed flag). */ alt?: Array<{ args: string[]; requires: string[] }> };
   /** Speaks only ACP (an adapter such as claude-code-acp): no one-shot mode. */
   acpOnly?: boolean;
   /** Where its installer puts it when that isn't on PATH, relative to the home folder. */
@@ -166,7 +167,23 @@ export const CLI_AGENTS: CliAgentDef[] = [
     // --yes-always also accepts "run this shell command?": never at read; at edit only with its own switch that stops it suggesting shell commands (F7).
     args: (prompt, access, help) => {
       if (access === "edit" && !has(help, "--no-suggest-shell-commands")) throw new AccessNotRestrictable("Aider", access);
-      return ["--message", prompt, ...(access === "read" ? [] : ["--yes-always"]), ...(has(help, "--no-auto-commits") ? ["--no-auto-commits"] : []), ...(access !== "full" && has(help, "--no-suggest-shell-commands") ? ["--no-suggest-shell-commands"] : []), ...(access === "read" && has(help, "--dry-run") ? ["--dry-run"] : [])];
+      return [
+        "--message", prompt,
+        ...(access === "read" ? [] : ["--yes-always"]),
+        ...(has(help, "--no-auto-commits") ? ["--no-auto-commits"] : []),
+        ...(access !== "full" && has(help, "--no-suggest-shell-commands") ? ["--no-suggest-shell-commands"] : []),
+        ...(access === "read" && has(help, "--dry-run") ? ["--dry-run"] : []),
+        ...(has(help, "--no-fancy-input") ? ["--no-fancy-input"] : []),
+        ...(has(help, "--no-pretty") ? ["--no-pretty"] : []),
+        ...(has(help, "--no-show-release-notes") ? ["--no-show-release-notes"] : []),
+        ...(has(help, "--no-show-model-warnings") ? ["--no-show-model-warnings"] : []),
+        ...(has(help, "--no-detect-urls") ? ["--no-detect-urls"] : []),
+        ...(has(help, "--no-gitignore") ? ["--no-gitignore"] : []),
+        ...(has(help, "--no-git") ? ["--no-git"] : []),
+        ...(has(help, "--no-browser") ? ["--no-browser"] : []),
+        ...(has(help, "--no-check-update") ? ["--no-check-update"] : []),
+        ...(has(help, "--no-analytics") ? ["--no-analytics"] : []),
+      ];
     },
   },
   {
@@ -220,7 +237,9 @@ export const CLI_AGENTS: CliAgentDef[] = [
     args: (prompt, access) => ["-p", prompt, "--output-format", "text", "--mode", access === "read" ? "plan" : access === "full" ? "auto" : "accept-edits", ...(access === "full" ? ["--dangerously-skip-permissions"] : [])],
     // `agy acp --help`: "Start the Agent Client Protocol (ACP) stdio server". One live session per
     // chat instead of a fresh agy per step (router/acp-brain.ts).
-    acp: { args: ["acp"], helpArgs: ["acp", "--help"], requires: ["Agent Client Protocol"] },
+    // With the user's own folder one session started 51 programs (16 MCP servers, each with its cmd, npx and node) and with an empty
+    // one, 1 (measured 2026-12-23). The sign-in is not kept in that folder, so it still holds.
+    acp: { args: ["acp"], helpArgs: ["acp", "--help"], requires: ["Agent Client Protocol"], ownFolder: "--gemini-dir" },
   },
   {
     // Freebuff 0.2.36 is interactive only: its --help lists login, doctor, --continue and --cwd,
@@ -251,14 +270,14 @@ export interface FoundCliAgent {
   offPath?: boolean;
   /** It can run as a live ACP session. */
   acp: boolean;
-  /** Its help text lists the flags THE-VEL needs. */
+  /** Its help text lists the flags Harness-Studio needs. */
   ready: boolean;
   /** Why not, when it isn't. */
   problem?: string;
 }
 
 /**
- * Every program on PATH, read once (per PATH value) instead of one `where.exe` per name: THE-VEL now
+ * Every program on PATH, read once (per PATH value) instead of one `where.exe` per name: Harness-Studio now
  * looks up ~170 names (its catalog and the ACP registry), and a process each took most of a minute.
  * Same order as Windows: the first PATH folder that has the name wins, and in a folder, PATHEXT's
  * order (.COM, .EXE, .BAT, .CMD); a name with no executable extension is skipped on Windows.
@@ -324,7 +343,7 @@ export const cachedHelp = (agentId: string): string => helpCache.get(agentId) ??
 
 /**
  * An agent's help text, read once per program version: kept on disk keyed by the file, its size
- * and its modified time, so THE-VEL's start doesn't run every agent's --help again (that took 38 s
+ * and its modified time, so Harness-Studio's start doesn't run every agent's --help again (that took 38 s
  * for ten agents, one after another, on 2026-11-09). An updated agent changes its file, so its help
  * is read again.
  */
@@ -338,6 +357,14 @@ function helpKey(file: string, args: string[]): string | null {
   } catch {
     return null;
   }
+}
+
+/** The no-browser guard on a filtered environment: BROWSER plus the Node preload (quiet-processes.ts). */
+function withNoBrowser(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  env.BROWSER = NO_BROWSER;
+  const nodeOptions = withNoOpen(env["NODE_OPTIONS"]);
+  if (nodeOptions !== undefined) env["NODE_OPTIONS"] = nodeOptions;
+  return env;
 }
 
 async function helpOf(file: string, args: string[]): Promise<string> {
@@ -355,7 +382,9 @@ async function helpOf(file: string, args: string[]): Promise<string> {
   }
   let text: string;
   // Reading help needs no keys: the base variables plus the program's own vendor's (security plan F10).
-  const env = filteredEnv(process.env, file);
+  // The browser guard goes on too: a probe must never open a page, even for an agent whose help screen
+  // shows a first-run menu (filteredEnv keeps only the base set, so BROWSER/NODE_OPTIONS must be re-added).
+  const env = withNoBrowser(filteredEnv(process.env, file));
   try {
     const { stdout, stderr } = isShim(file)
       ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: 15_000, windowsHide: true, env, shell: process.env.ComSpec ?? "cmd.exe" } as never)
@@ -555,7 +584,7 @@ export function discoverUnknownAgents(pathVar = process.env.PATH ?? process.env.
  * added, with whatever one-shot ways its own --help shows. Nothing is downloaded.
  */
 /**
- * Every agent in THE-VEL's catalog (123 agents, cli-catalog.json) whose binary is installed: added
+ * Every agent in Harness-Studio's catalog (123 agents, cli-catalog.json) whose binary is installed: added
  * with the connection templates its own README documents, merged with what its --help shows. A
  * known agent gets the catalog's MCP-server command and repo. The help must look like that agent.
  */
@@ -677,6 +706,15 @@ export async function findCliAgents(): Promise<FoundCliAgent[]> {
   return results.filter((r): r is FoundCliAgent => r !== null);
 }
 
+/** The option for a settings folder of Harness-Studio's own, when the agent has one and this version's help still lists it. */
+async function ownFolderArgs(def: CliAgentDef, file: string): Promise<string[]> {
+  const flag = def.acp?.ownFolder;
+  if (flag === undefined || !listsFlag(await helpOf(file, def.acp!.helpArgs), flag)) return [];
+  const folder = path.join(os.homedir(), ".harness", "agent-folders", def.id);
+  fs.mkdirSync(folder, { recursive: true });
+  return [flag + "=" + folder];
+}
+
 /** How to start an agent as an ACP server. */
 export async function acpCommand(agentId: string): Promise<{ file: string; args: string[]; shell: boolean }> {
   const def = CLI_AGENTS.find((d) => d.id === agentId);
@@ -689,8 +727,9 @@ export async function acpCommand(agentId: string): Promise<{ file: string; args:
     // An npm `.cmd` shim is run as the program it starts (`node <script> ...`): no cmd.exe in between, so no
     // quoting, no shell start-up and no `spawn EINVAL` (Node refuses to start a .cmd without a shell).
     const unwrapped = unwrapShim(file);
-    if (unwrapped !== null) return { file: unwrapped.command, args: [...unwrapped.prefix, ...def.acp.args], shell: false };
-    return { file, args: def.acp.args, shell: isShim(file) };
+    const args = [...def.acp.args, ...(await ownFolderArgs(def, file))];
+    if (unwrapped !== null) return { file: unwrapped.command, args: [...unwrapped.prefix, ...args], shell: false };
+    return { file, args, shell: isShim(file) };
   }
   throw new Error(def.name + " isn't installed or isn't on PATH.");
 }
@@ -702,24 +741,24 @@ export function agentEnv(agentId?: string, cwd?: string): NodeJS.ProcessEnv {
   // A hidden terminal (pty-agent.ts) sets its own TERM.
   // Not the whole environment (security plan F10): the base variables any program needs plus the variables this agent's vendor
   // documents (connectors/agent-env.ts). Another vendor's provider keys, GITHUB_TOKEN, cloud keys and HARNESS_*/npm_* stay out.
-  const env = filteredEnv(process.env, agentId);
-  // No agent THE-VEL runs may open the user's browser: Aider, told to answer yes to everything,
+  const env = withNoBrowser(filteredEnv(process.env, agentId));
+  // No agent Harness-Studio runs may open the user's browser: Aider, told to answer yes to everything,
   // accepted its own "Login to OpenRouter?" offer and opened openrouter.ai on every connection
   // test. BROWSER is the standard setting (Python's webbrowser, xdg-open, many CLIs); it is set
   // to a command that succeeds and does nothing, so no real browser is tried after it.
-  env.BROWSER = NO_BROWSER;
-  const nodeOptions = withNoOpen(env["NODE_OPTIONS"]);
-  if (nodeOptions !== undefined) env["NODE_OPTIONS"] = nodeOptions;
   const lean = agentId === undefined ? null : leanConfig(agentId, cwd ?? process.cwd());
   return lean === null ? env : { ...env, ...lean };
 }
 
-/** The MCP servers an OpenCode config file lists, read leniently (it may have comments). */
-function opencodeMcpNames(file: string): string[] {
+/** The MCP servers an OpenCode config file lists (name and kind), read leniently (it may have comments); version 2 keeps them under "servers". */
+function opencodeMcpNames(file: string): Array<[name: string, remote: boolean]> {
   try {
     const text = fs.readFileSync(file, "utf-8").replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     const doc = JSON.parse(text) as { mcp?: Record<string, unknown> };
-    return Object.keys(doc.mcp ?? {});
+    const { servers, timeout: _timeout, ...direct } = doc.mcp ?? {};
+    const isEntry = (v: unknown): v is { type?: string } => typeof v === "object" && v !== null;
+    const nested = isEntry(servers) && !("type" in servers) ? servers : {};
+    return Object.entries<unknown>({ ...direct, ...nested }).filter((e): e is [string, { type?: string }] => isEntry(e[1])).map(([name, v]) => [name, v.type === "remote"]);
   } catch {
     return [];
   }
@@ -734,6 +773,43 @@ function opencodeMcpNames(file: string): string[] {
  */
 export function leanConfig(agentId: string, cwd: string): Record<string, string> | null {
   if (agentId !== "opencode") return null;
+  const mcp = opencodeMcpOff(cwd);
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...(mcp !== null ? { mcp } : {}), agent: { [OPENCODE_BRAIN_AGENT]: opencodeBrainAgent() } }) };
+}
+
+/**
+ * The same through the command line. Codex: its plugins and the user's MCP servers, each of which starts programs of its own on every
+ * run (twenty for one short question, measured 2026-12-23), stay off; a server is named only when the user's file defines it, because
+ * Codex refuses a setting for one it does not know.
+ */
+export function leanArgs(agentId: string, help: string, file = path.join(process.env.CODEX_HOME ?? path.join(home(), ".codex"), "config.toml")): string[] {
+  if (agentId !== "codex" || !listsFlag(help, "--disable") || !listsFlag(help, "--config")) return [];
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf-8");
+  } catch { /* no settings of its own */ }
+  const names = new Set([...text.matchAll(/^\s*\[mcp_servers\.([\w-]+)\]/gm)].map((m) => m[1]!));
+  return ["--disable", "plugins", ...[...names].flatMap((n) => ["-c", "mcp_servers." + n + ".enabled=false"])];
+}
+
+/**
+ * The same for the desktop app of a product, when Harness-Studio starts it: with 16 local MCP servers in the user's OpenCode config,
+ * opening the app started about a hundred programs (each server's npx, cmd and node), some with a terminal window of their own.
+ * A copy the user opens is not touched.
+ */
+export function leanDesktopEnv(cli: string | undefined): Record<string, string> {
+  if (cli !== "opencode") return {};
+  const mcp = opencodeMcpOff(home());
+  return mcp === null ? {} : { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp }) };
+}
+
+/**
+ * Every MCP server the user's OpenCode files list, switched off; null when there is none. Each entry is complete: version 1 merges it
+ * into the user's, but version 2 replaces the user's by it and drops one that has no type and command (so `{enabled: false}` alone
+ * switched nothing off there, and opening the app started 231 programs). The stand-in command and address are never used.
+ */
+type McpOff = { type: "local"; command: string[]; enabled: false } | { type: "remote"; url: string; enabled: false };
+function opencodeMcpOff(cwd: string): Record<string, McpOff> | null {
   const files = [
     path.join(home(), ".config", "opencode", "opencode.json"),
     path.join(home(), ".config", "opencode", "opencode.jsonc"),
@@ -742,17 +818,12 @@ export function leanConfig(agentId: string, cwd: string): Record<string, string>
     path.join(cwd, ".opencode", "opencode.json"),
     path.join(cwd, ".opencode", "opencode.jsonc"),
   ];
-  const names = [...new Set(files.flatMap(opencodeMcpNames))];
-  return {
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      ...(names.length > 0 ? { mcp: Object.fromEntries(names.map((n) => [n, { enabled: false }])) } : {}),
-      agent: { [OPENCODE_BRAIN_AGENT]: opencodeBrainAgent() },
-    }),
-  };
+  const found = new Map(files.flatMap(opencodeMcpNames));
+  return found.size === 0 ? null : Object.fromEntries([...found].map(([name, remote]): [string, McpOff] => [name, remote ? { type: "remote", url: "http://127.0.0.1:9", enabled: false } : { type: "local", command: ["off"], enabled: false }]));
 }
 
 /**
- * The OpenCode agent THE-VEL's ACP brain mode selects instead of "plan" (defect D-1, 2026-11-24). OpenCode's
+ * The OpenCode agent Harness-Studio's ACP brain mode selects instead of "plan" (defect D-1, 2026-11-24). OpenCode's
  * plan mode injects "plan mode is active, do not edit, ask the user to approve", so models answered "plan only,
  * approve and I'll apply it" instead of emitting <tool_call>s. This agent has no plan reminder and a prompt that says
  * the model has no tools (the ACP client refuses any change it attempts).
@@ -762,10 +833,10 @@ export function opencodeBrainAgent(): Record<string, unknown> {
   // `ask`, not `deny`, for the tools that change things: with a deny list OpenCode 1.19.5 never answered (90 s, no
   // events), and with no list at all the agent edited files itself without asking (real-apps run, 2026-11-25:
   // "Ran node --test: both tests pass", no harness write). `ask` makes it request permission, and the ACP client
-  // refuses every non-read request (acp-brain.ts SAFE_KINDS), so THE-VEL's own tools do the work.
+  // refuses every non-read request (acp-brain.ts SAFE_KINDS), so Harness-Studio's own tools do the work.
   return {
     mode: "primary",
-    description: "THE-VEL brain: answers with text and <tool_call> blocks only; THE-VEL runs every tool",
+    description: "Harness-Studio brain: answers with text and <tool_call> blocks only; Harness-Studio runs every tool",
     prompt: "You are the reasoning part of a coding harness. You have no tools of your own: never call a tool and never ask the user for approval. Follow the task message exactly and reply with the <tool_call> blocks or the final answer it asks for.",
     permission: { edit: "ask", bash: "ask", webfetch: "ask", task: "ask" },
   };
@@ -798,7 +869,9 @@ export async function runCliAgent(agentId: string, task: string, cwd: string, ac
   const relative = path.relative(cwd, taskFile).replace(/\\/g, "/");
   const prompt = "Do the task described in the file " + relative + " in this folder. Read that file first. When done, reply with what you did and what you found";
   const args = [...def.args(prompt, access, help), ...(model !== undefined && def.modelArgs !== undefined ? def.modelArgs(model) : [])];
-  if (args.some((a) => /["%&|<>^!\r\n\0]/.test(a))) throw new Error("Refusing to pass shell characters to " + def.name);
+  // Shell metacharacters matter only when the command goes through cmd (a .cmd/.bat shim); a program started
+  // directly receives its arguments as they are. Control characters are refused either way.
+  if (args.some((a) => /[\r\n\0]/.test(a)) || (isShim(file) && args.some((a) => /["%&|<>^!]/.test(a)))) throw new Error("Refusing to pass shell characters to " + def.name);
   assertFreshSession(agentId, args);
   assertNoDangerousFlag(args, access, opts.fullConsent ?? false);
 
@@ -888,7 +961,7 @@ export function mcpAppConnected(app: McpAppDef): boolean {
   }
 }
 
-/** Adds THE-VEL to one app's MCP settings, keeping a copy of the file as it was. */
+/** Adds Harness-Studio to one app's MCP settings, keeping a copy of the file as it was. */
 export function connectMcpApp(app: McpAppDef, entry: { command: string; args: string[] }): string {
   const file = app.file();
   let doc: Record<string, unknown> = {};
@@ -897,7 +970,7 @@ export function connectMcpApp(app: McpAppDef, entry: { command: string; args: st
     try {
       doc = text.trim() === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
     } catch {
-      throw new Error(app.name + "'s settings aren't plain JSON, so THE-VEL won't change them: " + file);
+      throw new Error(app.name + "'s settings aren't plain JSON, so Harness-Studio won't change them: " + file);
     }
     fs.copyFileSync(file, file + ".before-the-vel.bak");
   }

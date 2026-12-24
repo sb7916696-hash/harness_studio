@@ -2,7 +2,7 @@
  * OpenCode reached through its own local server (`opencode serve`), ladder step "LOCAL-HTTP".
  *
  * Why the server and not `opencode run`: each request can switch every OpenCode tool off (so the
- * agent is only a brain and cannot touch the project), take THE-VEL's system prompt, and comes back
+ * agent is only a brain and cannot touch the project), take Harness-Studio's system prompt, and comes back
  * with structured facts: the model that really answered (`info.modelID` / `providerID`), token
  * counts (`info.tokens`), and a structured error (`info.error`: APIError with statusCode and
  * response headers, ProviderAuthError…).
@@ -45,7 +45,7 @@ export function providerAndModel(modelId: string): { providerID: string; modelID
 
 const providerAndModelNames = (id: string): { modelId: string; providerId: string } => ({ modelId: providerAndModel(id).modelID, providerId: providerAndModel(id).providerID });
 
-/** The one OpenCode server THE-VEL runs, started on first use. */
+/** The one OpenCode server Harness-Studio runs, started on first use. */
 class OpenCodeServer {
   private base: Promise<string> | null = null;
   private child: ChildProcess | null = null;
@@ -114,7 +114,7 @@ class OpenCodeServer {
 /**
  * The environment OpenCode's server starts with: the user's own (its login), their MCP servers
  * switched off for this run, and the sandbox's config file (OPENCODE_CONFIG: nothing shared, no
- * auto-update). OpenCode's config and sessions are never written by THE-VEL.
+ * auto-update). OpenCode's config and sessions are never written by Harness-Studio.
  */
 export function openCodeServerEnv(sandbox: RunSandbox): NodeJS.ProcessEnv {
   return { ...agentEnv("opencode"), ...sandbox.env() };
@@ -172,9 +172,9 @@ export function json<T>(url: string, init: { method?: string; headers?: Record<s
 }
 
 /**
- * One prompt to OpenCode as a brain: its tools off, THE-VEL's system prompt, sent async and read
+ * One prompt to OpenCode as a brain: its tools off, Harness-Studio's system prompt, sent async and read
  * back from the session (result or structured error). The session is deleted afterwards so the
- * user's OpenCode history isn't filled with THE-VEL's calls.
+ * user's OpenCode history isn't filled with Harness-Studio's calls.
  */
 export async function askOpenCode(opts: { taskId?: string; modelId: string; system: string; text: string; directory: string; structured: boolean; signal: AbortSignal; timeoutMs?: number; onProgress?: (chars: number) => void; /** Tests: a stand-in server's address, and shorter waits. */ base?: string; pollMs?: number; idleMs?: number }): Promise<OpenCodeReply> {
   const base = opts.base ?? (await openCodeServer.url());
@@ -184,7 +184,7 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
   // A NEW session for this call only (never the user's): its id goes in the call's record, and the
   // title carries the sandbox id so a leftover one is recognisable.
   const sandbox = createRunSandbox({ taskId: opts.taskId ?? crypto.randomUUID(), agentId: "opencode" });
-  const ses = await json<{ id: string }>(base + "/session" + q, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "THE-VEL call " + sandbox.id }) }).catch((e: unknown) => {
+  const ses = await json<{ id: string }>(base + "/session" + q, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Harness-Studio call " + sandbox.id }) }).catch((e: unknown) => {
     sandbox.dispose();
     throw e;
   });
@@ -249,21 +249,21 @@ export async function askOpenCode(opts: { taskId?: string; modelId: string; syst
     }
     return { modelId: null, providerId: null, text: "", structured: null, tokens: null, error: { name: "Timeout", message: opts.signal.aborted ? "stopped" : "no answer within " + Math.round((opts.timeoutMs ?? 300_000) / 1000) + " s" }, messageId: null };
   } finally {
-    // OpenCode keeps retrying a failed call; stop it, then remove THE-VEL's session.
+    // OpenCode keeps retrying a failed call; stop it, then remove Harness-Studio's session.
     await json(base + "/session/" + ses.id + "/abort" + q, { method: "POST", ms: 5_000 }).catch(() => undefined);
     await json(base + "/session/" + ses.id + q, { method: "DELETE", ms: 5_000 }).catch(() => undefined);
     sandbox.dispose();
   }
 }
 
-/** Error name → the kind THE-VEL's availability check reads (with the status code it carries). */
+/** Error name → the kind Harness-Studio's availability check reads (with the status code it carries). */
 function kindOf(name: string): string {
   if (name === "ProviderAuthError") return "auth";
   if (name === "Timeout") return "network";
   return "invalid_request";
 }
 
-/** One step of OpenCode as a model through its server, as provider events THE-VEL's loop understands. */
+/** One step of OpenCode as a model through its server, as provider events Harness-Studio's loop understands. */
 export async function* openCodeServerStream(modelId: string, req: HarnessModelRequest, cwd: string, signal: AbortSignal, structured: boolean, ask: typeof askOpenCode = askOpenCode, progressEveryMs = 10_000): AsyncGenerator<ProviderEvent> {
   let chars = 0;
   let settled = false;

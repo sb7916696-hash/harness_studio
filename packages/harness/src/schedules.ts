@@ -1,7 +1,7 @@
 /**
  * Scheduled tasks: when to run a prompt, and the saved list. Schedules read as
  * `every 30m`, `every 2h`, `daily 09:00`, or a five-field cron line. They run while
- * THE-VEL is open; a task that came due while it was closed runs once on the next start.
+ * Harness-Studio is open; a task that came due while it was closed runs once on the next start.
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";

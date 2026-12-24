@@ -145,7 +145,7 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
     expect(events.at(-1)).toMatchObject({ type: "finish", reason: "tool_use" });
     const sent = fx.events.filter((e) => e.type === "sent").map((e) => String(e.text));
     expect(sent.length).toBe(2);
-    expect(sent[1]).toContain("You are the brain inside THE-VEL");
+    expect(sent[1]).toContain("You are the brain inside Harness-Studio");
     // The clipboard the user had is still there (the value pattern took the text; no paste needed).
     expect(ps("Get-Clipboard")).toBe("clipboard-before-test");
     fx.setReply((p) => (/exactly one word: PONG/i.test(p) ? "PONG" : "Fixture reply: ok"));
@@ -197,13 +197,13 @@ describe.skipIf(!REAL)("the Windows UI Automation driver against a fixture chatb
     expect(fx.events.length).toBe(before);
   }, 120_000);
 
-  it("refuses a window of the process chain that runs THE-VEL, and asks the real chain from the OS", async () => {
+  it("refuses a window of the process chain that runs Harness-Studio, and asks the real chain from the OS", async () => {
     const r = await rig("", { hostChain: async () => [{ pid: process.pid, exe: "node.exe" }, { pid: pidsOf(main.edge)[0]!, exe: "somehost.exe" }] });
     r.manager.setAllowed("fixture-chat", true);
     const before = fx.events.length;
     const result = await r.manager.connect("fixture-chat");
     expect(result.ok).toBe(false);
-    expect(result.reason).toMatch(/process chain that runs THE-VEL/);
+    expect(result.reason).toMatch(/process chain that runs Harness-Studio/);
     expect(fx.events.length).toBe(before);
     r.edge.kill();
     const chain = await main.driver.ancestors(process.pid);

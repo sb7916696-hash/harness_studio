@@ -34,6 +34,7 @@ import { assertConfirmed } from "../middleware/auth.js";
 import { isLoopbackHost } from "../openclaw/config.js";
 import { isRecord } from "../settings.js";
 import { RouterAdapter } from "../router/index.js";
+import { hasProviderKey, providerKeyIds } from "../vault/vault.js";
 
 const ProviderParams = z.object({ id: z.string().min(1) });
 
@@ -97,7 +98,7 @@ const isFreeModel = (m: ModelInfo): boolean =>
   (m.inputCostPerMTok === 0 && m.outputCostPerMTok === 0) || /\(free\)|:free\b|-free\b/i.test((m.displayName ?? "") + " " + m.id);
 
 /**
- * The models THE-VEL can call itself, for the router (router/models.ts ModelSource): every configured provider's live list
+ * The models Harness-Studio can call itself, for the router (router/models.ts ModelSource): every configured provider's live list
  * (a stored key, or a keyless local one) and the user's custom profiles. Free, local and tool support are read off the models.
  */
 export function directModelSource(ctx: ServerContext): NonNullable<Parameters<ServerContext["modelRouter"]["setSource"]>[0]> {
@@ -107,7 +108,7 @@ export function directModelSource(ctx: ServerContext): NonNullable<Parameters<Se
   return {
     direct: async () => {
       const entries = await ctx.vault.list();
-      const has = (keyId: string) => entries.some((e) => e.keyId === keyId);
+      const has = (keyId: string) => hasProviderKey(entries.map((e) => e.keyId), keyId);
       const auth = ctx.vault.authContext();
       const native = await Promise.all(ctx.registry.list().map(async (adapter) => {
         const id = String(adapter.id);
@@ -139,8 +140,13 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
   ctx.modelRouter.setSource(directModelSource(ctx));
   app.get("/api/providers", async (_request, reply) => {
     const entries = await ctx.vault.list();
-    const hintFor = (keyId: string): string | null =>
-      entries.find((e) => e.keyId === keyId)?.hint ?? null;
+    const hintFor = (keyId: string): string | null => {
+      for (const id of providerKeyIds(keyId)) {
+        const found = entries.find((e) => e.keyId === id);
+        if (found !== undefined) return found.hint ?? null;
+      }
+      return null;
+    };
 
     const providers: Array<{
       id: string;

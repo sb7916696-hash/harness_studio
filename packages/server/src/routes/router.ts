@@ -1,31 +1,62 @@
 /**
  * Settings → Universal Router: the router (what each level would pick, recent decisions,
  * resting models), the CLI agents on this computer and how each is reached, their models, the
- * thinking level and benchmark file, and the endpoints THE-VEL's MCP bridge calls for agents
+ * thinking level and benchmark file, and the endpoints Harness-Studio's MCP bridge calls for agents
  * that work as MCP workers.
  */
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBodySchema, RouterViewSchema, type RouterView } from "@harness-studio/shared";
-import { automaticConnections, rememberUserCommand, type ServerContext } from "../context.js";
+import { automaticConnections, loadCustomProfiles, rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
 import { APP_REGISTRY, lastAgents, scanDesktopApps, testCliAgent, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource, VERDICTS_FILE } from "../router/desktop/index.js";
 import { brainPick } from "../router/desktop/brain-choice.js";
+import { mirageEyes } from "../router/desktop/vlm-eyes.js";
+import { DesktopCalls, runDesktopCall, type DesktopCall } from "../router/desktop/desktop-tool.js";
+import { DesktopRunError } from "../router/desktop/calibrate.js";
 import { judgePrograms } from "../router/desktop/discovered.js";
 import { LEVEL_TABLE, LEVELS, levelResolver, type Level } from "../router/levels.js";
 import { explainCandidate, rankWithExplanation, selectForTask } from "../router/ranking.js";
 import { analyzeTask } from "../router/task-analysis.js";
 import { buildTaskPrompt } from "../router/prompt-builder.js";
 import { estimateUsage } from "../router/quota-policy.js";
+import { detectBrainKey } from "../router/brain-key.js";
+import { OpenAICompatAdapter, type ProviderAdapter, type ProviderId } from "@harness-studio/providers";
 import { badRequest, notFound, parseBody, parseParams, parseQuery, sendParsed } from "../errors.js";
 
 /** Proof from this session's connection tests, by app or agent id. */
 const handshakes = new Map<string, Handshake>();
-/** Executables or folders the user pointed the scan at, kept for this run of THE-VEL. */
+/** Executables or folders the user pointed the scan at; kept in the data folder so they survive a restart. */
 const addedPaths: string[] = [];
+/** Where the paths the user added are kept. */
+const ADDED_FILE = "added-app-paths.json";
+let addedLoaded = false;
+
+function loadAddedPaths(dataDir: string): void {
+  if (addedLoaded) return;
+  addedLoaded = true;
+  try {
+    const doc: unknown = JSON.parse(fs.readFileSync(path.join(dataDir, ADDED_FILE), "utf-8"));
+    if (!Array.isArray(doc)) return;
+    for (const entry of doc) if (typeof entry === "string" && !addedPaths.includes(entry)) addedPaths.push(entry);
+  } catch {
+    // Nothing saved yet, or not readable: the scan simply has no added paths.
+  }
+}
+
+function saveAddedPaths(dataDir: string): void {
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, ADDED_FILE), JSON.stringify(addedPaths, null, 2));
+  } catch {
+    // Kept for this run even when it cannot be written.
+  }
+}
+
 const testing = new Set<string>();
 /** The apps (every kind) the last scan found. */
 export function scannedApps(): DiscoveredApp[] {
@@ -38,10 +69,55 @@ export function scannedAgents(): FoundCliAgent[] {
 
 const scan = { running: false, step: "Not scanned yet", done: 0, total: 0, finishedAt: null as number | null, apps: [] as DiscoveredApp[], agents: [] as FoundCliAgent[] };
 
-/** Finds the CLI agents on this machine and how each can be reached. Runs at start and when asked. */
+/**
+ * The last scan kept on disk (in the data folder), so a restart or another background pass reads the machine again
+ * only when the saved result is older than this, or when the user asks for a fresh scan. A full scan starts programs,
+ * reads the registry and lists processes: it is not something to repeat every few minutes.
+ */
+const SCAN_CACHE_FILE = "scan-cache.json";
+const SCAN_CACHE_TTL_MS = 3 * 60 * 60_000;
+function loadScanCache(dataDir: string): { at: number; apps: DiscoveredApp[]; agents: FoundCliAgent[] } | null {
+  if (process.env.VITEST !== undefined) return null;
+  try {
+    const doc = JSON.parse(fs.readFileSync(path.join(dataDir, SCAN_CACHE_FILE), "utf8")) as { at?: unknown; apps?: unknown; agents?: unknown };
+    if (typeof doc.at !== "number" || !Array.isArray(doc.apps) || !Array.isArray(doc.agents)) return null;
+    if (Date.now() - doc.at > SCAN_CACHE_TTL_MS) return null;
+    // A program that was moved or removed since (an update can change its folder): looked for again.
+    if ((doc.apps as DiscoveredApp[]).some((a) => a.path != null && path.isAbsolute(a.path) && !fs.existsSync(a.path))) return null;
+    return { at: doc.at, apps: doc.apps as DiscoveredApp[], agents: doc.agents as FoundCliAgent[] };
+  } catch {
+    return null;
+  }
+}
+function saveScanCache(dataDir: string, apps: DiscoveredApp[], agents: FoundCliAgent[]): void {
+  if (process.env.VITEST !== undefined) return;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const file = path.join(dataDir, SCAN_CACHE_FILE);
+    const tmp = file + "." + process.pid + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify({ at: Date.now(), apps, agents }));
+    fs.renameSync(tmp, file);
+  } catch {
+    // The scan stays usable for this run even when the cache cannot be written.
+  }
+}
+
+/** Finds the CLI agents on this machine and how each can be reached. Runs at start (reusing a fresh saved scan) and when asked. */
 let scanning: Promise<void> = Promise.resolve();
-export function startScan(ctx: Omit<ServerContext, "app">): Promise<void> {
+export function startScan(ctx: Omit<ServerContext, "app">, opts: { force?: boolean } = {}): Promise<void> {
   if (scan.running) return scanning;
+  loadAddedPaths(ctx.dataDir);
+  if (opts.force !== true) {
+    const cached = loadScanCache(ctx.dataDir);
+    if (cached !== null) {
+      scan.apps = cached.apps;
+      scan.agents = cached.agents;
+      scan.step = "Done";
+      scan.done = scan.total;
+      scan.finishedAt = cached.at;
+      return Promise.resolve();
+    }
+  }
   scan.running = true;
   scanning = (async () => {
     try {
@@ -51,6 +127,7 @@ export function startScan(ctx: Omit<ServerContext, "app">): Promise<void> {
         scan.total = p.total + 1;
       }, { handshakes, extraPaths: addedPaths });
       scan.agents = lastAgents;
+      saveScanCache(ctx.dataDir, scan.apps, scan.agents);
       scan.step = "Done";
       // Unknown programs that look like AI apps: the local model says which are chat apps. In the background; asked once each,
       // and again at a later scan while the model is not up. Tests never ask it.
@@ -118,6 +195,9 @@ function desktopConnectabilityOf(ctx: ServerContext, app: { id: string }): { con
 function view(ctx: ServerContext): RouterView {
   return {
     thinking: ctx.routerSettings.thinking,
+    brainProvider: ctx.routerSettings.brainProvider,
+    brainLocked: ctx.routerSettings.brainProvider === null,
+    desktopOnly: ctx.routerSettings.desktopOnly,
     harnessOwnedWrites: ctx.routerSettings.harnessOwnedWrites,
     directAccess: ctx.routerSettings.directAccess,
     consentHighRiskApproval: ctx.routerSettings.highRiskApprovalConsent,
@@ -169,12 +249,12 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   const desktopView = () => ({
     platform: ctx.desktop.driver.supported(),
     consent: ctx.desktop.consent,
-    consentText: "On by default and nothing asks you: THE-VEL may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
+    consentText: "On by default and nothing asks you: Harness-Studio may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
     apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) } })),
   });
   const desktopApp = (request: { params: unknown }) => {
     const { id } = parseParams(z.object({ id: z.string().min(1).max(80) }), request.params);
-    if (ctx.desktop.app(id) === undefined) throw notFound("Not a desktop app THE-VEL knows: " + id);
+    if (ctx.desktop.app(id) === undefined) throw notFound("Not a desktop app Harness-Studio knows: " + id);
     return id;
   };
   app.get("/api/router/desktop", async (_request, reply) => reply.send(desktopView()));
@@ -216,6 +296,47 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     return reply.send({ removed: ctx.desktop.removeProfile(id), ...desktopView() });
   });
 
+  // ---- Desktop programs for an outside agent (openclaw-plugin/desktop-apps): the same calls as the harness's own Desktop tool. ----
+  app.post("/api/desktop-tools/:call", async (request, reply) => {
+    const { call } = parseParams(z.object({ call: z.enum(Object.keys(DesktopCalls) as [DesktopCall, ...DesktopCall[]]) }), request.params);
+    const input = parseBody(DesktopCalls[call] as z.ZodType, request.body ?? {});
+    const gone = new AbortController();
+    reply.raw.once("close", () => { if (!reply.raw.writableFinished) gone.abort(); });
+    try {
+      return await reply.send({ ok: true, result: await runDesktopCall(ctx.desktopOperator, call, input, gone.signal) });
+    } catch (e) {
+      // A refusal is an answer for the agent to read, not a fault of the server.
+      if (e instanceof DesktopRunError) return reply.send({ ok: false, code: e.code, error: e.message });
+      throw e;
+    }
+  });
+
+  // ---- Mirage eyes: the local vision model's status, and a look at the window in front. ----
+  app.get("/api/desktop/eyes", async (_request, reply) => reply.send(await mirageEyes().status()));
+  app.post("/api/desktop/eyes/look", async (request, reply) => {
+    const body = parseBody(z.object({ sections: z.array(z.string()).optional() }), request.body ?? {});
+    const driver = ctx.desktop.driver;
+    if (driver.captureWindow === undefined) throw badRequest("This driver cannot capture a window's pixels.");
+    // The window in front is the one the user means when they ask what is on screen.
+    const fg = await driver.foregroundInfo();
+    const windows = await driver.listWindows({ pids: [fg.pid] });
+    const win = windows.find((w) => w.hwnd === fg.hwnd) ?? windows.find((w) => w.visible) ?? windows[0];
+    if (win === undefined) throw badRequest("There is no window in front to look at.");
+    // The same refusal as typing: a window with a password field is never captured for the model. The driver's own
+    // snapshot already refuses one, so this also covers a window the proxy would not see.
+    const snap = await driver.snapshot(win);
+    if (snap.passwordField === true) throw badRequest("That window shows a password field, so it is not looked at.");
+    const reading = await mirageEyes().describeWindow(driver, win, body.sections ?? ["text", "objects"]);
+    return reply.send({
+      window: { hwnd: win.hwnd, pid: win.pid, title: win.title ?? null },
+      lines: reading.lines,
+      objects: reading.objects,
+      ...(reading.scene !== undefined ? { scene: reading.scene } : {}),
+      ms: reading.ms,
+      capture: reading.capture === undefined ? null : { width: reading.capture.width, height: reading.capture.height },
+    });
+  });
+
   // ---- the switch for automatic connections (Settings > Routing > Autopilot); kept in the user's settings. ----
   const autoConnectView = () => ({
     autoConnect: ctx.routerSettings.autoConnect,
@@ -234,12 +355,55 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     return reply.send(autoConnectView());
   });
 
+  // ---- the router's brain key: one key, any provider ----
+  // The user pastes one key and picks nothing. Its prefix says which providers to try first; the
+  // first provider that answers is the one the key is stored under and the one the brain uses. A key
+  // no provider accepts changes nothing, so every Routing setting stays locked.
+  const BrainKeyBody = z.object({ key: z.string().min(8).max(500), provider: z.string().min(1).max(60).optional() });
+  const brainAdapter = (provider: string): ProviderAdapter | null => {
+    const custom = loadCustomProfiles(ctx.settings)[provider];
+    if (custom !== undefined) return new OpenAICompatAdapter({ profile: custom });
+    return ctx.registry.get(provider as ProviderId) ?? null;
+  };
+  const knownProviders = (): string[] => [
+    ...Object.keys(loadCustomProfiles(ctx.settings)),
+    ...ctx.registry.list().map((adapter) => adapter.id as string),
+  ];
+  const testBrainKey = (key: string, preferred?: string) =>
+    detectBrainKey(key, {
+      known: knownProviders(),
+      ...(preferred !== undefined ? { preferred } : {}),
+      adapterFor: (id) => brainAdapter(id),
+    });
+  // The key is tried but never written here: a bad key changes nothing.
+  app.post("/api/router/brain/test", async (request, reply) => {
+    const body = parseBody(BrainKeyBody, request.body);
+    const result = await testBrainKey(body.key, body.provider);
+    return reply.send(result.ok ? { ok: true, provider: result.provider, latencyMs: result.latencyMs } : { ok: false, error: result.error });
+  });
+  // Test, store and select in one step. Nothing unlocks unless a provider answered with this key.
+  app.post("/api/router/brain", async (request, reply) => {
+    const body = parseBody(BrainKeyBody, request.body);
+    const result = await testBrainKey(body.key, body.provider);
+    if (!result.ok) throw badRequest("The key did not work: " + result.error);
+    await ctx.vault.write("provider:" + result.provider, body.key);
+    ctx.routerSettings.setBrainProvider(result.provider);
+    return sendParsed(reply, RouterViewSchema, view(ctx));
+  });
+  // Remove the brain key (the router locks again until another is given).
+  app.delete("/api/router/brain", async (_request, reply) => {
+    ctx.routerSettings.setBrainProvider(null);
+    return sendParsed(reply, RouterViewSchema, view(ctx));
+  });
+
   app.get("/api/router", async (_request, reply) => sendParsed(reply, RouterViewSchema, view(ctx)));
 
   // The prompt bar's thinking level, for every model that has one.
   app.put("/api/router", async (request, reply) => {
     const body = parseBody(RouterPutBodySchema, request.body);
     if (body.thinking !== undefined) ctx.routerSettings.setThinking(body.thinking);
+    if (body.brainProvider !== undefined) ctx.routerSettings.setBrainProvider(body.brainProvider);
+    if (body.desktopOnly !== undefined) ctx.routerSettings.setDesktopOnly(body.desktopOnly);
     if (body.harnessOwnedWrites !== undefined) ctx.routerSettings.setHarnessOwnedWrites(body.harnessOwnedWrites);
     if (body.directAccess !== undefined) ctx.routerSettings.setDirectAccess(body.directAccess.agentId, body.directAccess.allowed);
     if (body.consentHighRiskApproval !== undefined) ctx.routerSettings.setHighRiskApprovalConsent(body.consentHighRiskApproval);
@@ -263,7 +427,8 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
 
   // ---- the scan: every CLI agent here, and how it can be reached ----
   app.post("/api/router/scan", async (_request, reply) => {
-    startScan(ctx);
+    // An explicit rescan always looks at the machine again (the automatic start-up scan reuses a fresh saved one).
+    startScan(ctx, { force: true });
     return sendParsed(reply, OkResponseSchema, { ok: true });
   });
 
@@ -287,9 +452,9 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
 
   app.post("/api/router/scan/add", async (request, reply) => {
     const { path: file } = parseBody(z.object({ path: z.string().min(2).max(500) }), request.body);
-    const fs = await import("node:fs");
     if (!fs.existsSync(file)) throw badRequest("Nothing at " + file);
     if (!addedPaths.includes(file)) addedPaths.push(file);
+    saveAddedPaths(ctx.dataDir);
     startScan(ctx);
     return sendParsed(reply, OkResponseSchema, { ok: true });
   });
@@ -302,7 +467,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   };
   app.get("/api/router/pool", async (_request, reply) => sendParsed(reply, ModelPoolViewSchema, poolView()));
   app.post("/api/router/pool/refresh", async (_request, reply) => {
-    void ctx.modelPool.refresh().catch(() => undefined);
+    void ctx.modelPool.refresh(undefined, { again: true }).catch(() => undefined);
     return sendParsed(reply, OkResponseSchema, { ok: true });
   });
   app.post("/api/router/pool/test", async (request, reply) => {
@@ -349,7 +514,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   });
 
   // ---- the router ----
-  // What each level would pick now: direct models first, then CLI models THE-VEL drives.
+  // What each level would pick now: direct models first, then CLI models Harness-Studio drives.
   const routerView = async () => {
     const levels = ["easy", "medium", "hard"] as const;
     const ranked = await Promise.all(levels.map((level) => ctx.modelRouter.rank(level)));
@@ -401,7 +566,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { agentId, confirm } = parseBody(z.object({ agentId: z.string().min(1).max(80), confirm: z.boolean().optional() }), request.body);
     const found = scan.agents.find((a) => a.id === agentId);
     const known = ctx.connections.view().some((c) => c.agentId === agentId) || ctx.connections.userAdded().some((c) => c.id === agentId);
-    if (found === undefined && !known) throw notFound("Not an agent THE-VEL found or you added: " + agentId);
+    if (found === undefined && !known) throw notFound("Not an agent Harness-Studio found or you added: " + agentId);
     const text = ctx.connections.describeTest(agentId, found?.name);
     if (confirm !== true) return reply.send({ needsConfirmation: true, text });
     const version = ctx.modelPool.view().agents.find((a) => a.agentId === agentId)?.version ?? "?";
@@ -435,7 +600,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
         failed.push(m.name + ": " + (e as Error).message);
       }
     }
-    const text = (done.length > 0 ? "Added THE-VEL to " + done.join(", ") + "." : "No MCP apps found to add THE-VEL to.") + (failed.length > 0 ? " Couldn't change: " + failed.join("; ") : "");
+    const text = (done.length > 0 ? "Added Harness-Studio to " + done.join(", ") + "." : "No MCP apps found to add Harness-Studio to.") + (failed.length > 0 ? " Couldn't change: " + failed.join("; ") : "");
     return sendParsed(reply, TextSchema, { text });
   });
 
@@ -453,13 +618,13 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     const body = parseBody(SubmitBody, request.body);
     const task = ctx.bridge.submit(appIdFor(body.app_name), body.task_id, body.output, body.limit_reached === true, body.sub_model, body.thinking_level);
     if (task === null) throw badRequest("No open task to submit to. Call harness_get_next_task first.");
-    return sendParsed(reply, TextSchema, { text: body.limit_reached === true ? "Noted: THE-VEL gives this task to the next model." : "Thanks, THE-VEL has your result for " + task.id + "." });
+    return sendParsed(reply, TextSchema, { text: body.limit_reached === true ? "Noted: Harness-Studio gives this task to the next model." : "Thanks, Harness-Studio has your result for " + task.id + "." });
   });
 
   app.post("/api/bridge/register", async (request, reply) => {
     const body = parseBody(RegisterBody, request.body);
     ctx.bridge.register(appIdFor(body.app_name), body.sub_models, body.thinking_levels ?? []);
-    return sendParsed(reply, TextSchema, { text: "THE-VEL noted " + body.sub_models.length + " models for " + body.app_name + "." });
+    return sendParsed(reply, TextSchema, { text: "Harness-Studio noted " + body.sub_models.length + " models for " + body.app_name + "." });
   });
 
   app.post("/api/bridge/message", async (request, reply) => {

@@ -1,4 +1,4 @@
-# UNIVERSAL-HARNESS: Finish Plan & Gap Analysis
+# Harness-Studio: Finish Plan & Gap Analysis
 
 Date: 2026-11-26
 Branch: `recovery/stabilise`

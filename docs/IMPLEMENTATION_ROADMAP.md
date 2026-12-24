@@ -43,7 +43,7 @@ Confirmed defects the roadmap addresses (from reading the code):
   `GET /api/invocations`): one row per model invocation, including failed ones. A router fallback is
   two rows (the failed model, then the one that answered). Records provider/app, model, whether the
   model was reported or only requested, transport, time to first output, duration, tokens as
-  reported, THE-VEL's own input estimate, and the error. Unknown token counts are stored as NULL,
+  reported, Harness-Studio's own input estimate, and the error. Unknown token counts are stored as NULL,
   never zero. Tested.
 
 Not yet done from the Phase 1 list: startup timing measurements, and making the non-blocking

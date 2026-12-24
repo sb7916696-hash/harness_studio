@@ -1,7 +1,7 @@
 /** An app that works inside projects is moved to the harness's own folder before anything is typed. In-memory app (mock). */
 import { describe, expect, it } from "vitest";
 import { converse } from "../src/router/desktop/calibrate.js";
-import { ensureHarnessChat } from "../src/router/desktop/harness-chat.js";
+import { ensureHarnessChat, newChatControl, perProject } from "../src/router/desktop/harness-chat.js";
 import { ensureOwnProject, shownProject } from "../src/router/desktop/own-project.js";
 import type { DesktopDriver, DesktopWindow, UiaNode } from "../src/router/desktop/driver.js";
 
@@ -57,11 +57,32 @@ describe("the folder an app works in", () => {
     expect(shownProject([box, at("m", "Note: a plan", 468, "Text")], FOLDER).state).toBe("none");
   });
 
+  it("is not a message that mentions a folder, even one right above the box", () => {
+    // A chat that just talked about a folder is still not working in it: reading the message as the project would
+    // refuse a run for no reason (the box's neighbour is the app's label, not its conversation).
+    const chat = (text: string) => shownProject([box, at("t", text, 440, "Text"), at("a", "Add images and files", 422)], FOLDER).state;
+    expect(chat("I saved it to C:\\REA-ClaudeCode\\harness-studio and ran the tests, then committed")).toBe("none");
+    expect(chat("(lmarena 427, aider 65, swe-bench 43) opened C:\\REA-ClaudeCode\\harness-studio\\docs")).toBe("none");
+    // A label that is the folder, with a word or two around it, still counts.
+    expect(shownProject([box, at("p", "Project: C:\\elsewhere", 440)], FOLDER).state).toBe("other");
+    expect(shownProject([box, at("p", "Working in " + FOLDER, 440)], FOLDER).state).toBe("own");
+  });
+
   it("is added through the app's own folder box when it is another one", async () => {
     const app = new ProjectApp();
     expect(await run(app)).toEqual({ state: "switched" });
     expect(app.pressed).toEqual(["p", "add"]);
     expect(app.typed).toEqual([FOLDER]);
+  });
+
+  it("is chosen from a list that fills late, without opening a folder box", async () => {
+    const app = new ProjectApp([FOLDER]);
+    const all = app.nodes.bind(app);
+    let looks = 0;
+    // The first looks at the open list show only its "add" row (and the window's own System menu).
+    app.nodes = () => (app.screen === "list" && ++looks < 9 ? [{ ...base, id: "sys", type: "MenuItem", name: "System", rect: [0, 0, 33, 33] }, ...all().filter((n) => n.id === "add" || n.id === "q")] : all());
+    expect(await ensureOwnProject(app as unknown as DesktopDriver, window, FOLDER, { settleMs: 400, dialogMs: 30 })).toEqual({ state: "switched" });
+    expect(app.pressed).toEqual(["p", "k0"]);
   });
 
   it("is chosen from the list when the app already knows it, never another project", async () => {
@@ -176,5 +197,47 @@ describe("a window Windows keeps behind another", () => {
     await expect(converse(app.driver, window, "Reply with exactly one word: PONG", { timing: quick })).rejects.toMatchObject({ code: "FOREGROUND" });
     expect(app.calls).toEqual([]);
     expect(app.left()).toBe("");
+  });
+});
+
+describe("an app that names its project instead of its folder", () => {
+  const current = (name: string) => at("p", "Select project, current: " + name, 468);
+  /** Its switch opens a menu of the user's projects, with "No Project" at the end. */
+  const menuApp = (offersNone: boolean) => {
+    let project = "SHOP_APP";
+    let open = false;
+    const pressed: string[] = [];
+    const nodes = () => (open ? [at("m1", "SHOP_APP Project Settings", 206, "MenuItem"), at("m2", "New Project", 240, "MenuItem"), ...(offersNone ? [at("m3", "No Project Project Settings", 274, "MenuItem")] : [])] : [box, current(project)]);
+    const driver = {
+      snapshot: async () => ({ seq: 1, hwnd: 1, title: "App", rect: window.rect, nodes: nodes(), truncated: false, walked: 3 }),
+      invoke: async (_w: unknown, _s: number, id: string) => { pressed.push(id); if (id === "m3") project = "No Project"; open = id === "p"; return id; },
+      press: async () => { open = false; },
+      insert: async () => ({ method: "value" as const, clipboardRestored: true }),
+    } as unknown as DesktopDriver;
+    return { driver, pressed };
+  };
+
+  it("is seen to be in one of the user's projects", () => {
+    expect(shownProject([box, current("SHOP_APP")], FOLDER).state).toBe("other");
+    expect(shownProject([box, current("some-app")], FOLDER).state).toBe("own");
+    expect(shownProject([box, current("No Project")], FOLDER).state).toBe("own");
+    expect(shownProject([box, at("m", "Select model, current: Gemini", 468)], FOLDER).state).toBe("none");
+  });
+
+  it("is moved to no project at all", async () => {
+    const app = menuApp(true);
+    expect(await ensureOwnProject(app.driver, window, FOLDER, { settleMs: 0, dialogMs: 30 })).toEqual({ state: "switched" });
+    expect(app.pressed).toEqual(["p", "m3"]);
+  });
+
+  it("is refused when it stays in the user's project", async () => {
+    expect((await ensureOwnProject(menuApp(false).driver, window, FOLDER, { settleMs: 0, dialogMs: 30 })).state).toBe("refused");
+  });
+
+  it("starts chats with its plain control, not with one inside a project", () => {
+    const list = [at("in1", "New Conversation in Project", 100, "Hyperlink"), at("plain", "New Conversation", 60, "Hyperlink"), at("in2", "New Conversation in Project", 140, "Hyperlink")];
+    expect(perProject(list)).toBe(false);
+    expect(newChatControl(list, { folder: FOLDER })?.id).toBe("plain");
+    expect(perProject([at("a", "New chat in shop", 100), at("b", "New chat", 60)])).toBe(true);
   });
 });

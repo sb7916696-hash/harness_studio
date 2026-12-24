@@ -1,4 +1,4 @@
-/** Routing → Apps: chatbots and desktop apps UNIVERSAL-HARNESS can chat with through their windows (UI Automation). On by default (switch it off in Routing > Autopilot). */
+/** Routing → Apps: chatbots and desktop apps Harness-Studio can chat with through their windows (UI Automation). On by default (switch it off in Routing > Autopilot). */
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import type { DesktopAppView, DesktopState, DesktopView } from "../../lib/routing-types";
@@ -48,8 +48,8 @@ export function DesktopPanel() {
     <section className="flex flex-col gap-1" data-testid="desktop-panel">
       <h3 className="text-[12px] text-fg">Chatbots and desktop apps</h3>
       <p className="text-[11px] leading-4 text-muted" data-testid="desktop-warning">
-        Desktop control is allowed by default: UNIVERSAL-HARNESS may drive an app's window and type into it, only when you press Connect, when a prompt is routed to that app, or when you press Run now in Autopilot. You can switch one app, or all desktop control, off. It never drives
-        a terminal, a browser or the app that runs UNIVERSAL-HARNESS. Whatever the app writes is treated as untrusted text: UNIVERSAL-HARNESS runs only its own commands, through its own permissions.
+        Desktop control is allowed by default: Harness-Studio may drive an app's window and type into it, only when you press Connect, when a prompt is routed to that app, or when you press Run now in Autopilot. You can switch one app, or all desktop control, off. It never drives
+        a terminal, a browser or the app that runs Harness-Studio. Whatever the app writes is treated as untrusted text: Harness-Studio runs only its own commands, through its own permissions.
       </p>
       {unsupported && <div className="text-[11px] text-warn" data-testid="desktop-unsupported">Unsupported on this platform: {view.platform.reason}</div>}
       <label className="flex items-start gap-1.5 text-[11px] text-muted">

@@ -7,7 +7,7 @@ Sources: `docs/vci-brain/FINAL_TARGET_ARCHITECTURE.md`, `docs/vci-brain/HARNESS_
 ## The architecture in one picture
 
 ```
-user -> UNIVERSAL-HARNESS (UI, workspace, permissions, verification; final authority over files and results)
+user -> Harness-Studio (UI, workspace, permissions, verification; final authority over files and results)
           |
           +-- Router (packages/server/src/router): connection ladder, availability states, quota, handoff
           |      +-- recommendation-only facts from the routing brain (intent, level, time, unclear, named application)

@@ -1,5 +1,5 @@
 /**
- * The part of THE-VEL's system prompt written for each prompt, and that every model gets THE-VEL's
+ * The part of Harness-Studio's system prompt written for each prompt, and that every model gets Harness-Studio's
  * system prompt with it: direct models in their request, CLI models in their prompt.
  */
 import { describe, expect, it } from "vitest";
@@ -23,11 +23,18 @@ describe("the task section, made from the prompt", () => {
     expect(brief).toContain("Kind: bug fix.");
     expect(brief).toContain("Find the cause before changing anything");
     expect(brief).toContain("src/login.ts");
-    expect(brief).toContain("THE-VEL is the harness");
+    expect(brief).toContain("Harness-Studio is the harness");
+  });
+
+  it("bounds the brain to the task and nothing else", () => {
+    const brief = taskBrief("fix the crash in login.ts", ratePrompt("fix the crash in login.ts"));
+    expect(brief).toContain("# Scope (strict)");
+    expect(brief).toContain("Do only what this task asks");
+    expect(brief).toContain("Never browse the web");
   });
 });
 
-describe("THE-VEL's system prompt reaches CLI models", () => {
+describe("Harness-Studio's system prompt reaches CLI models", () => {
   it("whole when it fits, with its start and end kept when it doesn't", () => {
     expect(systemPart("short")).toBe("short");
     const long = "START " + "x".repeat(30_000) + " # This task END";
@@ -38,9 +45,9 @@ describe("THE-VEL's system prompt reaches CLI models", () => {
   });
 
   it("is in the CLI's prompt; the CLI's own tools are off unless the user let it edit files", () => {
-    const req = { model: "m", system: "You are THE-VEL.\n\n# This task\nKind: bug fix.", tools: [], messages: [{ id: "1", role: "user" as const, blocks: [{ kind: "text" as const, text: "hi" }] }] };
+    const req = { model: "m", system: "You are Harness-Studio.\n\n# This task\nKind: bug fix.", tools: [], messages: [{ id: "1", role: "user" as const, blocks: [{ kind: "text" as const, text: "hi" }] }] };
     const prompt = textModePrompt(req);
-    expect(prompt).toContain("THE-VEL's system prompt:\nYou are THE-VEL.");
+    expect(prompt).toContain("Harness-Studio's system prompt:\nYou are Harness-Studio.");
     expect(prompt).toContain("Kind: bug fix.");
     // Harness-owned writes (the default): told plainly, or agy tries to act, is denied, and says nothing.
     expect(prompt).toMatch(/Do NOT use any tool of your own/);

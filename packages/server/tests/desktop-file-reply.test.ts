@@ -1,5 +1,5 @@
 /**
- * A chat app cannot write files: it names each file above a code block and THE-VEL writes it through its own Write tool.
+ * A chat app cannot write files: it names each file above a code block and Harness-Studio writes it through its own Write tool.
  * The parser (pure) and one whole routed prompt with an in-memory chat window (MOCK).
  */
 import fs from "node:fs";
@@ -112,7 +112,7 @@ afterAll(async () => {
 });
 
 describe("a chat app builds files through the harness", () => {
-  it("the reply's files are written by THE-VEL's own Write tool", async () => {
+  it("the reply's files are written by Harness-Studio's own Write tool", async () => {
     const app = makeTestApp();
     apps.push(app);
     const fake = new Chat();
@@ -139,4 +139,15 @@ describe("a chat app builds files through the harness", () => {
     expect(fake.sent[1]).toContain("You cannot create files on this computer");
     expect(fake.sent[2]).toMatch(/RESULT \(ok\)/);
   }, 120_000);
+});
+
+describe("a README with code blocks of its own", () => {
+  const F = "```";
+  it("keeps them, and the file after it", () => {
+    const reply = ["File: README.md", F + "markdown", "# App", F + "bash", "npm start", F, "Then open it.", F, "", "File: a.js", F + "js", "run();", F, "Done."].join("\n");
+    const { files, rest } = parseFileBlocks(reply);
+    expect(files.map((f) => f.path)).toEqual(["README.md", "a.js"]);
+    expect(files[0]!.content).toBe("# App\n" + F + "bash\nnpm start\n" + F + "\nThen open it.\n");
+    expect(rest).toBe("Done.");
+  });
 });

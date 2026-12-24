@@ -45,7 +45,12 @@ export type IconName =
   | "edit"
   | "square"
   | "type"
-  | "target";
+  | "target"
+  | "activity"
+  | "plug"
+  | "puzzle"
+  | "bolt"
+  | "download";
 
 const PATHS: Record<IconName, string[]> = {
   plus: ["M12 5v14", "M5 12h14"],
@@ -89,6 +94,11 @@ const PATHS: Record<IconName, string[]> = {
   square: ["M5 5h14v14H5z"],
   type: ["M5 6V5h14v1", "M12 5v14", "M9 19h6"],
   target: ["M12 3v3", "M12 18v3", "M3 12h3", "M18 12h3", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8"],
+  activity: ["M3 12h4l2-7 4 14 2-7h6"],
+  plug: ["M9 7V3", "M15 7V3", "M7 7h10v4a5 5 0 0 1-10 0z", "M12 16v5"],
+  puzzle: ["M10 3h4v3a2 2 0 1 0 4 0h3v4h-3a2 2 0 1 0 0 4h3v4h-4v-3a2 2 0 1 0-4 0v3H9v-3a2 2 0 1 0-4 0H3v-4h3a2 2 0 1 0 0-4H3V7h4a2 2 0 1 0 4 0z"],
+  bolt: ["M13 3L5 14h6l-1 7 8-11h-6z"],
+  download: ["M12 4v10", "M8 10l4 4 4-4", "M5 20h14"],
 };
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {

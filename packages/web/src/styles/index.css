@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 /*
- * Design tokens — one place, two themes (spec 16 §Aesthetics).
- * Components never hard-code colours; they reference the semantic utilities
- * generated from these variables (`bg-surface`, `text-muted`, `border-line`).
+ * Design tokens — one place, two themes.
+ * OpenCode-inspired: near-black monochrome surfaces, thin lines, one cool accent,
+ * generous radii and soft elevation. Components never hard-code colours.
  */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --hs-canvas: #09090b;
-  --hs-surface: #111113;
-  --hs-surface-2: #18181b;
-  --hs-surface-3: #212124;
-  --hs-line: #27272a;
-  --hs-line-strong: #3f3f46;
-  --hs-fg: #e4e4e7;
+  --hs-canvas: #08080a;
+  --hs-surface: #0f0f11;
+  --hs-surface-2: #161618;
+  --hs-surface-3: #1f1f22;
+  --hs-line: #26262a;
+  --hs-line-strong: #3a3a40;
+  --hs-fg: #ededf0;
   --hs-muted: #a1a1aa;
   --hs-faint: #8e8e97;
-  --hs-accent: #60a5fa;
-  --hs-accent-fg: #0b1220;
+  --hs-accent: #8ab4ff;
+  --hs-accent-fg: #0a1020;
   --hs-ok: #4ade80;
   --hs-warn: #fbbf24;
   --hs-danger: #f87171;
@@ -26,23 +26,33 @@
   --hs-add-fg: #86efac;
   --hs-del-bg: #3b0a12;
   --hs-del-fg: #fca5a5;
-  --hs-code-bg: #0d0d10;
-  --hs-overlay: rgb(0 0 0 / 0.6);
-  --hs-shadow: 0 18px 48px rgb(0 0 0 / 0.55);
+  --hs-code-bg: #0c0c0e;
+  --hs-overlay: rgb(0 0 0 / 0.66);
+  --hs-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+  --hs-shadow-sm: 0 6px 20px rgb(0 0 0 / 0.35);
+  --hs-glow: 0 0 0 1px rgb(138 180 255 / 0.28), 0 0 32px rgb(138 180 255 / 0.14);
+  --hs-elev: linear-gradient(180deg, rgb(255 255 255 / 0.035), rgb(255 255 255 / 0));
+  --hs-glass: rgb(15 15 17 / 0.72);
+  /* Toast: monochrome chip with a glow, and a deep red only for a failed run. */
+  --hs-toast-bg: #0d0d0f;
+  --hs-toast-fg: #f5f5f7;
+  --hs-toast-line: rgb(255 255 255 / 0.22);
+  --hs-toast-glow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 0 24px rgb(255 255 255 / 0.16);
+  --hs-toast-error: #7f1123;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --hs-canvas: #fafafa;
+  --hs-canvas: #f7f7f8;
   --hs-surface: #ffffff;
-  --hs-surface-2: #f4f4f5;
-  --hs-surface-3: #ececee;
+  --hs-surface-2: #f3f3f5;
+  --hs-surface-3: #e9e9ec;
   --hs-line: #e4e4e7;
-  --hs-line-strong: #d4d4d8;
+  --hs-line-strong: #cfcfd6;
   --hs-fg: #18181b;
   --hs-muted: #52525b;
-  --hs-faint: #63636b;
-  --hs-accent: #2563eb;
+  --hs-faint: #71717a;
+  --hs-accent: #3b62d9;
   --hs-accent-fg: #ffffff;
   --hs-ok: #15803d;
   --hs-warn: #b45309;
@@ -53,7 +63,86 @@
   --hs-del-fg: #9f1239;
   --hs-code-bg: #f7f7f8;
   --hs-overlay: rgb(24 24 27 / 0.35);
-  --hs-shadow: 0 18px 48px rgb(24 24 27 / 0.18);
+  --hs-shadow: 0 24px 60px rgb(24 24 27 / 0.16);
+  --hs-shadow-sm: 0 6px 20px rgb(24 24 27 / 0.1);
+  --hs-glow: 0 0 0 1px rgb(59 98 217 / 0.25), 0 0 24px rgb(59 98 217 / 0.12);
+  --hs-elev: linear-gradient(180deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.6));
+  --hs-glass: rgb(255 255 255 / 0.74);
+  --hs-toast-bg: #fbfbfc;
+  --hs-toast-fg: #18181b;
+  --hs-toast-line: rgb(24 24 27 / 0.18);
+  --hs-toast-glow: 0 0 0 1px rgb(24 24 27 / 0.08), 0 0 22px rgb(24 24 27 / 0.14);
+  --hs-toast-error: #8d1524;
+}
+
+/* Graphite: a lifted slate dark with a sky accent. */
+:root[data-theme="dim"] {
+  color-scheme: dark;
+  --hs-canvas: #12151a;
+  --hs-surface: #181c22;
+  --hs-surface-2: #1e232b;
+  --hs-surface-3: #272d36;
+  --hs-line: #2b323c;
+  --hs-line-strong: #414a56;
+  --hs-fg: #e8edf4;
+  --hs-muted: #9aa6b5;
+  --hs-faint: #7e8a99;
+  --hs-accent: #7dd3fc;
+  --hs-accent-fg: #06222f;
+  --hs-ok: #4ade80;
+  --hs-warn: #fbbf24;
+  --hs-danger: #fb7185;
+  --hs-add-bg: #06281c;
+  --hs-add-fg: #86efac;
+  --hs-del-bg: #34101a;
+  --hs-del-fg: #fda4b4;
+  --hs-code-bg: #14181e;
+  --hs-overlay: rgb(4 8 14 / 0.68);
+  --hs-shadow: 0 24px 60px rgb(0 0 0 / 0.62);
+  --hs-shadow-sm: 0 6px 20px rgb(0 0 0 / 0.36);
+  --hs-glow: 0 0 0 1px rgb(125 211 252 / 0.28), 0 0 32px rgb(125 211 252 / 0.14);
+  --hs-elev: linear-gradient(180deg, rgb(255 255 255 / 0.04), rgb(255 255 255 / 0));
+  --hs-glass: rgb(24 28 34 / 0.74);
+  --hs-toast-bg: #0f1319;
+  --hs-toast-fg: #f1f5fa;
+  --hs-toast-line: rgb(255 255 255 / 0.2);
+  --hs-toast-glow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 0 24px rgb(255 255 255 / 0.14);
+  --hs-toast-error: #7c1225;
+}
+
+/* Sand: a warm light palette with an amber accent. */
+:root[data-theme="sand"] {
+  color-scheme: light;
+  --hs-canvas: #faf7f1;
+  --hs-surface: #fffdf8;
+  --hs-surface-2: #f5efe4;
+  --hs-surface-3: #ece3d4;
+  --hs-line: #e6ddcd;
+  --hs-line-strong: #d3c6b0;
+  --hs-fg: #241f18;
+  --hs-muted: #5c5346;
+  --hs-faint: #7d7364;
+  --hs-accent: #b45309;
+  --hs-accent-fg: #ffffff;
+  --hs-ok: #15803d;
+  --hs-warn: #a16207;
+  --hs-danger: #b91c1c;
+  --hs-add-bg: #e9f6ec;
+  --hs-add-fg: #166534;
+  --hs-del-bg: #fcebe9;
+  --hs-del-fg: #9f1239;
+  --hs-code-bg: #f7f2e9;
+  --hs-overlay: rgb(36 31 24 / 0.34);
+  --hs-shadow: 0 24px 60px rgb(36 31 24 / 0.18);
+  --hs-shadow-sm: 0 6px 20px rgb(36 31 24 / 0.11);
+  --hs-glow: 0 0 0 1px rgb(180 83 9 / 0.26), 0 0 24px rgb(180 83 9 / 0.12);
+  --hs-elev: linear-gradient(180deg, rgb(255 255 255 / 0.92), rgb(255 255 255 / 0.62));
+  --hs-glass: rgb(255 253 248 / 0.76);
+  --hs-toast-bg: #ffffff;
+  --hs-toast-fg: #241f18;
+  --hs-toast-line: rgb(36 31 24 / 0.2);
+  --hs-toast-glow: 0 0 0 1px rgb(36 31 24 / 0.08), 0 0 22px rgb(36 31 24 / 0.16);
+  --hs-toast-error: #8d1524;
 }
 
 @theme inline {
@@ -82,9 +171,11 @@
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
     monospace;
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 22px;
 }
 
 html,
@@ -101,6 +192,7 @@ body {
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   overflow: hidden;
 }
 
@@ -140,7 +232,9 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Streaming caret — the only ambient animation besides spinners/pulses. */
+/* ------------------------------------------------------------------ motion */
+
+/* Streaming caret — the only ambient animation inside the transcript. */
 .hs-caret::after {
   content: "";
   display: inline-block;
@@ -180,7 +274,318 @@ body {
   animation: hs-spin 0.9s linear infinite;
 }
 
-/* Task animations: one small, purposeful motion per kind of work. */
+/* Entering content: a short, eased rise. */
+@keyframes hs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.hs-rise {
+  animation: hs-rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes hs-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hs-fade {
+  animation: hs-fade 0.25s ease both;
+}
+
+/* Toast: a black-and-white chip with a soft glow, or deep red for a failed run. */
+@keyframes hs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.hs-toast {
+  animation: hs-toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hs-toast-mono {
+  background: var(--hs-toast-bg);
+  box-shadow: var(--hs-toast-glow), var(--hs-shadow-sm);
+}
+.hs-toast-error {
+  background: color-mix(in srgb, var(--hs-toast-error) 88%, black);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hs-danger) 45%, transparent), 0 0 26px color-mix(in srgb, var(--hs-toast-error) 55%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-toast,
+  .hs-toast-mono,
+  .hs-toast-error {
+    animation: none;
+  }
+}
+
+@keyframes hs-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.hs-slide-in {
+  animation: hs-slide-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes hs-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.hs-scale-in {
+  animation: hs-scale-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hover lift for cards and buttons that invite a click. */
+.hs-lift {
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    color 0.18s ease;
+}
+.hs-lift:hover {
+  transform: translateY(-1px);
+}
+
+/* Skeleton shimmer (replaces the flat pulse where a refined loading state helps). */
+@keyframes hs-shimmer {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -80% 0;
+  }
+}
+.hs-skeleton {
+  background-image: linear-gradient(
+    90deg,
+    var(--hs-surface-2) 0%,
+    var(--hs-surface-3) 38%,
+    var(--hs-surface-2) 76%
+  );
+  background-size: 220% 100%;
+  animation: hs-shimmer 1.55s linear infinite;
+}
+
+/* Hairline gradient separators. */
+.hs-hairline {
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--hs-line-strong) 18%,
+    var(--hs-line-strong) 82%,
+    transparent
+  );
+}
+
+/* Frosted chrome for bars that sit over content. */
+.hs-glass {
+  background: var(--hs-glass);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+
+/* A very quiet aurora behind the home screen; never competes with text. */
+.hs-aurora {
+  position: absolute;
+  inset: -30% -10% auto -10%;
+  height: 70%;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 60% at 30% 20%, color-mix(in srgb, var(--hs-accent) 16%, transparent), transparent 70%),
+    radial-gradient(42% 55% at 78% 8%, color-mix(in srgb, var(--hs-fg) 7%, transparent), transparent 72%);
+  filter: blur(48px);
+  opacity: 0.75;
+  animation: hs-aurora-drift 18s ease-in-out infinite alternate;
+}
+
+@keyframes hs-aurora-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(2%, 2%, 0) scale(1.06);
+  }
+}
+
+/* The giant home wordmark: a slow sheen across quiet letterforms. */
+.hs-wordmark {
+  letter-spacing: -0.045em;
+  font-weight: 600;
+  background-image: linear-gradient(
+    100deg,
+    var(--hs-fg) 0%,
+    var(--hs-fg) 36%,
+    color-mix(in srgb, var(--hs-fg) 45%, var(--hs-accent)) 50%,
+    var(--hs-fg) 64%,
+    var(--hs-fg) 100%
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: hs-wordmark-sheen 9s ease-in-out infinite;
+}
+
+@keyframes hs-wordmark-sheen {
+  0%,
+  100% {
+    background-position: 130% 0;
+  }
+  50% {
+    background-position: -30% 0;
+  }
+}
+
+/* Brand mark: a soft breathing ring around the monogram. */
+.hs-brand-glow {
+  animation: hs-brand-glow 4.5s ease-in-out infinite;
+}
+@keyframes hs-brand-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--hs-accent) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 22px -2px color-mix(in srgb, var(--hs-accent) 30%, transparent);
+  }
+}
+
+/* The wordmark's own light: a bloom on the letterforms and a halo in the page. */
+.hs-wordmark-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hs-wordmark-halo {
+  position: absolute;
+  inset: -90% -18%;
+  pointer-events: none;
+  background: radial-gradient(
+    50% 50% at 50% 50%,
+    color-mix(in srgb, var(--hs-accent) 22%, transparent),
+    color-mix(in srgb, var(--hs-accent) 6%, transparent) 45%,
+    transparent 72%
+  );
+  filter: blur(34px);
+  opacity: 0.9;
+  animation: hs-halo-breathe 6s ease-in-out infinite;
+}
+@keyframes hs-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+}
+.hs-wordmark-bloom {
+  filter:
+    drop-shadow(0 0 16px color-mix(in srgb, var(--hs-accent) 26%, transparent))
+    drop-shadow(0 0 46px color-mix(in srgb, var(--hs-accent) 14%, transparent));
+}
+
+/* Boot loader: two counter-rotating arcs around a glowing core, with a halo. */
+.hs-orbit {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+.hs-orbit::before {
+  content: "";
+  position: absolute;
+  inset: -22px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--hs-accent) 26%, transparent), transparent 66%);
+  filter: blur(16px);
+  animation: hs-halo-breathe 3.2s ease-in-out infinite;
+}
+.hs-orbit-ring {
+  position: absolute;
+  border-radius: 9999px;
+}
+.hs-orbit-ring-a {
+  inset: 0;
+  border: 2px solid transparent;
+  border-top-color: var(--hs-accent);
+  border-right-color: color-mix(in srgb, var(--hs-accent) 38%, transparent);
+  animation: hs-spin 1.05s linear infinite;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--hs-accent) 55%, transparent));
+}
+.hs-orbit-ring-b {
+  inset: 10px;
+  border: 1.5px solid transparent;
+  border-bottom-color: color-mix(in srgb, var(--hs-accent) 70%, var(--hs-fg));
+  animation: hs-spin-reverse 1.7s linear infinite;
+  opacity: 0.65;
+}
+.hs-orbit-core {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--hs-accent);
+  box-shadow: 0 0 16px 2px color-mix(in srgb, var(--hs-accent) 55%, transparent);
+  animation: hs-pulse 1.5s ease-in-out infinite;
+}
+@keyframes hs-spin-reverse {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+/* Animated ellipsis for "Preparing session" style labels. */
+.hs-dots::after {
+  content: "";
+  display: inline-block;
+  width: 1.1em;
+  text-align: left;
+  animation: hs-dots 1.4s steps(4, end) infinite;
+}
+@keyframes hs-dots {
+  0% {
+    content: "";
+  }
+  25% {
+    content: ".";
+  }
+  50% {
+    content: "..";
+  }
+  75% {
+    content: "...";
+  }
+}
+
+/* ------------------------------------------------------------------ task animations: one small, purposeful motion per kind of work. */
 .vel-ring-track {
   opacity: 0.22;
 }
@@ -413,9 +818,14 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vel-shimmer {
+  .vel-shimmer,
+  .hs-wordmark {
     -webkit-text-fill-color: currentColor;
     background: none;
+  }
+
+  .hs-aurora {
+    animation: none;
   }
 
   *,

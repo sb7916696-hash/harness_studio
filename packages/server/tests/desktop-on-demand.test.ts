@@ -43,8 +43,10 @@ class ClosedChat implements DesktopDriver {
   close() {}
 }
 
-function setup(opts: { onDemand?: boolean; allowed?: boolean; installed?: boolean; startable?: boolean } = {}) {
+function setup(opts: { onDemand?: boolean; allowed?: boolean; installed?: boolean; startable?: boolean; alreadyOpen?: boolean } = {}) {
   const fake = new ClosedChat();
+  if (opts.alreadyOpen === true) fake.open = true;
+  const closed: number[] = [];
   const manager = new DesktopManager({
     driver: fake,
     profiles: new ProfileStore(null),
@@ -53,6 +55,8 @@ function setup(opts: { onDemand?: boolean; allowed?: boolean; installed?: boolea
     timing: { pollMs: 20, quietMs: 100, replyTimeoutMs: 4000, settleMs: 0 },
     openWaitMs: 3000,
     onDemand: () => opts.onDemand !== false,
+    // Recorded instead of ending a real process: the test's window is not a program.
+    closeStarted: (pid) => closed.push(pid),
     launcher: async () => {
       fake.launches++;
       if (opts.startable === false) return { ok: false, status: "FAILED", reason: "it did not start" };
@@ -61,7 +65,7 @@ function setup(opts: { onDemand?: boolean; allowed?: boolean; installed?: boolea
       return { ok: true, status: "launched", port: 1, reason: "started" };
     },
   });
-  return { fake, manager };
+  return { fake, manager, closed };
 }
 
 const req: HarnessModelRequest = { model: "x", system: "", tools: [], messages: [{ id: "1", role: "user", blocks: [{ kind: "text", text: "say something" }] }] };
@@ -112,6 +116,43 @@ describe("desktop apps opened when a prompt needs them", () => {
       expect(fake.launches).toBe(0);
     }
   });
+});
+
+describe("the app a prompt opened is closed again", () => {
+  it("closes exactly the instance the run started, once its answer is in", async () => {
+    const { manager, closed } = setup();
+    const events = await drain(manager);
+    expect(events.find((e) => e.type === "error")).toBeUndefined();
+    expect(closed).toEqual([9001]);
+    expect(events.some((e) => e.type === "thinking-delta" && String(e.text).includes("Closed Closed Chat again"))).toBe(true);
+  }, 20_000);
+
+  it("leaves an app the user already had open alone", async () => {
+    const { manager, closed } = setup({ alreadyOpen: true });
+    const events = await drain(manager);
+    expect(events.find((e) => e.type === "error")).toBeUndefined();
+    expect(closed).toEqual([]);
+  }, 20_000);
+
+  it("closes nothing when the app never started", async () => {
+    const { manager, closed } = setup({ startable: false });
+    await drain(manager);
+    expect(closed).toEqual([]);
+  }, 20_000);
+
+  it("closes the app even when the run is stopped before the answer", async () => {
+    const { manager, closed } = setup();
+    const abort = new AbortController();
+    const out: string[] = [];
+    const run = (async () => {
+      for await (const e of manager.stream("closedchat", req, abort.signal)) out.push(e.type);
+    })();
+    // Started, window found, then the user stops it.
+    await new Promise((r) => setTimeout(r, 1100));
+    abort.abort();
+    await run;
+    expect(closed).toEqual([9001]);
+  }, 20_000);
 });
 
 describe("the router and closed desktop apps", () => {

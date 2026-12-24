@@ -40,8 +40,10 @@
   },
   plugins: {
     // vci-router is not part of the bundled build (bundledDist: false), so it is loaded from its source folder.
-    load: { paths: ["{{OPENCLAW_DIR}}/extensions/vci-router"] },
+    load: { paths: ["{{OPENCLAW_DIR}}/extensions/vci-router", "{{HARNESS_DIR}}/openclaw-plugin/desktop-apps"] },
     entries: {
+      // Desktop AI apps and any other Windows program, in the background, through the running Harness-Studio (port 4747).
+      "desktop-apps": { enabled: true, config: { port: 4747 } },
       "vci-router": {
         enabled: true,
         config: {
@@ -80,6 +82,12 @@
         // controls, which a 0.8B model did not use (measured, see LIVE_OPENCLAW_TEST_REPORT.md). Lean mode drops the optional tool families.
         experimental: { localModelLean: true },
         tools: { allow: ["decision_evaluate", "llm-task"] },
+      },
+      // Works the desktop: only the desktop-apps plugin's tools, no files and no shell. Give it a stronger model for long jobs.
+      desktop: {
+        workspace: "{{STATE_DIR}}/workspace-desktop",
+        model: { primary: "llama-cpp/qwen3.5-4b" },
+        tools: { allow: ["desktop_list", "desktop_ask", "desktop_look", "desktop_act", "desktop_open"] },
       },
     },
   },

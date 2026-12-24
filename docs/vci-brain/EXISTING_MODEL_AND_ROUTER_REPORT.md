@@ -12,7 +12,7 @@ replace or assist exactly these decisions, and its results must be compared with
   through the connection ladder (ACP, OpenCode server, MCP server, one-shot command, hidden terminal).
 - **Local models**: only through a server (Ollama, LM Studio, llama.cpp). **There is no in-process
   model loading** and no tokenizer, ONNX, GGUF or PyTorch code in any Node package. VCI BRAIN would be the
-  first model THE-VEL itself has to host, so a local inference service is new work, not a swap.
+  first model Harness-Studio itself has to host, so a local inference service is new work, not a swap.
 
 ## 2. Today's decisions, and how each is made
 
@@ -44,7 +44,7 @@ them in each request. This matches the prompt's own rule (§11).
 
 ## 4. Hard boundaries that already exist and must stay
 
-- The router decides *which brain*; THE-VEL runs every tool through permissions and checkpoints.
+- The router decides *which brain*; Harness-Studio runs every tool through permissions and checkpoints.
 - Paid use is off unless the user turns it on; token limits stop a task before the next call.
 - A request too large for one model never rests it; billing, sign-in and quota are different states.
 - A connection counts only after a real task succeeded; "found" is never "connected".

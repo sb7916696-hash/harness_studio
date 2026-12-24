@@ -11,7 +11,7 @@
  *   rest         when the model is resting: until when and why (only listed with `includeResting`), else null;
  *   reliability  the outcome ledger's score 0..1, used only to order models the policy scored equal, else null;
  *   cost         local | free | login | paid | unknown;
- *   mode         native (the app works with its own files and tools) or bridge (THE-VEL supplies them), from what the app's control
+ *   mode         native (the app works with its own files and tools) or bridge (Harness-Studio supplies them), from what the app's control
  *                last read of it; `reasonsForBridge` says why, `model` and `effort` are what the router would select in the app;
  *   unmeasured   the model's name says nothing about its tier and no benchmark knows it: it stays at the catalog default;
  *   reasons      the same facts as sentences.
@@ -111,7 +111,7 @@ export function explainCandidate(c: ModelCandidate, task: Difficulty, router: Pi
   if (windowMin !== null) reasons.push(windowMin > 0 ? "daily window: " + windowMin + " min left, spent before unwindowed models" : "daily window used up");
   reasons.push(COST_TEXT[cost]);
   if (reliability !== null) reasons.push("reliability " + reliability.toFixed(2) + " (only orders models with equal scores)");
-  if (mode === "bridge") reasons.push("THE-VEL bridges: " + reasonsForBridge.join("; "));
+  if (mode === "bridge") reasons.push("Harness-Studio bridges: " + reasonsForBridge.join("; "));
   if (model !== null) reasons.push("selected in the app: model " + model + (effort !== null ? ", effort " + effort : ""));
   if (lv?.unmeasured === true) reasons.push("unmeasured: the name says nothing about its tier");
   if (rest !== null) reasons.push("resting until " + new Date(rest.until).toISOString() + ": " + rest.reason);

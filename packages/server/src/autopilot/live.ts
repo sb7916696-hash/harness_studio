@@ -13,6 +13,21 @@ import { buildCandidates } from "../inventory/index.js";
 import { liveExposure } from "./catalog.js";
 import type { AutopilotDeps, DesktopService } from "./types.js";
 
+/** How long the autopilot's cli-wiring step waits for a connection probe before it reports the state as it stands. */
+export const CLI_CONNECT_WAIT_MS = 45_000;
+
+/** Resolves with the work's value, or undefined after `ms` (or as soon as it fails). The timer never keeps the process alive. */
+export function waitAtMost<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise<T | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    timer.unref();
+    work.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      () => { clearTimeout(timer); resolve(undefined); },
+    );
+  });
+}
+
 export const toScannedApp = (a: DiscoveredApp) => ({
   id: a.id, name: a.name, cli: a.cli !== undefined, desktop: APP_REGISTRY.some((r) => r.id === a.id && r.desktop !== undefined),
   installed: a.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED",
@@ -62,7 +77,13 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
       const l = levelResolver.resolve({ key, modelId });
       return { level: l.level, basis: l.basis, unmeasured: l.unmeasured === true };
     },
-    connections: { view: () => ctx.connections.view().map((c) => { const b = blockedOf(c); return { agentId: c.agentId, name: c.name, state: c.state, note: c.note, ...(b !== null ? { blocked: b } : {}), ...(c.explain !== undefined ? { explain: c.explain } : {}) }; }), connect: (a) => ctx.connections.connect(a) },
+    connections: {
+      view: () => ctx.connections.view().map((c) => { const b = blockedOf(c); return { agentId: c.agentId, name: c.name, state: c.state, note: c.note, ...(b !== null ? { blocked: b } : {}), ...(c.explain !== undefined ? { explain: c.explain } : {}) }; }),
+      // Joins the probe the startup connection pass already started. One probe can take minutes (an agent thinking through its
+      // own model), so the autopilot waits a short while and then reports the state as it stands: the probe keeps running in the
+      // background and its result is saved when it finishes. Without the cap the whole startup report waited (and once timed out).
+      connect: (a) => waitAtMost(ctx.connections.connect(a), CLI_CONNECT_WAIT_MS),
+    },
     desktop: desktopServiceFrom(ctx.desktop),
     // Connecting types into an app's window: a run nobody asked for leaves that to the first prompt that needs the app.
     desktopOnDemand: true,
@@ -87,6 +108,8 @@ export function liveDeps(ctx: ServerContext, inventory: InventoryService): Autop
       const s = ctx.openclaw.settings();
       if (!s.enabled || !s.useBrain) return { enabled: false, healthy: null, note: "the OpenClaw brain is off (nothing to check)" };
       const st = await ctx.openclaw.check();
+      // Nothing listens there: the Gateway is optional and starts nothing by itself, so this is no failure and nothing is polled.
+      if (st.health?.ok !== true && /fetch failed|ECONNREFUSED|could not reach/i.test(st.health?.error ?? "")) return { enabled: false, healthy: null, note: "the OpenClaw Gateway is not running; prompts are routed by your provider key and the rules" };
       await Promise.race([ctx.openclaw.warmUp(), new Promise<void>((r) => setTimeout(r, 15_000).unref())]);
       const ok = st.health?.ok === true && st.pluginReachable !== false;
       return { enabled: true, healthy: ok, note: ok ? "OpenClaw Gateway healthy" + (st.pluginReachable === true ? ", routing tool reachable" : "") + "; warm-up sent" : "OpenClaw Gateway not healthy" + (st.health?.error !== undefined ? ": " + st.health.error.slice(0, 120) : "") };

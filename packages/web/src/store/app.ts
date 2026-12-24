@@ -13,6 +13,12 @@ import type {
 } from "@harness-studio/shared";
 import type { WorkspaceTrustResponse } from "@harness-studio/shared";
 import { api, ApiError } from "../lib/api";
+import { setConfirmHandler, type ConfirmOptions } from "../lib/confirm";
+
+/** True when at least one provider row is connected and usable as a router brain (excludes router/local/ollama/lmstudio/llama.cpp). */
+export function hasUsableRouterKey(providers: ProviderView[]): boolean {
+  return providers.some((p) => p.status === "connected" && p.id !== "router" && p.id !== "local" && p.id !== "ollama" && p.id !== "lmstudio" && p.id !== "llama.cpp");
+}
 
 export type ProviderView = ProviderListResponse["providers"][number];
 export type SessionSummary = SessionListResponse["sessions"][number];
@@ -20,8 +26,16 @@ export type WorkspaceView = WorkspaceGetResponse;
 export type CatalogView = CatalogResponse;
 export type McpServerView = McpListResponse["servers"][number];
 export type HealthView = HealthResponse;
-export type Theme = "dark" | "light";
+export type Theme = "dark" | "light" | "dim" | "sand";
 export type Density = "compact" | "comfortable";
+
+/** Every look the Appearance page offers. */
+export const THEMES: Array<{ id: Theme; label: string; hint: string }> = [
+  { id: "dark", label: "Midnight", hint: "Near-black, cool blue accent" },
+  { id: "dim", label: "Graphite", hint: "Soft slate, sky accent" },
+  { id: "light", label: "Paper", hint: "Bright white, deep blue accent" },
+  { id: "sand", label: "Sand", hint: "Warm paper, amber accent" },
+];
 export type ToastTone = "info" | "warn" | "error";
 
 export interface Toast {
@@ -29,6 +43,18 @@ export interface Toast {
   text: string;
   tone: ToastTone;
 }
+
+/** An in-app confirmation, used everywhere the app used to call window.confirm. */
+export interface ConfirmRequest {
+  id: number;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  tone: "default" | "danger";
+  resolve: (ok: boolean) => void;
+}
+
 
 /** Text another panel (for example the Browser) wants appended to the composer. */
 export interface ComposerInsert {
@@ -38,7 +64,7 @@ export interface ComposerInsert {
   files?: File[];
 }
 
-export type WorkPanelTab = "terminal" | "browser";
+export type WorkPanelTab = "terminal" | "browser" | "files";
 
 const TRUST_DISMISSED_KEY = "vel.trust-dismissed";
 
@@ -64,6 +90,7 @@ const THEME_KEY = "hs.theme";
 const DENSITY_KEY = "hs.density";
 
 let toastSeq = 0;
+let confirmSeq = 0;
 let composerSeq = 0;
 /** The provider list being read now. */
 let providersPending: Promise<void> = Promise.resolve();
@@ -153,15 +180,20 @@ interface AppState {
   mcpServers: McpServerView[];
   sessions: SessionSummary[];
   activeSessionId: string | null;
+  /** A session is being created on the server; the shell shows a preparing state. */
+  sessionCreating: boolean;
   theme: Theme;
   density: Density;
   railOpen: boolean;
   inspectorOpen: boolean;
   settingsOpen: boolean;
+  /** Which Settings page to open; set when a Context-panel extension button is used. */
+  settingsSection: string | null;
   workspaceDialogOpen: boolean;
   modelPickerOpen: boolean;
   workPanel: WorkPanelTab | null;
   toast: Toast | null;
+  confirm: ConfirmRequest | null;
   composerInsert: ComposerInsert | null;
   trust: WorkspaceTrustResponse | null;
   trustDialogOpen: boolean;
@@ -179,6 +211,8 @@ interface AppState {
   refreshSessions: () => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   refreshProviders: () => Promise<void>;
+  /** Reads whether the router has a brain key yet; a missing key locks Routing and asks for it. */
+  refreshRouterLock: () => Promise<void>;
   refreshMcp: () => Promise<void>;
   selectSession: (id: string | null) => void;
   /** With a name, the session runs in a new git worktree on its own branch. */
@@ -192,11 +226,25 @@ interface AppState {
   toggleRail: () => void;
   toggleInspector: () => void;
   setSettingsOpen: (open: boolean) => void;
+  /** Opens Settings straight to one page (used by the Context panel). */
+  openSettings: (section?: string) => void;
+  setInspectorOpen: (open: boolean) => void;
   setWorkspaceDialogOpen: (open: boolean) => void;
   setModelPickerOpen: (open: boolean) => void;
+  /** The header Extensions menu (MCP, plugins, skills, …) and its flyouts. */
+  extensionsMenuOpen: boolean;
+  setExtensionsMenuOpen: (open: boolean) => void;
+  /** First-run: one API key for the Universal Router (replaces Qwen Code routing). */
+  routerKeyDialogOpen: boolean;
+  setRouterKeyDialogOpen: (open: boolean) => void;
+  /** True when no usable model key exists: the Universal Router is locked and the dialog cannot be dismissed. */
+  routerLocked: boolean;
+  setRouterLocked: (locked: boolean) => void;
   toastNow: (text: string, tone?: ToastTone) => void;
   dismissToast: () => void;
-}
+  /** Resolves true when the person presses the confirm button. */
+  askConfirm: (options: ConfirmOptions) => Promise<boolean>;
+  resolveConfirm: (ok: boolean) => void;}
 
 /** Too narrow for side columns beside the chat (the same width the layout's styles use). */
 const narrowScreen = (): boolean => typeof window !== "undefined" && window.matchMedia?.("(max-width: 720px)").matches === true;
@@ -215,16 +263,23 @@ export const useApp = create<AppState>()((set, get) => ({
   mcpServers: [],
   sessions: [],
   activeSessionId: null,
+  sessionCreating: false,
   theme: "dark",
   density: "compact",
-  // On a phone-width screen both side columns start closed and open over the chat, one at a time.
+  // Both side columns start closed on a phone-width screen. The Context panel also starts
+  // closed on a wide screen: it opens over the chat when the user clicks its button.
   railOpen: !narrowScreen(),
-  inspectorOpen: !narrowScreen(),
+  inspectorOpen: false,
   settingsOpen: false,
+  settingsSection: null,
   workspaceDialogOpen: false,
   modelPickerOpen: false,
+  extensionsMenuOpen: false,
+  routerKeyDialogOpen: false,
+  routerLocked: false,
   workPanel: null,
   toast: null,
+  confirm: null,
   composerInsert: null,
   trust: null,
   trustDialogOpen: false,
@@ -291,7 +346,7 @@ export const useApp = create<AppState>()((set, get) => ({
 
   async init() {
     const storedTheme = localStorage.getItem(THEME_KEY);
-    const theme: Theme = storedTheme === "light" ? "light" : "dark";
+    const theme: Theme = storedTheme === "light" || storedTheme === "dim" || storedTheme === "sand" ? storedTheme : "dark";
     const storedDensity = localStorage.getItem(DENSITY_KEY);
     const density: Density = storedDensity === "comfortable" ? "comfortable" : "compact";
     applyTheme(theme);
@@ -311,33 +366,22 @@ export const useApp = create<AppState>()((set, get) => ({
     void api.catalog().then((catalog) => set({ catalog })).catch((error: unknown) => get().toastNow(errorText(error), "error"));
     const providersRead = get().refreshProviders();
     void get().refreshMcp();
-
     await get().refreshTrust();
     await get().refreshSessions();
+    await get().refreshRouterLock();
+    void providersRead;
 
     const fromHash = hashSessionId();
     const sessions = get().sessions;
-    let active = fromHash !== null && sessions.some((s) => s.id === fromHash)
+    const active = fromHash !== null && sessions.some((s) => s.id === fromHash)
       ? fromHash
       : sessions[0]?.id ?? null;
 
-    if (active === null) {
-      try {
-        // A first session needs a model to start on.
-        await providersRead;
-        const created = await api.createSession({
-          workspacePath: get().workspace?.path ?? "",
-          ...newSessionModel(get().providers),
-        });
-        await get().refreshSessions();
-        active = created.id;
-      } catch (error) {
-        set({ bootError: errorText(error) });
-        return;
-      }
+    if (active !== null) {
+      get().selectSession(active);
+    } else {
+      await get().newSession();
     }
-
-    get().selectSession(active);
   },
 
   async refreshSessions() {
@@ -361,13 +405,27 @@ export const useApp = create<AppState>()((set, get) => ({
   refreshProviders() {
     set({ providersLoading: true });
     providersPending = api.providers().then(
-      (response) => set({ providers: response.providers, providersLoaded: true, providersLoading: false }),
+      (response) => {
+        set({ providers: response.providers, providersLoaded: true, providersLoading: false });
+        // The router's lock is about its brain key, not about any provider key being present.
+        void get().refreshRouterLock();
+      },
       (error: unknown) => {
         set({ providersLoaded: true, providersLoading: false });
         get().toastNow(errorText(error), "error");
       },
     );
     return providersPending;
+  },
+
+  async refreshRouterLock() {
+    try {
+      const view = await api.router();
+      const locked = view.brainLocked === true || view.brainProvider === null;
+      set({ routerLocked: locked });
+    } catch {
+      // The router endpoint is unreachable: keep the previous answer rather than guessing.
+    }
   },
 
   async refreshMcp() {
@@ -388,6 +446,7 @@ export const useApp = create<AppState>()((set, get) => ({
   async newSession(worktree) {
     const workspace = get().workspace;
     if (workspace === null) return;
+    set({ sessionCreating: true });
     // Asked for before the first provider list arrived: wait for it, so the session starts on a real model.
     if (!get().providersLoaded) await providersPending;
     // Settings may have changed since the last check, e.g. after a `git pull`.
@@ -402,6 +461,8 @@ export const useApp = create<AppState>()((set, get) => ({
       get().selectSession(created.id);
     } catch (error) {
       get().toastNow(errorText(error), "error");
+    } finally {
+      set({ sessionCreating: false });
     }
   },
 
@@ -413,7 +474,7 @@ export const useApp = create<AppState>()((set, get) => ({
       if (get().activeSessionId === id) {
         const next = remaining[0]?.id ?? null;
         get().selectSession(next);
-        if (next === null) await get().newSession();
+        // Deleting the last session returns to the home page; it never silently starts a new one.
       }
       await get().refreshSessions();
     } catch (error) {
@@ -463,8 +524,13 @@ export const useApp = create<AppState>()((set, get) => ({
       s.workPanel !== null ? { workPanel: null, inspectorOpen: true } : { inspectorOpen: !s.inspectorOpen, ...(!s.inspectorOpen && narrowScreen() ? { railOpen: false } : {}) },
     ),
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
+  setInspectorOpen: (open) => set({ inspectorOpen: open }),
   setWorkspaceDialogOpen: (open) => set({ workspaceDialogOpen: open }),
   setModelPickerOpen: (open) => set({ modelPickerOpen: open }),
+  setExtensionsMenuOpen: (open) => set({ extensionsMenuOpen: open }),
+  setRouterKeyDialogOpen: (open) => set({ routerKeyDialogOpen: open }),
+  setRouterLocked: (locked) => set({ routerLocked: locked }),
 
   toastNow(text, tone = "info") {
     const toast: Toast = { id: ++toastSeq, text, tone };
@@ -472,7 +538,7 @@ export const useApp = create<AppState>()((set, get) => ({
     if (toastTimer !== null) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       if (get().toast?.id === toast.id) set({ toast: null });
-    }, 4_500);
+    }, 5_000);
   },
 
   dismissToast() {
@@ -480,4 +546,32 @@ export const useApp = create<AppState>()((set, get) => ({
     toastTimer = null;
     set({ toast: null });
   },
+
+  askConfirm(options) {
+    // One at a time: a second request declines the first and takes its place.
+    get().resolveConfirm(false);
+    return new Promise<boolean>((resolve) => {
+      set({
+        confirm: {
+          id: ++confirmSeq,
+          title: options.title ?? "Confirm",
+          message: options.message,
+          confirmLabel: options.confirmLabel ?? "Continue",
+          cancelLabel: options.cancelLabel ?? "Cancel",
+          tone: options.tone ?? "default",
+          resolve,
+        },
+      });
+    });
+  },
+
+  resolveConfirm(ok) {
+    const current = get().confirm;
+    if (current === null) return;
+    set({ confirm: null });
+    current.resolve(ok);
+  },
 }));
+
+// The API layer asks through lib/confirm so it never has to import this store.
+setConfirmHandler((options) => useApp.getState().askConfirm(options));

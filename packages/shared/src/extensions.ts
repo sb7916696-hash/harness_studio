@@ -66,6 +66,11 @@ export const SkillCreateBodySchema = z.union([
 export const PluginInstallBodySchema = z.object({ source: z.string().min(1) });
 export const PluginPatchBodySchema = z.object({ enabled: z.boolean() });
 
+/** Where each extension family's settings live on disk, so the flyout can reveal the file itself. */
+export const ExtensionFamilySchema = z.enum(["mcp", "plugins", "skills", "connectors", "hooks", "lsp"]);
+export const ExtensionConfigFileBodySchema = z.object({ family: ExtensionFamilySchema });
+export const ExtensionConfigFileResponseSchema = z.object({ path: z.string() });
+
 export const MarketplacesResponseSchema = z.object({
   marketplaces: z.array(z.object({ name: z.string(), origin: z.enum(["thevel", "claude"]) })),
   plugins: z.array(z.object({
@@ -127,7 +132,13 @@ export const SchedulePatchBodySchema = z.object({ enabled: z.boolean() });
 export const WorkspaceRecentResponseSchema = z.object({ recent: z.array(z.string()) });
 export const RouterViewSchema = z.object({
   thinking: z.enum(["default", "low", "medium", "high"]),
-  /** File changes go through THE-VEL's own checkpointed tools (default on). */
+  /** The provider whose key classifies prompts (the "brain"); null = not set up yet. */
+  brainProvider: z.string().min(1).max(60).nullable().default(null),
+  /** True until a brain key is saved: every Routing setting (and routing itself) stays locked. */
+  brainLocked: z.boolean().default(false),
+  /** Test scope: only desktop chat apps are offered, never CLI agents or direct provider models. */
+  desktopOnly: z.boolean().default(false),
+  /** File changes go through Harness-Studio's own checkpointed tools (default on). */
   harnessOwnedWrites: z.boolean().default(true),
   /** Agents the user has let edit files themselves (snapshot before, diff after). */
   directAccess: z.record(z.string(), z.boolean()).default({}),
@@ -240,7 +251,7 @@ export const CliRouterViewSchema = z.object({
   })),
   /** What each level would pick right now, best first. */
   preview: z.record(z.enum(["easy", "medium", "hard"]), z.array(z.object({ key: z.string(), label: z.string(), score: z.number(), why: z.string(), tier: z.enum(["fast", "balanced", "strong"]).optional(), level: z.enum(["low", "medium", "high", "max", "extra"]).optional(), explain: RouterExplainSchema.optional() }))),
-  /** How THE-VEL reaches each CLI agent as a model, found by itself from the agent's help. */
+  /** How Harness-Studio reaches each CLI agent as a model, found by itself from the agent's help. */
   connections: z.array(z.object({
     agentId: z.string(),
     name: z.string(),
@@ -265,6 +276,8 @@ export const CliRouterViewSchema = z.object({
 export type CliRouterView = z.infer<typeof CliRouterViewSchema>;
 export const RouterPutBodySchema = z.object({
   thinking: z.enum(["default", "low", "medium", "high"]).optional(),
+  brainProvider: z.string().min(1).max(60).nullable().optional(),
+  desktopOnly: z.boolean().optional(),
   harnessOwnedWrites: z.boolean().optional(),
   directAccess: z.object({ agentId: z.string().min(1).max(80), allowed: z.boolean() }).optional(),
   consentHighRiskApproval: z.boolean().optional(),
@@ -285,6 +298,8 @@ export const WorkspaceBrowseResponseSchema = z.object({
   parent: z.string().nullable(),
   dirs: z.array(z.string()),
 });
+/** A folder chosen in the operating system's file manager; null when cancelled. */
+export const WorkspacePickResponseSchema = z.object({ path: z.string().nullable() });
 export const BackgroundProcessesResponseSchema = z.object({
   processes: z.array(z.object({
     id: z.string(),
@@ -437,6 +452,8 @@ export const BrowserStatusResponseSchema = z.object({
   error: z.string().optional(),
   /** A navigation is still in progress (the page has not finished loading). */
   loading: z.boolean().default(false),
+  /** Bumped whenever the visible page changed (navigation, click, typing, scroll). The panel only re-fetches a screenshot when it changes. */
+  revision: z.number().int().nonnegative().default(0),
   /** Open tabs, in order; `active` marks the one the panel and the agent are driving. */
   tabs: z.array(z.object({ id: z.string(), url: z.string().nullable(), title: z.string().nullable(), active: z.boolean() })).default([]),
   /** What the last address-bar entry did: opened a page, or searched (with which engine, and why others were skipped). Absent for toolbar actions. */
@@ -458,6 +475,11 @@ export const BrowserStatusResponseSchema = z.object({
 });
 export const BrowserNavigateBodySchema = z.object({ url: z.string().min(1) });
 export const BrowserTabBodySchema = z.object({ url: z.string().optional() });
+/** The panel's pixel size; the page is re-sized to it so the screenshot fills the panel. */
+export const BrowserViewportBodySchema = z.object({
+  width: z.number().positive().max(4000),
+  height: z.number().positive().max(4000),
+});
 /** The omnibox search engine chain: the preferred engine first, the rest in `order`, minus `disabled`. */
 export const BrowserSearchConfigSchema = z.object({
   preferred: z.string().nullable(),
@@ -553,6 +575,7 @@ export type GlobalHomeResponse = z.infer<typeof GlobalHomeResponseSchema>;
 export type RouterView = z.infer<typeof RouterViewSchema>;
 export type RouterPutBody = z.infer<typeof RouterPutBodySchema>;
 export type WorkspaceBrowseResponse = z.infer<typeof WorkspaceBrowseResponseSchema>;
+export type WorkspacePickResponse = z.infer<typeof WorkspacePickResponseSchema>;
 export type BackgroundProcessesResponse = z.infer<typeof BackgroundProcessesResponseSchema>;
 export type ProviderDirectoryResponse = z.infer<typeof ProviderDirectoryResponseSchema>;
 export type ProviderAddBody = z.infer<typeof ProviderAddBodySchema>;
@@ -561,6 +584,8 @@ export type ConnectorAddBody = z.infer<typeof ConnectorAddBodySchema>;
 export type PluginView = z.infer<typeof PluginViewSchema>;
 export type HookView = z.infer<typeof HookViewSchema>;
 export type ExtensionsResponse = z.infer<typeof ExtensionsResponseSchema>;
+export type ExtensionFamily = z.infer<typeof ExtensionFamilySchema>;
+export type ExtensionConfigFileResponse = z.infer<typeof ExtensionConfigFileResponseSchema>;
 export type SkillCreateBody = z.infer<typeof SkillCreateBodySchema>;
 export type HookCreateBody = z.infer<typeof HookCreateBodySchema>;
 export type ClaudeImportPreviewView = z.infer<typeof ClaudeImportPreviewSchema>;

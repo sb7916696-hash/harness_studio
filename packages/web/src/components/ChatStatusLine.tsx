@@ -15,6 +15,7 @@ export function ChatStatusLine() {
   const busy = useSession((s) => s.busy);
   const turnStartedAt = useSession((s) => s.turnStartedAt);
   const lastTurnMs = useSession((s) => s.lastTurnMs);
+  const lastTurnTokens = useSession((s) => s.lastTurnTokens);
   const routed = useSession((s) => s.routed);
   const [now, setNow] = useState(() => Date.now());
 
@@ -38,6 +39,11 @@ export function ChatStatusLine() {
       ? 0
       : Math.max(0, now - turnStartedAt)
     : (lastTurnMs ?? 0);
+  // OpenCode shows the finished run as `Build · model · 8m 31s · 120.4 tok/s`.
+  const tokensPerSecond =
+    !busy && lastTurnTokens !== null && lastTurnMs !== null && lastTurnMs > 250
+      ? lastTurnTokens / (lastTurnMs / 1000)
+      : null;
 
   return (
     <div
@@ -73,11 +79,9 @@ export function ChatStatusLine() {
         </span>
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 text-line-strong">{"\u00b7"}</span>
-          <span className="break-words text-fg">{modelLabel}</span>
-        </span>
-        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0 text-muted">{providerLabel}</span>
           <span className="shrink-0 text-line-strong">{"\u00b7"}</span>
-          <span className="break-words text-muted">{providerLabel}</span>
+          <span className="break-words text-fg">{modelLabel}</span>
         </span>
       </button>
       {detail.providerId === "router" && routed !== null && (
@@ -86,9 +90,26 @@ export function ChatStatusLine() {
           {routed.modelId !== null ? " \u00b7 " + routed.modelId : ""}
         </span>
       )}
-      <span className="ml-auto shrink-0 tabular-nums" data-testid="chat-status-elapsed">
-        {busy ? "working" + (elapsed >= 1000 ? " \u00b7 " + formatDuration(elapsed) : "") : formatDuration(elapsed)}
-      </span>
+      {busy ? (
+        <span className="ml-auto shrink-0 tabular-nums" data-testid="chat-status-elapsed">
+          {"working" + (elapsed >= 1000 ? " \u00b7 " + formatDuration(elapsed) : "")}
+        </span>
+      ) : (
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 tabular-nums" data-testid="chat-status-elapsed">
+          {elapsed > 0 && (
+            <>
+              <span className="text-line-strong">{"\u00b7"}</span>
+              <span>{formatDuration(elapsed)}</span>
+            </>
+          )}
+          {tokensPerSecond !== null && (
+            <>
+              <span className="text-line-strong">{"\u00b7"}</span>
+              <span data-testid="chat-status-rate">{tokensPerSecond.toFixed(1)} tok/s</span>
+            </>
+          )}
+        </span>
+      )}
     </div>
   );
 }
