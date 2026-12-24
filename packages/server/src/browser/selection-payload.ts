@@ -302,18 +302,35 @@ export function countRedactions(payload: SelectionPayload): number {
   return JSON.stringify(payload.element).split(REDACTED).length - 1 + JSON.stringify(payload.page).split(REDACTED).length - 1;
 }
 
+/** The styles worth telling: what a person sees, where it is not simply the default. */
+const TELLING_STYLES = ["display", "position", "color", "backgroundColor", "fontSize", "fontWeight", "fontFamily", "padding", "margin", "border", "borderRadius", "gap"];
+const PLAIN_STYLE = /^(?:|none|normal|auto|static|0px|rgba\(0, 0, 0, 0\)|0px none .*)$/;
+
+/** What says which element is meant and how it looks. Its inner HTML, neighbours and style rules are left to the panel's copy buttons: they made the prompt unreadable. */
+function shortElement(payload: SelectionPayload): Record<string, unknown> {
+  const e = payload.element;
+  const named = (a: { tag: string; id: string | null; classes: string[] }): string => a.tag + (a.id !== null ? "#" + a.id : "") + a.classes.slice(0, 2).map((c) => "." + c).join("");
+  const styles = Object.fromEntries(Object.entries(e.computed_styles).filter(([k, v]) => TELLING_STYLES.includes(k) && !PLAIN_STYLE.test(v)).map(([k, v]) => [k, v.slice(0, 80)]));
+  return {
+    page_title: payload.page.title.slice(0, 120),
+    ...(e.visible_text !== "" ? { visible_text: e.visible_text } : {}),
+    ...(e.accessible_name !== null && e.accessible_name !== e.visible_text ? { accessible_name: e.accessible_name } : {}),
+    ...(e.role !== null ? { role: e.role } : {}),
+    html: (/^<[^>]{0,400}>?/.exec(e.outer_html)?.[0] ?? "").slice(0, 400),
+    size: Math.round(e.rect.width) + "x" + Math.round(e.rect.height),
+    ...(e.ancestors !== undefined && e.ancestors.length > 0 ? { inside: e.ancestors.slice(0, 3).map(named).reverse().join(" > ") } : {}),
+    styles,
+  };
+}
+
 /**
  * The text form for a prompt: the user's instruction first, then the page data fenced and labelled as untrusted data.
  * `imageAttached` says whether the cropped picture goes along (the model must accept images).
  */
 export function selectionToPrompt(payload: SelectionPayload, options: { imageAttached?: boolean } = {}): string {
   const e = payload.element;
-  const { tag, id, selector, ...rest } = e;
-  void tag;
-  void id;
-  void selector;
-  const { image, ...detail } = rest;
-  const body = JSON.stringify({ page_title: payload.page.title, element: detail }, null, 2).replace(/`{3,}/g, "'''");
+  const { image } = e;
+  const body = JSON.stringify(shortElement(payload), null, 1).replace(/`{3,}/g, "'''");
   const lines = [
     payload.user_instruction,
     "",

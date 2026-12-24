@@ -7,6 +7,7 @@ import type { ConnectorsResponse, ProviderDirectoryResponse, RouterView } from "
 import { api } from "../lib/api";
 import { openInHarnessBrowser } from "../lib/harness-browser";
 import { errorText, useApp } from "../store/app";
+import { connectTarget } from "../lib/connect-target";
 import { Badge, Divider, Skeleton } from "./primitives";
 
 const INPUT =
@@ -233,33 +234,9 @@ export function ProviderDirectorySection({ onChanged }: { onChanged: () => void 
 
 type Connector = ConnectorsResponse["connectors"][number];
 
-function ConnectorRow({ connector, onChanged }: { connector: Connector; onChanged: () => void }) {
-  const toastNow = useApp((s) => s.toastNow);
-  const [busy, setBusy] = useState(false);
-
-  const connect = (): void => {
-    setBusy(true);
-    api
-      .addConnector({ name: connector.id, url: connector.url, transport: connector.transport as "streamable-http" | "sse" })
-      .then((server) => {
-        if (server.authUrl !== undefined) {
-          openInHarnessBrowser(server.authUrl);
-          toastNow("Sign in to " + connector.name + " in the Browser panel, then come back here.", "info");
-        } else if (server.status === "connected") {
-          toastNow(connector.name + " connected", "info");
-        } else if (server.status === "needs_auth") {
-          toastNow(
-            connector.name + " needs you to sign in. Open MCP to sign in, or connect it again with an access token.",
-            "warn",
-          );
-        } else if (server.error !== undefined) {
-          toastNow(connector.name + ": " + server.error, "warn");
-        }
-        onChanged();
-      })
-      .catch((error: unknown) => toastNow(errorText(error), "error"))
-      .finally(() => setBusy(false));
-  };
+function ConnectorRow({ connector }: { connector: Connector }) {
+  const setConnecting = useApp((s) => s.setConnecting);
+  const connect = (): void => setConnecting(connectTarget(connector));
 
   return (
     <div className={ROW} data-testid={"connector-" + connector.id}>
@@ -283,12 +260,10 @@ function ConnectorRow({ connector, onChanged }: { connector: Connector; onChange
                   ? "added"
                   : connector.status}
             </Badge>
-            {connector.authUrl !== undefined && (
+            {connector.status === "needs_auth" && (
               <button
                 type="button"
-                onClick={() => {
-                  if (connector.authUrl !== undefined) openInHarnessBrowser(connector.authUrl);
-                }}
+                onClick={connect}
                 className="font-mono text-[10px] text-accent hover:underline"
                 data-testid={"connector-sign-in-" + connector.id}
               >
@@ -298,23 +273,22 @@ function ConnectorRow({ connector, onChanged }: { connector: Connector; onChange
             <button
               type="button"
               className={LINK}
-              disabled={busy}
               onClick={connect}
               title="Connect again (for example after signing in)"
               data-testid={"connector-retry-" + connector.id}
             >
-              {busy ? "…" : "retry"}
+              retry
             </button>
           </span>
         ) : (
-          <button type="button" className={"ml-auto " + LINK} disabled={busy} onClick={connect} data-testid={"connector-add-" + connector.id}>
-            {busy ? "connecting…" : "connect"}
+          <button type="button" className={"ml-auto " + LINK} onClick={connect} data-testid={"connector-add-" + connector.id}>
+            connect
           </button>
         )}
       </div>
       <div className="mt-0.5 text-[10px] leading-4 text-faint">{connector.description}</div>
       {connector.error !== undefined && connector.error !== "" && (
-        <div className="mt-0.5 break-words font-mono text-[10px] leading-4 text-danger" data-testid={"connector-error-" + connector.id}>
+        <div className="mt-0.5 break-words font-mono text-[10px] leading-4 text-fg" data-testid={"connector-error-" + connector.id}>
           {connector.error}
         </div>
       )}
@@ -326,6 +300,8 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
   const toastNow = useApp((s) => s.toastNow);
   const refreshMcp = useApp((s) => s.refreshMcp);
   const openSettings = useApp((s) => s.openSettings);
+  const connecting = useApp((s) => s.connecting);
+  const setConnecting = useApp((s) => s.setConnecting);
   const [data, setData] = useState<ConnectorsResponse | null>(null);
   const [apps, setApps] = useState<RouterView | null>(null);
   const [filter, setFilter] = useState("");
@@ -343,8 +319,12 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
   const loadApps = useCallback(() => {
     api.router().then(setApps).catch(() => undefined);
   }, []);
-  useEffect(load, [load]);
   useEffect(loadApps, [loadApps]);
+
+  // The authorization step closed: the list shows what came of it.
+  useEffect(() => {
+    if (connecting === null) load();
+  }, [connecting, load]);
 
   const changed = (): void => {
     load();
@@ -381,14 +361,15 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
   }, [data, filter]);
 
   const addCustom = (): void => {
+    if (token.trim() === "") {
+      setConnecting({ id: slug(name), name: name.trim(), url: url.trim() });
+      return;
+    }
     setBusy(true);
     api
-      .addConnector({ name: slug(name), url: url.trim(), ...(token.trim() !== "" ? { token: token.trim() } : {}) })
+      .addConnector({ name: slug(name), url: url.trim(), token: token.trim() })
       .then((server) => {
-        if (server.authUrl !== undefined) {
-          openInHarnessBrowser(server.authUrl);
-          toastNow("Sign in in the Browser panel, then come back here.", "info");
-        } else if (server.status === "connected") toastNow(name.trim() + " connected", "info");
+        if (server.status === "connected") toastNow(name.trim() + " connected", "info");
         else if (server.error !== undefined) toastNow(name.trim() + ": " + server.error, "warn");
         setName("");
         setUrl("");
@@ -475,7 +456,7 @@ export function ConnectorsSection({ onChanged }: { onChanged: () => void }) {
         <div key={group.label} className="flex flex-col gap-1">
           <div className="mt-1 font-mono text-[10px] uppercase tracking-wide text-faint">{group.label}</div>
           {group.rows.map((connector) => (
-            <ConnectorRow key={connector.id} connector={connector} onChanged={changed} />
+            <ConnectorRow key={connector.id} connector={connector} />
           ))}
         </div>
       ))}

@@ -140,7 +140,7 @@ export function FilesPanel({ visible }: { visible: boolean }) {
       </div>
 
       {failure !== null && (
-        <div className="mx-1.5 mt-1 rounded-sm border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] text-danger" role="alert">
+        <div className="mx-1.5 mt-1 rounded-sm border border-danger/40 bg-danger/10 px-2 py-1 text-[10px] text-fg" role="alert">
           {failure}
         </div>
       )}

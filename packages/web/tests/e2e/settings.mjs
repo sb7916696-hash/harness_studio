@@ -191,11 +191,13 @@ async function main() {
     await id("connector-name").fill("Stand In Service");
     await id("connector-url").fill(service.url);
     await id("connector-add").click();
-    // Sign-in opens in Harness-Studio's own Browser panel, completes OAuth, and connects the MCP server.
-    await page.waitForFunction(async () => {
-      const b = await (await fetch("/api/browser")).json();
-      return typeof b.title === "string" && b.title.includes("Connected");
-    }, { timeout: 15_000 });
+    // The authorization step comes first; the service's page opens in a tab of its own, completes OAuth, and connects the MCP server.
+    await id("connect-dialog").waitFor();
+    const signIn = page.context().waitForEvent("page");
+    await id("connect-authorize").click();
+    await (await signIn).getByText("stand-in-service is connected").waitFor();
+    await page.locator('[data-testid="connect-dialog"][data-phase="done"]').waitFor();
+    await id("connect-done").click();
     await page.getByText("stand-in-service").first().waitFor();
     await page.locator("div", { hasText: /^stand-in-service/ }).getByText("connected", { exact: true }).first().waitFor({ timeout: 10_000 });
     assertions += 1;

@@ -57,7 +57,7 @@ export function RoutePill() {
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className={"inline-flex h-6 max-w-[460px] items-center gap-1.5 rounded-sm border px-1.5 font-mono text-[10px] " + (handedOver ? "border-warn/50 text-warn" : "border-line text-muted hover:text-fg")}
+        className={"inline-flex h-6 max-w-[460px] items-center gap-1.5 rounded-sm border px-1.5 font-mono text-[10px] " + (handedOver ? "border-warn/50 text-fg" : "border-line text-muted hover:text-fg")}
         data-testid="route-pill"
         title="Universal Router"
       >
@@ -76,7 +76,7 @@ export function RoutePill() {
               </div>
               <div className="text-[10px] text-faint">{last.rating.why.join("; ")}</div>
               {last.tried.map((t, i) => (
-                <div key={i} className={"font-mono text-[10px] " + (t.result === "answered" ? "text-ok" : "text-warn")}>
+                <div key={i} className={"font-mono text-[10px] " + (t.result === "answered" ? "text-ok" : "text-fg")}>
                   {t.result === "answered" ? "✓" : "✗"} {t.key} · {t.result}{t.result !== "answered" ? " · " + t.detail : ""}
                 </div>
               ))}

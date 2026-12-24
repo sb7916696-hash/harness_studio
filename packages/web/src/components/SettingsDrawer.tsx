@@ -5,7 +5,6 @@
 import { useEffect, useState } from "react";
 import type { LspServersResponse } from "@harness-studio/shared";
 import { api } from "../lib/api";
-import { openInHarnessBrowser } from "../lib/harness-browser";
 import { errorText, THEMES, useApp, type Theme } from "../store/app";
 import { ConnectorsSection, ProviderDirectorySection } from "./AddSections";
 import { PermissionsField } from "./SetupDialog";
@@ -181,7 +180,7 @@ export function SettingsDrawer() {
                       <button
                         type="button"
                         onClick={() => void revokeTrust()}
-                        className="h-7 rounded-md border border-line px-2 text-[11px] text-muted hover:text-danger"
+                        className="h-7 rounded-md border border-line px-2 text-[11px] text-muted hover:text-fg"
                         data-testid="trust-revoke"
                       >
                         Trusted · Revoke
@@ -193,7 +192,7 @@ export function SettingsDrawer() {
                           setOpen(false);
                           setTrustDialogOpen(true);
                         }}
-                        className="h-7 rounded-md border border-warn/40 px-2 text-[11px] text-warn hover:bg-warn/10"
+                        className="h-7 rounded-md border border-warn/40 px-2 text-[11px] text-fg hover:bg-warn/10"
                       >
                         Restricted · Review
                       </button>
@@ -540,9 +539,7 @@ function McpSection({
             {server.authUrl !== undefined && (
               <button
                 type="button"
-                onClick={() => {
-                  if (server.authUrl !== undefined) openInHarnessBrowser(server.authUrl);
-                }}
+                onClick={() => useApp.getState().setConnecting({ id: server.name, name: server.name, added: true })}
                 className="ml-auto whitespace-nowrap font-mono text-[10px] text-accent hover:underline"
                 data-testid={"mcp-sign-in-" + server.name}
               >
@@ -575,13 +572,13 @@ function McpSection({
                   })
                   .catch((error: unknown) => onToast(errorText(error), "error"));
               }}
-              className="font-mono text-[10px] text-muted hover:text-danger"
+              className="font-mono text-[10px] text-muted hover:text-fg"
             >
               remove
             </button>
           </div>
           {server.error !== undefined && (
-            <div className={"mt-0.5 font-mono text-[10px] " + (server.status === "needs_auth" ? "text-muted" : "text-danger")}>{server.error}</div>
+            <div className={"mt-0.5 font-mono text-[10px] " + (server.status === "needs_auth" ? "text-muted" : "text-fg")}>{server.error}</div>
           )}
           {missingSecret(server.error) !== null && (
             <MissingSecretField keyId={missingSecret(server.error) as string} serverName={server.name} onSaved={onChanged} onToast={onToast} />
@@ -675,10 +672,10 @@ function LspSection() {
           {loading ? "Checking…" : "Recheck"}
         </button>
       </div>
-      {error !== null && <div className="text-[11px] text-danger">{error}</div>}
+      {error !== null && <div className="text-[11px] text-fg">{error}</div>}
       {data === null && error === null && <Skeleton label="Looking for language servers…" rows={4} testId="lsp-skeleton" />}
       {(data?.warnings ?? []).map((warning, index) => (
-        <div key={index} className="break-all rounded-sm border border-warn/40 px-1.5 py-1 text-[11px] text-warn">
+        <div key={index} className="break-all rounded-sm border border-warn/40 px-1.5 py-1 text-[11px] text-fg">
           {warning}
         </div>
       ))}

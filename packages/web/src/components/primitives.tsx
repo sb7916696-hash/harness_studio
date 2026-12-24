@@ -71,8 +71,8 @@ export function Badge({
   const tones: Record<string, string> = {
     neutral: "border-line text-muted",
     ok: "border-ok/40 text-ok",
-    warn: "border-warn/40 text-warn",
-    danger: "border-danger/40 text-danger",
+    warn: "border-warn/40 text-fg",
+    danger: "border-danger/40 text-fg",
     accent: "border-accent/40 text-accent",
   };
   return (
@@ -108,7 +108,7 @@ const BAR_WIDTHS = ["w-11/12", "w-3/4", "w-5/6", "w-2/3"];
 export function Skeleton({ label = "Loading…", rows = 3, testId, error = null, onRetry }: { label?: string; rows?: number; testId?: string; error?: string | null; onRetry?: () => void }) {
   if (error !== null) {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-[11px] text-warn" role="alert" data-testid={testId} data-failed="">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg" role="alert" data-testid={testId} data-failed="">
         <span className="min-w-0 break-words">{error}</span>
         {onRetry !== undefined && (
           <button type="button" onClick={onRetry} className="h-6 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-muted hover:text-fg">

@@ -125,7 +125,7 @@ export function SelectionCard({
         </button>
       </div>
       <div className="mt-0.5 truncate font-mono text-[10px] text-faint" title={selection.text}>
-        {selection.text !== "" ? selection.text : selection.html}
+        {selection.text !== "" ? selection.text : (selection.html.split(">", 1)[0] ?? "") + ">"}
       </div>
       {(selection.shadow?.inShadow === true || (selection.frame?.depth ?? 0) > 0 || selection.frame?.crossOrigin === true) && (
         <div className="mt-0.5 font-mono text-[10px] text-muted" data-testid="browser-selection-where">
@@ -158,7 +158,7 @@ export function SelectionCard({
       />
 
       <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10px] text-faint">
-        <span>What will be sent</span>
+        <span>Your words and a short description of the element are added</span>
         <span className="flex items-center gap-1">
           <CopyButton text={selection.html} label="Copy HTML" />
           {cssText !== "" && <CopyButton text={cssText} label="Copy CSS" />}
@@ -170,12 +170,15 @@ export function SelectionCard({
           {preview === null ? "preparing…" : preview.redactions === 0 ? "nothing needed masking" : preview.redactions + " value" + (preview.redactions === 1 ? "" : "s") + " masked"}
         </span>
       </div>
+      <details>
+        <summary className="cursor-pointer font-mono text-[10px] text-faint hover:text-fg">Show the text that is added</summary>
       <pre
         className="hs-scroll mt-0.5 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-line bg-surface-2 p-1.5 font-mono text-[10px] leading-4 text-muted"
         data-testid="browser-prompt-preview"
       >
         {preview === null ? "" : preview.prompt}
       </pre>
+      </details>
       <div className="mt-0.5 font-mono text-[10px] text-faint">Cookies, storage, password, card and token field values, and hidden inputs are never read or sent.</div>
 
       <div className="mt-1 flex items-center gap-2" data-testid="browser-image-row">
@@ -201,7 +204,7 @@ export function SelectionCard({
       </div>
 
       {failure !== null && (
-        <div className="mt-1 font-mono text-[10px] text-danger" data-testid="browser-selection-error">
+        <div className="mt-1 font-mono text-[10px] text-fg" data-testid="browser-selection-error">
           {failure}
         </div>
       )}

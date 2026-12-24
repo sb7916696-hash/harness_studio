@@ -50,7 +50,7 @@ export function TrustDialog() {
     >
       <div className="flex max-h-[85vh] w-[560px] max-w-full flex-col overflow-hidden rounded-md border border-warn/50 bg-surface shadow-2xl">
         <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-          <span className="text-warn"><Icon name="shield" size={15} /></span>
+          <span className="text-fg"><Icon name="shield" size={15} /></span>
           <h2 id="trust-title" className="text-[13px] font-medium text-fg">
             {changed ? "This folder's settings changed" : "Do you trust this folder?"}
           </h2>
@@ -111,7 +111,7 @@ export function TrustDialog() {
           <button
             type="button"
             onClick={() => void grantTrust()}
-            className="h-7 rounded-sm border border-warn/50 px-3 text-[12px] text-warn hover:bg-warn/10"
+            className="h-7 rounded-sm border border-warn/50 px-3 text-[12px] text-fg hover:bg-warn/10"
             data-testid="trust-accept"
           >
             Trust this folder

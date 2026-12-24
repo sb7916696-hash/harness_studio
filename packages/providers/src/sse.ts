@@ -8,6 +8,8 @@ import {
   classifyProviderStatus,
   parseRetryAfterMs,
   parseResetAt,
+  NO_ANSWER,
+  type ProviderError,
 } from "./types.js";
 
 export interface SseChunk {
@@ -16,6 +18,35 @@ export interface SseChunk {
 }
 
 const DECODER = new TextDecoder();
+
+/** How long a service may take to say anything at all to a request. */
+const FIRST_ANSWER_MS = 55_000;
+
+/**
+ * Sends a chat request. A service that does not react within a minute is reported as not answering, so the user (or the next model)
+ * is not kept waiting. A server on this computer or in the home network may take as long as it needs: it may be loading its model.
+ */
+export async function postChat(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, waitMs = FIRST_ANSWER_MS): Promise<Response> {
+  const own = new AbortController();
+  let late = false;
+  const timer = /^https?:\/\/(?:localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|[^/]+\.local\b)/i.test(url) ? undefined : setTimeout(() => {
+    late = true;
+    own.abort();
+  }, waitMs);
+  try {
+    return await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify(body), signal: AbortSignal.any([signal, own.signal]) });
+  } catch (err) {
+    if (late) throw new ProviderRequestError({ kind: "network", detail: NO_ANSWER + Math.round(waitMs / 1000) + " seconds. It may be busy: try again, or pick another model." });
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The error for a chat request that could not be sent or got no answer. */
+export function sendFailure(err: unknown): ProviderError {
+  return err instanceof ProviderRequestError ? err.providerError : { kind: "network", detail: String(err).slice(0, 300) };
+}
 
 export async function* readSseStream(
   body: ReadableStream<Uint8Array>,

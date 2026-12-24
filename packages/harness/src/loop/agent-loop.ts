@@ -17,6 +17,7 @@ import {
   type ProviderAuthContext,
   type ProviderError,
   type ProviderEvent,
+  NO_ANSWER,
 } from "@harness-studio/providers";
 import type { CanonicalMessage, ToolResultBlock, ToolUseBlock } from "@harness-studio/shared";
 import { calibrationFrom, checkBudget, historyCharCount, truncateToolResultsForRequest } from "../context/budget.js";
@@ -45,7 +46,9 @@ import { executeToolCalls, resultsAsUserMessage } from "./turn-executor.js";
 import { LOAD_TOOLS, offeredTools } from "./tool-loader.js";
 import { InvocationLedger } from "./invocation-ledger.js";
 import type { HookStages, ExecutedCall } from "./turn-executor.js";
-import { announcesAction, asksUser, commandsInText, filesAskedFor, holdsUnreadCommand, waitsForUser } from "./text-commands.js";
+import { announcesAction, asksForWork, asksUser, commandsInText, filesAskedFor, filesInText, holdsUnreadCommand, isQuestion, waitsForUser } from "./text-commands.js";
+import { knownToolName } from "../tools/repair.js";
+import { textToolsPrompt, withoutToolMessages } from "./text-tools.js";
 import { DEFAULT_TURN_CONFIG, type AnsweredBy, type EmitFn, type TurnConfig, type TurnStopReason, type TurnUsage } from "./runtime-events.js";
 
 export interface SubagentRegistryView {
@@ -194,6 +197,16 @@ export class AgentLoop {
   private stopHookContinued = false;
   /** tool calls this run has made, and whether it was already told off for claiming work */
   private toolCallsThisRun = 0;
+  /** The tools go to the model as text and it writes its commands (it cannot call tools, or does not). */
+  private get textTools(): boolean {
+    return this.tools.length > 0 && String(this.opts.provider.id) !== "router" && (this.opts.model.supportsTools === false || this.textToolsFor === this.opts.model.id);
+  }
+  /** The model that was moved to text commands in this conversation. */
+  private textToolsFor: string | null = null;
+  /** The user was told that the model only talked: this run is over. */
+  private gaveUp = false;
+  /** Something was changed, or could have been, in this run. */
+  private wroteThisRun = false;
   private claimChallenged = false;
   private rejectedToolCalls = 0;
   private streamRetries = 0;
@@ -205,6 +218,8 @@ export class AgentLoop {
   private asked = "";
   private toldMissing = "";
   private shrinksThisRun = 0;
+  /** When the model's service began to fail, until it answers again. */
+  private failingSince: number | null = null;
 
   constructor(private opts: AgentLoopOptions) {
     this.processes = new ProcessRegistry(opts.parentProcesses);
@@ -319,7 +334,8 @@ export class AgentLoop {
   /** Tokens every request spends before the conversation: the system prompt and the tool list. */
   private overheadTokens(): number {
     let chars = this.opts.systemPrompt.length;
-    if (this.opts.model.supportsTools !== false) {
+    if (this.textTools) chars += textToolsPrompt(this.tools).length;
+    else {
       try {
         chars += JSON.stringify(toProviderToolSchemas(offeredTools(this.tools, this.loadedTools))).length;
       } catch { /* a tool that cannot be listed adds nothing */ }
@@ -649,22 +665,30 @@ export class AgentLoop {
    * Some models, cheap free ones especially, describe the work or write tool calls out
    * as text. Nothing has changed on the user's computer, so they must not be told it has.
    */
-  private challengeUnbackedClaim(reply: string): boolean {
+  private challengeUnbackedClaim(reply: string, transport?: string): boolean {
     if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || this.toolCallsThisRun > 0) return false;
     const wroteOutToolCall = TOOL_CALL_AS_TEXT.test(reply);
-    if (!wroteOutToolCall && !CLAIMS_WORK.test(reply)) return false;
+    // "Python was created by…" answers a question; only "I have created…" claims work there.
+    if (!wroteOutToolCall && !(isQuestion(this.asked) ? CLAIMS_OWN_WORK : CLAIMS_WORK).test(reply)) return false;
+    const routed = String(this.opts.provider.id) === "router";
     // The router hands work to a CLI agent that runs its own tools: when it says it did the
     // work, it did. The "nothing changed" note would be false there.
-    if (String(this.opts.provider.id) === "router") return false;
-    if (this.claimChallenged || this.opts.model.supportsTools === false) {
+    if (routed && transport !== "api") return false;
+    if (this.gaveUp) return false;
+    if (this.claimChallenged) {
+      // Told once and it still only talks: the tools as plain text, which every model can write; then another model.
+      if (this.useTextTools()) return true;
+      if (this.moveOn("it said the work was done but ran no tools")) {
+        this.claimChallenged = false;
+        return this.challengeUnbackedClaim(reply, transport);
+      }
+      this.gaveUp = true;
       this.pushHistory({
         id: "assistant-note-" + Date.now(),
         role: "assistant",
         blocks: [{
           kind: "text",
-          text: HARNESS_NOTE_PREFIX + (this.opts.model.supportsTools === false
-            ? "this model can't use tools, so nothing on your computer changed, whatever it said above. Pick a model marked with the tools icon."
-            : "the model said it did this work but ran no tools, so nothing on your computer changed. Try again, or pick a different model."),
+          text: HARNESS_NOTE_PREFIX + "nothing on your computer changed. The model only described the work, also after Harness-Studio asked it to use the tools and offered them in a simpler form. A stronger model will do it: pick one in the model list and send your message again.",
         }],
       });
       return false;
@@ -681,6 +705,31 @@ export class AgentLoop {
       }],
     });
     return true;
+  }
+
+  /** Offers the tools as text from now on. False when they are already, or the router decides per step who answers. */
+  private useTextTools(): boolean {
+    if (this.textTools || this.tools.length === 0 || String(this.opts.provider.id) === "router") return false;
+    this.textToolsFor = this.opts.model.id;
+    this.pushHistory({
+      id: "user-" + HARNESS_REMINDER_ID + "-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+      role: "user",
+      blocks: [{
+        kind: "text",
+        text: HARNESS_REMINDER_OPEN + "Nothing has been done on the computer yet. Do the user's request now: write the commands as <tool_call>{\"name\": …, \"arguments\": {…}}</tool_call>, as described under \"Using tools\". They are run for you." + HARNESS_REMINDER_CLOSE,
+      }],
+    });
+    return true;
+  }
+
+  /** New files a reply shows in full when nothing was saved in this run. A file that exists is not overwritten from a reply. */
+  private filesShown(reply: string): { calls: { name: string; input: Record<string, unknown> }[]; rest: string } | null {
+    const mode = String(this.opts.mode ?? "");
+    if ((this.opts.depth ?? 0) > 0 || this.wroteThisRun || mode === "plan" || mode === "explore" || isQuestion(this.asked) || !this.tools.some((t) => t.name === "Write")) return null;
+    const { files, rest } = filesInText(reply);
+    const root = path.resolve(this.opts.workspaceRoot);
+    if (files.length === 0 || files.some((f) => { const at = path.resolve(root, f.path); return !at.startsWith(root + path.sep) || fs.existsSync(at); })) return null;
+    return { calls: files.map((f) => ({ name: "Write", input: { file_path: f.path, content: f.content } })), rest };
   }
 
   /**
@@ -725,7 +774,7 @@ export class AgentLoop {
   /** Asked to make files, and they are not there: nothing was done yet, or some were left out. A false claim is answered elsewhere. */
   private filesLeftOut(reply: string): boolean {
     const mode = String(this.opts.mode ?? "");
-    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || this.opts.model.supportsTools === false || mode === "plan" || mode === "explore" || this.claimChallenged || asksUser(reply)) return false;
+    if ((this.opts.depth ?? 0) > 0 || this.tools.length === 0 || mode === "plan" || mode === "explore" || this.gaveUp || asksUser(reply)) return false;
     const missing = this.missingFiles().join(", ").slice(0, 1200);
     if (missing === "") return false;
     if (this.toolCallsThisRun === 0) return this.sendBack("Nothing has been done yet: you called no tool, and these files the user asked for do not exist: " + missing + ". Create them now with tool calls.");
@@ -739,6 +788,10 @@ export class AgentLoop {
   private sendBack(say: string): boolean {
     // Asked often enough: another model takes the work, if there is one.
     if (this.carriedOn >= MAX_CARRY_ON) {
+      if (this.toolCallsThisRun === 0 && this.useTextTools()) {
+        this.carriedOn = 0;
+        return true;
+      }
       if (!this.moveOn("it stopped with the work unfinished")) return false;
       this.carriedOn = 0;
     }
@@ -755,6 +808,9 @@ export class AgentLoop {
     this.stopHookContinued = false;
     this.toolCallsThisRun = 0;
     this.claimChallenged = false;
+    this.wroteThisRun = false;
+    this.gaveUp = false;
+    this.failingSince = null;
     this.rejectedToolCalls = 0;
     this.streamRetries = 0;
     this.shrinksThisRun = 0;
@@ -981,16 +1037,15 @@ export class AgentLoop {
           // MCP tools by name only until the model loads them (tool-loader.ts).
           const requestedTools = offeredTools(modeTools, this.loadedTools);
           this.offered = requestedTools;
-          const canCallTools = this.opts.model.supportsTools !== false;
+          const messages = this.textTools ? withoutToolMessages(this.requestMessages()) : this.requestMessages();
           const request = {
             model: this.opts.model.id,
-            system: canCallTools
-              ? this.opts.systemPrompt
-              : this.opts.systemPrompt + "\n\nThis model cannot call tools in this session. Answer from the conversation, and say so if a task needs file or shell access.",
+            // A model without tool calls gets the tools as text and writes its commands: text-tools.ts.
+            system: this.textTools && requestedTools.length > 0 ? this.opts.systemPrompt + "\n\n" + textToolsPrompt(requestedTools) : this.opts.systemPrompt,
             messages: this.opts.model.supportsVision === false && this.opts.describeImage !== undefined
-              ? await imagesAsText(this.requestMessages(), this.opts.describeImage)
-              : this.requestMessages(),
-            tools: canCallTools ? toProviderToolSchemas(requestedTools) : [],
+              ? await imagesAsText(messages, this.opts.describeImage)
+              : messages,
+            tools: this.textTools ? [] : toProviderToolSchemas(requestedTools),
             maxTokens: requestMaxTokens(this.opts.model.maxOutputTokens),
             metadata: { thinking: this.opts.model.supportsThinking === true, ...(this.opts.effort !== undefined ? { effort: this.opts.effort } : {}) },
           };
@@ -1097,6 +1152,9 @@ export class AgentLoop {
         // replayed without duplicating what the user already saw.
         if (streamError === undefined || transient === undefined || emittedOutput || attempt >= maxRetries || this.signal.aborted) break;
         const delayMs = Math.min(transient.retryAfterMs ?? retryBaseMs * 2 ** attempt, 65_000);
+        // Nobody waits minutes for a first answer. In the middle of a job, a limit that says when it ends is waited for.
+        this.failingSince ??= attemptStarted;
+        if (Date.now() + delayMs - this.failingSince > MAX_FAILING_MS && !(this.toolCallsThisRun > 0 && transient.retryAfterMs !== undefined)) break;
         this.emit({ type: "provider.retry", attempt: attempt + 1, maxAttempts: maxRetries, delayMs, reason: streamError });
         await abortableDelay(delayMs, this.signal);
         if (this.signal.aborted) break;
@@ -1116,6 +1174,9 @@ export class AgentLoop {
         } catch { /* fall through and show the provider's error */ }
       }
 
+      // This model or its service takes no tools, or keeps refusing the model's calls: the tools go as text instead.
+      if (streamError && !this.signal.aborted && !this.textTools && (NO_TOOLS_HERE.test(streamError) || (REJECTED_TOOL_CALL.test(streamError) && this.rejectedToolCalls >= MAX_REJECTED_TOOL_CALLS)) && this.useTextTools()) continue;
+
       // Some services refuse a made-up tool name themselves, so it never reaches us as a call.
       if (streamError && !this.signal.aborted && REJECTED_TOOL_CALL.test(streamError) && this.rejectedToolCalls < MAX_REJECTED_TOOL_CALLS) {
         this.rejectedToolCalls++;
@@ -1130,7 +1191,7 @@ export class AgentLoop {
         continue;
       }
 
-      if (streamError && !this.signal.aborted && this.streamRetries < 2 && TRANSIENT_STREAM_ERR.test(streamError)) {
+      if (streamError && !this.signal.aborted && this.streamRetries < 2 && TRANSIENT_STREAM_ERR.test(streamError) && !streamError.startsWith(NO_ANSWER) && (this.failingSince === null || Date.now() - this.failingSince < MAX_FAILING_MS)) {
         this.streamRetries++;
         await new Promise((r) => setTimeout(r, 1500));
         continue;
@@ -1152,11 +1213,21 @@ export class AgentLoop {
       // These limits are for a model or service stuck failing, not for a long job's odd slip.
       this.rejectedToolCalls = 0;
       this.shrinksThisRun = 0;
+      this.failingSince = null;
       const finalized = assembler.finalize(finishSeen);
       // Commands a model wrote as text are run as the tool calls they are.
       if (!this.signal.aborted && !finalized.assistantBlocks.some((b) => b.kind === "tool_use")) {
         const written = finalized.assistantBlocks.flatMap((b) => (b.kind === "text" ? [b.text] : [])).join("\n");
-        const read = commandsInText(written, new Set(this.tools.map((t) => t.name)));
+        const working = this.textTools || this.claimChallenged || asksForWork(this.asked);
+        const read = commandsInText(written, new Set(this.tools.map((t) => t.name)), working);
+        // Whole files shown in the reply instead of saved: the harness saves them.
+        if (read.calls.length === 0 && working) {
+          const shown = this.filesShown(written);
+          if (shown !== null) {
+            read.calls = shown.calls;
+            read.rest = shown.rest;
+          }
+        }
         if (read.calls.length > 0) {
           finalized.assistantBlocks = [
             ...finalized.assistantBlocks.filter((b) => b.kind !== "text"),
@@ -1209,7 +1280,7 @@ export class AgentLoop {
           continue;
         }
         if (this.carryOn(reply)) continue;
-        if (this.challengeUnbackedClaim(reply)) continue;
+        if (this.challengeUnbackedClaim(reply, lastAnsweredBy?.transport)) continue;
         if (this.filesLeftOut(reply)) continue;
         const reason = await this.stopHookReason();
         if (reason !== null) {
@@ -1226,6 +1297,7 @@ export class AgentLoop {
       }
 
       this.toolCallsThisRun += toolCalls.length;
+      if (toolCalls.some((c) => ["Write", "Edit", "Bash"].includes(knownToolName(c.toolName, this.tools.map((t) => t.name)) ?? ""))) this.wroteThisRun = true;
       this.carriedOn = 0;
       const { results, inOrder } = await executeToolCalls(toolCalls, {
         // The loader is not in the registry: it exists only while MCP tools wait to be loaded.
@@ -1336,6 +1408,9 @@ const HARNESS_REMINDER_OPEN = "<harness_reminder>\n";
 const HARNESS_REMINDER_CLOSE = "\n</harness_reminder>";
 
 /** "I've created the file", "the site is now running", "Done! I added...". */
+const CLAIMS_OWN_WORK = /\bi(?:'ve|’ve| have| just)\b[^.!?\n]{0,80}\b(?:creat|wrot|written|sav|add|updat|install|buil|fix|set up|implement|modif|delet|remov|start|run|generat)/i;
+/** The service or the model takes no tool calls at all. */
+const NO_TOOLS_HERE = /(?:does(?:n['’]t| not)|do(?:n['’]t| not)|not) (?:currently )?support(?:ed)?[^.\n]{0,40}\b(?:tools?|functions?)\b|support (?:for )?tool (?:use|calling)|\b(?:tools?|tool_choice|tool use|tool calling|function calling)\b[^.\n]{0,40}(?:not (?:supported|available|enabled|allowed)|unsupported)/i;
 const CLAIMS_WORK = /\b(?:i(?:'ve| have| just)?|has been|have been|successfully|is now|are now|all set|done)\b[^.!?\n]{0,80}\b(?:creat|wrot|written|sav|add|updat|install|buil|fix|set up|implement|modif|delet|remov|start|run|generat)/i;
 
 /** A tool call the model typed instead of making. */
@@ -1348,9 +1423,12 @@ function isProviderFailureMessage(message: CanonicalMessage): boolean {
   return block?.kind === "text" && (block.text.startsWith(PROVIDER_FAILURE_PREFIX) || block.text.startsWith(HARNESS_NOTE_PREFIX));
 }
 
+/** How long a failing service is asked again before the user is told. */
+const MAX_FAILING_MS = 45_000;
+
 function isTransientProviderError(error: ProviderError): boolean {
   // A daily quota will not recover within any backoff we would wait through.
-  if (/per-day|per day|daily (?:limit|quota)/i.test(error.detail)) return false;
+  if (/per-day|per day|daily (?:limit|quota)/i.test(error.detail) || error.detail.startsWith(NO_ANSWER)) return false;
   return error.kind === "rate_limit" || error.kind === "overloaded" || error.kind === "network";
 }
 

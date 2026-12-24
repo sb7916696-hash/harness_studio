@@ -150,11 +150,11 @@ export function BrainTab() {
           </div>
         )}
         {status.lastError !== null && (
-          <div className="text-[10px] text-warn" data-testid="brain-last-error">
+          <div className="text-[10px] text-fg" data-testid="brain-last-error">
             last problem ({status.lastError.kind}): {status.lastError.message} · {new Date(status.lastError.at).toLocaleTimeString()}
           </div>
         )}
-        {status.health?.error !== undefined && !status.health.ok && <div className="text-[10px] text-danger">{status.health.error}</div>}
+        {status.health?.error !== undefined && !status.health.ok && <div className="text-[10px] text-fg">{status.health.error}</div>}
       </section>
     </div>
   );

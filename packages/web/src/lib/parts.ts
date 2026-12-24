@@ -107,7 +107,8 @@ export interface NoticePart {
   kind: "notice";
   id: string;
   text: string;
-  tone: "info" | "warn" | "error";
+  /** "plain": what a provider said, shown like the rest of the conversation. */
+  tone: "info" | "warn" | "error" | "plain";
 }
 
 export type TranscriptPart = UserPart | ThinkingPart | TextPart | ToolPart | NoticePart;

@@ -124,12 +124,12 @@ export function LiveTab() {
                 )}
               </div>
               <div className="text-faint">{c.way !== null ? c.way + ". " : ""}{c.note}</div>
-              {c.state === "needs sign-in" && <div className="text-warn" data-testid={"router-signin-" + c.agentId}>Sign in to {c.name} in its own app or terminal, then press Try again.</div>}
+              {c.state === "needs sign-in" && <div className="text-fg" data-testid={"router-signin-" + c.agentId}>Sign in to {c.name} in its own app or terminal, then press Try again.</div>}
               {c.tried.length > 0 && (
                 <details>
                   <summary className="cursor-pointer text-faint">{c.tried.length} attempt{c.tried.length === 1 ? "" : "s"}</summary>
                   {c.tried.map((t, i) => (
-                    <div key={i} className={"font-mono " + (t.ok ? "text-ok" : "text-warn")}>
+                    <div key={i} className={"font-mono " + (t.ok ? "text-ok" : "text-fg")}>
                       {t.ok ? "✓" : "✗"} [{t.transport}] {t.command ?? t.way} · {Math.round(t.ms / 1000)}s{t.answeredModel != null ? " · " + t.answeredModel : ""}{t.error !== undefined ? " · " + t.error : ""}
                     </div>
                   ))}
@@ -164,7 +164,7 @@ export function LiveTab() {
               <div className="text-faint">{d.rating.why.join("; ")}</div>
               {d.mode !== undefined && <div className="text-faint" data-testid="router-decision-mode">{d.mode}{d.model != null ? " · model " + d.model : ""}{d.effort != null ? " · effort " + d.effort : ""}</div>}
               {d.tried.map((t, j) => (
-                <div key={j} className={"font-mono " + (t.result === "answered" ? "text-ok" : "text-warn")}>
+                <div key={j} className={"font-mono " + (t.result === "answered" ? "text-ok" : "text-fg")}>
                   {t.result === "answered" ? "✓" : "✗"} {t.key}{t.transport !== null ? " over " + t.transport : ""} · {t.result} · {Math.round(t.ms / 1000)}s{t.result !== "answered" ? " · " + t.detail : ""}
                 </div>
               ))}

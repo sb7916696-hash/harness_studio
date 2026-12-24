@@ -108,7 +108,7 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
             <span className="text-fg">{s.id}</span>
             <Badge tone="neutral">{s.kind}</Badge>
             {s.ok === null ? <span className="text-faint">not fetched yet</span> : <Badge tone="neutral">{s.entries} models</Badge>}
-            {s.ok === false && <span className="text-warn">{s.error ?? "failed"}{s.entries > 0 ? " (earlier data kept)" : ""}</span>}
+            {s.ok === false && <span className="text-fg">{s.error ?? "failed"}{s.entries > 0 ? " (earlier data kept)" : ""}</span>}
             {s.metric !== undefined && <span className="text-faint">{s.metric}{s.publishedAt !== undefined ? " · published " + s.publishedAt : ""}{s.ageHours !== undefined ? " · fetched " + (s.ageHours < 1 ? "just now" : s.ageHours + " h ago") : ""}</span>}
             {sourceUrlById.get(s.id) !== undefined && (
               <button
@@ -124,7 +124,7 @@ export function BenchmarksTab({ onImported, onReset }: { onImported: () => void;
           </div>
         ))}
         {status.lastAttempt !== null && !status.lastAttempt.ok && (
-          <div className="text-[10px] text-warn" data-testid="benchmarks-error">
+          <div className="text-[10px] text-fg" data-testid="benchmarks-error">
             Last attempt {when(status.lastAttempt.at)} failed: {Object.values(status.lastAttempt.errors).join("; ") || "unknown error"}. The earlier data is kept.
           </div>
         )}

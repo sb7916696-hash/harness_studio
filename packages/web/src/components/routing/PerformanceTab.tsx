@@ -133,7 +133,7 @@ export function PerformanceTab() {
         How routed work went, from the outcome ledger: every figure is a recorded attempt, and "accepted" is Harness-Studio's own check, not the
         model's claim. Latency is shown as p50 · p90 · p99 over attempts that recorded a duration.
       </p>
-      {error !== null && <div className="text-[11px] text-warn">Could not refresh: {error}</div>}
+      {error !== null && <div className="text-[11px] text-fg">Could not refresh: {error}</div>}
 
       <div className="grid grid-cols-2 gap-1 md:grid-cols-4" data-testid="perf-tiles">
         <Tile testId="perf-tile-calls" label="Attempts recorded" value={String(data.total)} sub={data.oldestAt !== null ? "since " + new Date(data.oldestAt).toLocaleDateString() : "none yet"} />

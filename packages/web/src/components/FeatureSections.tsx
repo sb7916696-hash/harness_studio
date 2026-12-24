@@ -146,7 +146,7 @@ export function MemoryField() {
           {data?.notes.map((note, index) => (
             <div key={index} className="break-words text-[11px] leading-5 text-muted">{note}</div>
           ))}
-          <button type="button" className="mt-1 font-mono text-[10px] text-muted hover:text-danger" onClick={clear}>
+          <button type="button" className="mt-1 font-mono text-[10px] text-muted hover:text-fg" onClick={clear}>
             clear all
           </button>
         </div>
@@ -286,7 +286,7 @@ export function SchedulesSection() {
             <button type="button" className={LINK} onClick={() => run(api.setScheduleEnabled(task.id, !task.enabled))}>
               {task.enabled ? "pause" : "resume"}
             </button>
-            <button type="button" className="font-mono text-[10px] text-muted hover:text-danger" onClick={() => run(api.deleteSchedule(task.id))}>
+            <button type="button" className="font-mono text-[10px] text-muted hover:text-fg" onClick={() => run(api.deleteSchedule(task.id))}>
               remove
             </button>
           </div>
@@ -383,7 +383,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     if (this.state.failed === null) return this.props.children;
     return (
       <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center" data-testid="crash-screen">
-        <div className="text-[13px] text-danger">Something went wrong on this screen.</div>
+        <div className="text-[13px] text-fg">Something went wrong on this screen.</div>
         <div className="max-w-md break-words font-mono text-[11px] text-faint">{this.state.failed}</div>
         <div className="text-[11px] text-muted">Your sessions and files are safe. Reloading usually fixes it.</div>
         <button type="button" onClick={() => window.location.reload()} className="mt-1 rounded-sm border border-line bg-surface-2 px-2 py-1 text-[11px] text-muted hover:text-fg">

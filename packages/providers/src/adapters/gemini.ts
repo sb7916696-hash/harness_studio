@@ -16,7 +16,7 @@ import type {
 } from "../types.js";
 import { ProviderRequestError, classifyProviderBody, classifyProviderStatus } from "../types.js";
 import { loadStaticCatalog } from "../registry.js";
-import { expectOk, readSseStream } from "../sse.js";
+import { expectOk, postChat, readSseStream, sendFailure } from "../sse.js";
 import { toGeminiTools } from "../normalize-tools.js";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -207,18 +207,13 @@ export class GeminiAdapter implements ProviderAdapter {
     const url = `${BASE}/models/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse`;
     let res: Response;
     try {
-      res = await fetch(url, {
-        method: "POST",
-        headers: { ...headers(key), "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify(body),
-        signal,
-      });
+      res = await postChat(url, headers(key), body, signal);
     } catch (err) {
       if (signal.aborted) {
         yield { type: "finish", reason: "aborted" };
         return;
       }
-      yield { type: "error", error: { kind: "network", detail: String(err).slice(0, 300) } };
+      yield { type: "error", error: sendFailure(err) };
       return;
     }
 

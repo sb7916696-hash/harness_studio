@@ -12,7 +12,7 @@ import {
   type HarnessModelRequest,
   type ProviderEvent,
 } from "../types.js";
-import { expectOk, readSseStream } from "../sse.js";
+import { expectOk, postChat, readSseStream, sendFailure } from "../sse.js";
 import { reportRateLimit, type RateLimitHook } from "../rate-limit.js";
 import { toOpenAITools } from "../normalize-tools.js";
 
@@ -227,18 +227,13 @@ export async function* streamOpenAIStyle(
   let res: Response | undefined;
   for (let attempt = 0; ; attempt++) {
     try {
-      res = await fetch(params.endpoint, {
-        method: "POST",
-        headers: { ...params.headers, "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify(body),
-        signal: params.signal,
-      });
+      res = await postChat(params.endpoint, params.headers, body, params.signal);
     } catch (err) {
       if (params.signal.aborted) {
         yield { type: "finish", reason: "aborted" };
         return;
       }
-      yield { type: "error", error: { kind: "network", detail: String(err).slice(0, 300) } };
+      yield { type: "error", error: sendFailure(err) };
       return;
     }
 

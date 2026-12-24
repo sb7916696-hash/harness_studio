@@ -7,8 +7,9 @@
 import { z } from "zod";
 import { defineTool, errorOut, textOut, type BuiltinTool } from "@harness-studio/harness";
 import type { BrowserSelection } from "@harness-studio/shared";
-import { resolveOmnibox, type OmniboxResult } from "./omnibox.js";
-import { challengeOf, chainOrder, engineSearchUrl, EngineHealth, type SearchConfig, type SearchEngine } from "./search-engines.js";
+import { resolveOmnibox, siteSearch, type OmniboxResult } from "./omnibox.js";
+import { answersQuery, challengeOf, chainOrder, engineSearchUrl, EngineHealth, type SearchConfig, type SearchEngine } from "./search-engines.js";
+import { SearchPages, type WebSearch } from "./search-page.js";
 import { sanitizeSelection } from "./selection-payload.js";
 import { buildMaskScript, buildSelectionScript, CLEAR_SELECTION_SCRIPT, HIDE_OUTLINE_SCRIPT, SHOW_OUTLINE_SCRIPT, UNMASK_SCRIPT } from "./selection-script.js";
 
@@ -212,6 +213,7 @@ export class BrowserController {
   private navigating = 0;
   private searchConfig: SearchConfig = { preferred: null, disabled: [] };
   private readonly health = new EngineHealth();
+  private searchPages: SearchPages | null = null;
   private starting: Promise<PageLike> | null = null;
   private lastError: string | undefined;
   /** The page's recent console output, newest last, for the agent's `console` action. */
@@ -416,6 +418,12 @@ export class BrowserController {
     return page;
   }
 
+  /** How words are searched before the search engines' own pages are tried (they show an automated browser bot checks). */
+  setWebSearch(search: WebSearch): void {
+    this.searchPages?.close();
+    this.searchPages = new SearchPages(search);
+  }
+
   /** Search engine chain settings (from the user's settings; set by the route layer). */
   setSearchConfig(config: SearchConfig): void {
     this.searchConfig = config;
@@ -590,7 +598,7 @@ export class BrowserController {
   }
 
   /** Reads the page that just loaded: status, final address, visible text and how many results it shows. Challenge pages cost no wait. */
-  private async inspectSearchPage(page: PageLike, engine: SearchEngine, response: unknown): Promise<{ status: number | null; url: string; text: string | null; resultCount: number | null }> {
+  private async inspectSearchPage(page: PageLike, engine: SearchEngine, response: unknown): Promise<{ status: number | null; url: string; text: string | null; resultCount: number | null; found?: string }> {
     const status = typeof (response as { status?: unknown } | null | undefined)?.status === "function" ? (response as { status(): number }).status() : null;
     const url = page.url();
     const early = challengeOf({ status, url, text: null, resultCount: null });
@@ -598,10 +606,10 @@ export class BrowserController {
     // Results render client-side on some engines: give them a moment before judging an empty page.
     await page.waitForSelector?.(engine.resultSelector, { timeout: 4_000, state: "attached" }).catch(() => undefined);
     try {
-      const seen = await page.evaluate<{ text: string; count: number }>(
-        "(() => ({ text: String((document.body && document.body.innerText) || '').slice(0, 6000), count: document.querySelectorAll(" + JSON.stringify(engine.resultSelector) + ").length }))()",
+      const seen = await page.evaluate<{ text: string; count: number; found?: string }>(
+        "(() => { const found = [...document.querySelectorAll(" + JSON.stringify(engine.resultSelector) + ")]; return { text: String((document.body && document.body.innerText) || '').slice(0, 6000), count: found.length, found: found.map((e) => String(e.innerText || '')).join(' ').slice(0, 20000) }; })()",
       );
-      return { status, url: page.url(), text: seen.text, resultCount: seen.count };
+      return { status, url: page.url(), text: seen.text, resultCount: seen.count, ...(seen.found !== undefined ? { found: seen.found } : {}) };
     } catch {
       return { status, url, text: null, resultCount: null };
     }
@@ -612,7 +620,19 @@ export class BrowserController {
    * next one is tried. If every engine is blocked the last challenge page stays on screen. Nothing is bypassed.
    */
   private async searchOpen(page: PageLike, query: string, fellBack: boolean): Promise<OpenResult> {
-    const chain = chainOrder(this.searchConfig);
+    const site = siteSearch(query);
+    if (site !== null) {
+      await this.gotoSettled(page, site);
+      return { kind: "search", url: site, query, fellBack, skipped: [], challenge: false };
+    }
+    const own = await this.searchPages?.addressFor(query).catch(() => null);
+    if (typeof own === "string") {
+      await this.gotoSettled(page, own);
+      return { kind: "search", url: own, query, fellBack, skipped: [], challenge: false };
+    }
+    const all = chainOrder(this.searchConfig);
+    const rested = all.filter((e) => this.health.cooldown(e.id) === null);
+    const chain = rested.length > 0 ? rested : all;
     const skipped: Array<{ engine: string; reason: string }> = [];
     let lastError: Error | null = null;
     let lastUrl: string | null = null;
@@ -635,6 +655,12 @@ export class BrowserController {
       if (challenge !== null) {
         this.health.markBlocked(engine.id, challenge);
         skipped.push({ engine: engine.id, reason: challenge });
+        continue;
+      }
+      // Some engines answer an automated browser with results about something else.
+      if (evidence.found !== undefined && !answersQuery(query, evidence.found)) {
+        this.health.markEmpty(engine.id, "results about something else");
+        skipped.push({ engine: engine.id, reason: "results about something else" });
         continue;
       }
       this.health.markOk(engine.id);
@@ -848,6 +874,7 @@ export class BrowserController {
   async close(): Promise<void> {
     if (this.idleTimer !== null) clearTimeout(this.idleTimer);
     this.idleTimer = null;
+    this.searchPages?.close();
     const browser = this.browser;
     this.browser = null;
     this.page = null;

@@ -35,17 +35,17 @@ function statusTone(state: ToolPart["state"]): {
     case "streaming":
       return { label: "input", className: "text-faint" };
     case "waiting":
-      return { label: "approval", className: "text-warn" };
+      return { label: "approval", className: "text-fg" };
     case "running":
       return { label: "running", className: "text-accent" };
     case "done":
       return { label: "done", className: "text-ok" };
     case "failed":
-      return { label: "error", className: "text-danger" };
+      return { label: "error", className: "text-fg" };
     case "cancelled":
       return { label: "stopped", className: "text-faint" };
     case "denied":
-      return { label: "denied", className: "text-danger" };
+      return { label: "denied", className: "text-fg" };
     default:
       return { label: state, className: "text-faint" };
   }
@@ -149,7 +149,7 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
           )}
 
           {part.state === "waiting" && (
-            <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-warn">
+            <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-fg">
               <Icon name="shield" size={12} />
               waiting for approval
             </div>
@@ -183,7 +183,7 @@ export function ToolCard({ part, workspace }: { part: ToolPart; workspace: strin
                     <button
                       type="button"
                       onClick={() => void abort()}
-                      className="inline-flex items-center gap-1 rounded-sm border border-line px-1 text-[10px] text-danger hover:bg-surface-2"
+                      className="inline-flex items-center gap-1 rounded-sm border border-line px-1 text-[10px] text-fg hover:bg-surface-2"
                       data-testid="tool-stop"
                     >
                       <Icon name="stop" size={9} /> Stop
@@ -237,7 +237,7 @@ function ToolTextBody({ part }: { part: ToolPart }) {
         <pre
           className={
             "hs-code hs-pre max-h-80 overflow-auto whitespace-pre-wrap pr-10 " +
-            (part.isError ? "text-danger" : "text-fg/90")
+            (part.isError ? "text-fg" : "text-fg/90")
           }
           data-testid="tool-output"
         >

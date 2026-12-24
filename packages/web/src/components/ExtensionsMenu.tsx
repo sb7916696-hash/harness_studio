@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExtensionsResponse, ExtensionFamily } from "@harness-studio/shared";
 import { api } from "../lib/api";
+import { connectTarget, type ConnectTarget } from "../lib/connect-target";
 import { askConfirm } from "../lib/confirm";
 import { errorText, useApp } from "../store/app";
 import { Icon, type IconName } from "./icons";
@@ -23,8 +24,8 @@ interface FlyoutItem {
   dot?: "ok" | "error" | "warn";
   /** right-side text: "Sign in" or a count */
   trailing?: string;
-  /** open the service's sign-in page instead of Settings */
-  signInUrl?: string;
+  /** Opens the authorization step for this service. */
+  connect?: ConnectTarget;
   /** a persisted on/off state: the row shows a switch */
   enabled?: boolean;
   onToggle?: () => void;
@@ -192,7 +193,7 @@ export function ExtensionsMenu() {
           id: s.name,
           label: s.name,
           dot: s.status === "disabled" ? undefined : s.status === "connected" ? "ok" : s.status === "error" ? "error" : "warn",
-          ...(s.status === "needs_auth" ? { trailing: "Sign in", signInUrl: s.authUrl } : {}),
+          ...(s.status === "needs_auth" ? { trailing: "Sign in", connect: { id: s.name, name: s.name, added: true } } : {}),
           ...(s.status === "needs_auth"
             ? {}
             : { enabled: s.status !== "disabled", onToggle: () => toggleMcp(s.name, s.status === "disabled") }),
@@ -215,9 +216,9 @@ export function ExtensionsMenu() {
       case "connectors":
         return (connectors ?? []).map((c) => {
           if (c.added && c.status === "connected") return { id: c.id, label: c.name, dot: "ok" as const, onRemove: () => removeConnector(c.id, c.name) };
-          if (c.added && c.status === "needs_auth") return { id: c.id, label: c.name, dot: "warn" as const, trailing: "Sign in", signInUrl: c.authUrl, onRemove: () => removeConnector(c.id, c.name) };
+          if (c.added && c.status === "needs_auth") return { id: c.id, label: c.name, dot: "warn" as const, trailing: "Sign in", connect: connectTarget(c), onRemove: () => removeConnector(c.id, c.name) };
           if (c.added) return { id: c.id, label: c.name, dot: "error" as const, onRemove: () => removeConnector(c.id, c.name) };
-          return { id: c.id, label: c.name };
+          return { id: c.id, label: c.name, trailing: "Connect", connect: connectTarget(c) };
         });
       case "hooks":
         return (extensions?.hooks ?? []).map((h, i) => ({
@@ -279,15 +280,9 @@ export function ExtensionsMenu() {
     });
 
   const chooseRow = (item: FlyoutItem): void => {
-    if (item.signInUrl !== undefined) {
-      // Sign-in opens in the harness's own browser; the menu stays open so the user comes back to it.
-      void api
-        .browserNavigate(item.signInUrl)
-        .then(() => {
-          useApp.getState().setWorkPanel("browser");
-          toastNow("Sign in in the Browser panel, then come back here.", "info");
-        })
-        .catch((error: unknown) => toastNow(errorText(error), "error"));
+    if (item.connect !== undefined) {
+      closeMenu();
+      useApp.getState().setConnecting(item.connect);
       return;
     }
     if (item.onToggle !== undefined) {
@@ -486,7 +481,7 @@ function FamilyFlyout({
                   aria-label={"Remove " + item.label}
                   onClick={item.onRemove}
                   disabled={busy !== null}
-                  className="ml-1.5 hidden h-5 w-5 shrink-0 items-center justify-center rounded-sm text-faint hover:bg-surface-3 hover:text-danger group-hover:flex disabled:opacity-50"
+                  className="ml-1.5 hidden h-5 w-5 shrink-0 items-center justify-center rounded-sm text-faint hover:bg-surface-3 hover:text-fg group-hover:flex disabled:opacity-50"
                   data-testid={"extensions-remove-" + item.id}
                 >
                   <Icon name="trash" size={11} />

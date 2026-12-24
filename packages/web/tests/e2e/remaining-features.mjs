@@ -146,14 +146,14 @@ async function main() {
   try {
     // ---- the shell does not wait for the slow lists ----
     slow.set("/api/providers", 6_000);
-    slow.set("/api/mcp", 6_000);
+    slow.set("/api/mcp", 9_000);
     slow.set("/api/sessions", 2_000);
     const started = Date.now();
     await page.goto("http://127.0.0.1:" + PORT + "/#/s/" + sessionId);
     await T("app-shell").waitFor();
     check(!answered.includes("/api/providers"), "the shell should appear before the provider list is answered (after " + (Date.now() - started) + " ms)");
-    await T("rail-skeleton").waitFor();
-    check(true, "rail skeleton");
+    check((await T("session-rail").count()) === 0, "the session rail stays away until the sessions are there");
+    await T("session-rail").waitFor();
     await page.keyboard.press("Control+m");
     await T("model-skeleton").waitFor();
     check((await page.getByText("No models match.").count()) === 0, "no 'No models match' while the lists are still being read");
@@ -163,7 +163,7 @@ async function main() {
     await T("settings-drawer").waitFor();
     await T("settings-tab-providers").click();
     await T("providers-skeleton").waitFor();
-    await T("settings-tab-mcp").click();
+    await T("settings-tab-extensions").click();
     await T("mcp-skeleton").waitFor();
     await T("mcp-skeleton").waitFor({ state: "detached" });
     check((await T("mcp-add").count()) === 1, "the MCP form appears once the list is here");
@@ -176,23 +176,32 @@ async function main() {
     await T("settings-close").click();
 
     // ---- loading a session ----
-    await loads("session", ["/api/sessions/" + other], () => T("session-row").filter({ hasText: "Second session" }).first().click(), ["session-skeleton"]);
-    await T("session-row").filter({ hasText: "Remaining features" }).first().click();
+    // The rail shows titles while the pointer is on it.
+    const openRow = async (title) => {
+      await T("session-rail").hover();
+      await T("session-row").filter({ hasText: title }).first().click();
+    };
+    await loads("session", ["/api/sessions/" + other], () => openRow("Second session"), ["session-skeleton"]);
+    await openRow("Remaining features");
 
     // ---- every settings tab ----
     await loads("appearance", ["/api/global-home"], () => page.getByRole("button", { name: /^settings/i }).first().click(), ["global-home-skeleton"]);
     const tab = (name) => () => T("settings-tab-" + name).click();
-    await loads("connectors", ["/api/connectors"], tab("connectors"), ["connectors-skeleton"]);
-    await loads("lsp", ["/api/lsp"], tab("lsp"), ["lsp-skeleton"]);
-    await loads("skills", ["/api/extensions"], tab("skills"), ["skills-skeleton"]);
-    await loads("plugins", ["/api/extensions", "/api/extensions/marketplaces"], tab("plugins"), ["plugins-skeleton", "marketplaces-skeleton"]);
-    await loads("hooks", ["/api/extensions"], tab("hooks"), ["hooks-skeleton"]);
+    // Connectors, MCP servers, language servers, skills, plugins and hooks share one page.
+    await loads("extensions", ["/api/connectors", "/api/lsp", "/api/extensions", "/api/extensions/marketplaces"], tab("extensions"), ["connectors-skeleton", "lsp-skeleton", "skills-skeleton", "plugins-skeleton", "marketplaces-skeleton", "hooks-skeleton"]);
     await loads("schedules", ["/api/schedules"], tab("schedules"), ["schedules-skeleton"]);
     await loads("import", ["/api/extensions/import/claude"], tab("import"), ["import-skeleton"]);
     await T("settings-tab-appearance").click();
     await loads("directory", ["/api/providers/directory"], tab("providers"), ["directory-skeleton"]);
 
     // ---- every routing screen ----
+    // Routing is locked until the router has a key to think with.
+    await T("settings-tab-router").click();
+    await page.getByText("Routing is locked").waitFor();
+    await T("settings-tab-appearance").click();
+    ctx.routerSettings.setBrainProvider("mock");
+    await page.reload();
+    await page.getByRole("button", { name: /^settings/i }).first().click();
     await loads("live", ["/api/router/cli", "/api/performance", "/api/router/ranking", "/api/autopilot"], tab("router"), ["live-skeleton", "quota-skeleton", "ranking-skeleton", "autopilot-line-loading"]);
     const routing = (name) => () => T("routing-tab-" + name).click();
     await loads("autopilot", ["/api/autopilot", "/api/router/auto-connect"], routing("autopilot"), ["autopilot-skeleton"]);
@@ -299,23 +308,20 @@ async function main() {
     await until(async () => (await T("browser-tab").count()) === 1, "the tab to close");
     check(true, "closed tab");
 
-    // Search words go through the engine chain. The engine is answered here: nothing leaves the machine.
+    // Search words go to the harness's own web search and its results page. The search is answered here: nothing leaves the machine.
     const asked = [];
-    await ctx.browser.context.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      if (url.hostname === "127.0.0.1") return route.continue();
-      asked.push(url.href);
-      if (url.hostname === "duckduckgo.com") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Search results</title><div class='result'>A local stand-in result</div>" });
-      return route.abort();
+    ctx.browser.setWebSearch(async (query) => {
+      asked.push(query);
+      return [{ title: "A harness browser result", url: pages.base + "result", snippet: "words about the harness browser" }];
     });
     await page.locator('[data-testid="browser-surface"]').focus();
     await page.keyboard.press("Control+l");
     check(await address.evaluate((node) => node === document.activeElement), "Ctrl+L focuses the address bar");
     await page.keyboard.type("harness browser words");
     await page.keyboard.press("Enter");
-    await T("browser-notice").waitFor();
-    check(/Searched DuckDuckGo for harness browser words/.test(await T("browser-notice").innerText()), "search notice: " + (await T("browser-notice").innerText()));
-    check(asked.some((u) => u.includes("duckduckgo.com") && u.includes("q=harness+browser+words")), "the search went to the engine: " + asked.join(" "));
+    const found = await until(async () => { const text = await ctx.browser.readText().catch(() => ""); return text.includes("A harness browser result") ? text : null; }, "the results page");
+    check(found.includes("words about the harness browser") && asked.join() === "harness browser words", "it searched for: " + asked.join());
+    await until(async () => (await address.inputValue()) === "harness browser words", "the address bar to keep the words");
     await T("work-panel").screenshot({ path: path.join(shots, "browser-search.png") });
     await T("work-panel-close").click();
 
@@ -326,11 +332,11 @@ async function main() {
     await page.getByText("opened in the harness browser", { exact: true }).waitFor();
     check((await ctx.browser.status()).url === pages.base + "agent", "the agent's Browser tool drove the harness browser: " + (await ctx.browser.status()).url);
     const first = provider.requests[0];
-    check(first.tools.some((t) => t.name === "Browser" && /Harness browser, use for all web pages/.test(t.description)), "the agent is offered the Browser tool");
+    check(first.tools.some((t) => t.name === "Browser" && /never the user.s own browser/.test(t.description)), "the agent is offered the Browser tool");
     const results = provider.requests.at(-1).messages.flatMap((m) => m.blocks).filter((b) => b.kind === "tool_result").map((b) => ({ error: b.isError, text: b.content.map((c) => c.text ?? "").join("") }));
     check(results.some((r) => !r.error && r.text.includes("Now at " + pages.base + "agent")), "the browser result: " + JSON.stringify(results));
     check(results.some((r) => r.error && /would open the user's own browser/.test(r.text)), "the shell command must be refused: " + JSON.stringify(results));
-    await T("toggle-browser").click();
+    // The panel opened by itself when the agent used the browser.
     await at("/agent");
     await T("browser-frame").waitFor();
     await page.screenshot({ path: path.join(shots, "browser-agent.png") });

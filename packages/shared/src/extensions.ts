@@ -344,6 +344,9 @@ export const ConnectorsResponseSchema = z.object({
     transport: z.string(),
     category: z.string(),
     description: z.string(),
+    access: z.enum(["open", "token"]).optional(),
+    tokenUrl: z.string().optional(),
+    tokenHelp: z.string().optional(),
     added: z.boolean(),
     /** Live state once it is added, so the row can say "sign in" instead of "added". */
     status: z.enum(["connected", "connecting", "needs_auth", "error"]).optional(),

@@ -146,6 +146,9 @@ export class ProviderRequestError extends Error {
   }
 }
 
+/** How the message of a service that did not react in time starts; asking it again at once would only double the wait. */
+export const NO_ANSWER = "The model did not answer within ";
+
 /** HTTP status → error kind (provider-agnostic fallback; body patterns refine). */
 export function classifyProviderStatus(status: number): ProviderErrorKind {
   switch (status) {
@@ -176,6 +179,14 @@ export function classifyProviderStatus(status: number): ProviderErrorKind {
   }
 }
 
+/** The account is empty, in the words the different services use for it (some send it as 400, 403 or 429). */
+const NO_CREDIT = /(?:insufficient|not enough|no|out of|low|zero|negative)[ _](?:account )?(?:credits?|balance|funds)\b|(?:credits?|balance|funds)[^.\n]{0,30}(?:too low|insufficient|exhausted|depleted|used up|run out|not enough|is 0\b)|insufficient_(?:user_)?quota|quota_not_enough|payment (?:required|method)|spend(?:ing)? limit|in arrears|overdue|please (?:recharge|top up)|top up your/;
+/** The account has no plan for it. */
+const NO_PLAN = /(?:no|without an?|requires? an?|needs? an?|not have an?|inactive|expired) (?:active |valid |paid |pro |plus )*(?:subscription|plan\b)|subscription[^.\n]{0,30}(?:required|expired|inactive|ended|cancell?ed)|not (?:included|available) (?:in|on|with|for) (?:your|the) (?:current |free )*(?:plan|tier|subscription)|(?:only|exclusively) available (?:to|for|on|with) (?:paid|pro|paying|premium)/;
+
+/** The day's free allowance is used up: waiting a minute does not help, tomorrow or another provider does. */
+const FREE_USED = /free[ -]?(?:usage|tier|models?|requests?)?[ -](?:limit reached|models?-per-day|requests?-per-day|quota (?:reached|exceeded|used))|free usage limit|free-models-per-day|daily free (?:limit|quota|allowance)/i;
+
 /** Refines the status classification with provider body keyword patterns. */
 export function classifyProviderBody(kind: ProviderErrorKind, bodyText: string): ProviderErrorKind {
   const b = bodyText.toLowerCase();
@@ -188,9 +199,11 @@ export function classifyProviderBody(kind: ProviderErrorKind, bodyText: string):
     return "context_overflow";
   }
   // A per-minute limit is worded like a billing quota, but a short wait clears it.
-  if (kind === "rate_limit" && /retrydelay|retry in \d|per ?minute|perminute/.test(b)) return "rate_limit";
+  if (kind === "rate_limit" && /retrydelay|(?:retry|try again) in \d|per ?minute|perminute/.test(b)) return "rate_limit";
   if (
     kind === "payment_required" ||
+    NO_CREDIT.test(b) ||
+    NO_PLAN.test(b) ||
     b.includes("insufficient credits") ||
     b.includes("insufficient_quota") ||
     b.includes("insufficient quota") ||
@@ -267,8 +280,12 @@ export function formatProviderError(
       }
       return provider + " rejected the API key: " + detail + " Update it in Settings → Providers. (auth)";
     }
+    if (FREE_USED.test(detail)) {
+      const page = context?.providerId !== undefined ? BILLING_URLS[context.providerId as ProviderId] : undefined;
+      return "The free requests on your " + provider + " account are used up for now. Wait until they are renewed, add credits" + (page !== undefined ? " at " + page : "") + ", or pick another provider in the model picker. (" + error.kind + ")";
+    }
     if (/support tool use|does not support tools|tools? (?:is|are) not supported/i.test(detail)) {
-      return "This model cannot call tools: " + detail + " Pick a model showing the tools icon in the model picker. (" + error.kind + ")";
+      return "This model cannot call tools: " + detail + " (" + error.kind + ")";
     }
     return detail + " (" + error.kind + ")";
   }
@@ -278,6 +295,13 @@ export function formatProviderError(
     parsed.url ??
     (context?.providerId !== undefined ? BILLING_URLS[context.providerId as ProviderId] : undefined);
   const status = error.status !== undefined ? " (HTTP " + String(error.status) + ")" : "";
+  const said = parsed.message ?? (/^\s*[{<[]/.test(error.detail) ? "" : error.detail);
+  if (NO_PLAN.test(said.toLowerCase()) && !NO_CREDIT.test(said.toLowerCase())) {
+    return (
+      "Your " + provider + " account has no plan for this model" + status + ". " + said.slice(0, 200).replace(/[.\s]*$/, ".") +
+      " Pick a model labelled \"(free)\" or another provider in the model picker to keep working" + (url !== undefined ? ", or see " + url : "") + "."
+    );
+  }
   return (
     "Insufficient credits on " + provider + status + ". " +
     "Pick a model labelled \"(free)\" in the model picker to keep working, or add credits" +

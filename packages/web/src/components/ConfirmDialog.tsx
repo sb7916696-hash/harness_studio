@@ -46,7 +46,7 @@ export function ConfirmDialog() {
           <span
             className={
               "mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border " +
-              (request.tone === "danger" ? "border-danger/40 bg-danger/10 text-danger" : "border-line bg-surface-2 text-fg")
+              (request.tone === "danger" ? "border-danger/40 bg-danger/10 text-fg" : "border-line bg-surface-2 text-fg")
             }
           >
             <Icon name={request.tone === "danger" ? "alert" : "help"} size={14} />

@@ -168,7 +168,7 @@ async function run(page, { webUrl, fixtureUrl }) {
     await page.mouse.click(box.x + (point.x / 1280) * box.width, box.y + (point.y / 800) * box.height);
     await visible(card, "selection card");
     // The preview is rebuilt on the server; wait for the real text.
-    await waitUntil(async () => (await textOf(preview)).includes("Selected element in the browser"), "prompt preview");
+    await waitUntil(async () => (await preview.first().textContent().catch(() => "") ?? "").includes("Selected element in the browser"), "prompt preview");
   };
   const selector = async () => (await textOf(page.locator('[data-testid="browser-selection-selector"]'))).trim();
   const previewText = async () => (await preview.first().textContent()) ?? "";
@@ -197,6 +197,8 @@ async function run(page, { webUrl, fixtureUrl }) {
     });
 
   await step("boots the shell and opens the Browser panel on the fixture page", async () => {
+    // The points below are on a 1280x800 page; the panel's own fitting would give the page another size.
+    await page.route("**/api/browser/viewport", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
     await page.goto(webUrl, { waitUntil: "domcontentloaded" });
     await visible(page.locator('[data-testid="app-shell"]'), "app shell");
     await waitUntil(async () => (await textOf(page.locator('[data-testid="session-title"]'))) === "Context session", "seeded session");
@@ -220,9 +222,10 @@ async function run(page, { webUrl, fixtureUrl }) {
     await pick(POINTS.plain);
     assert((await selector()) === "#plain", "plain button selector was " + (await selector()));
     const shown = await previewText();
-    for (const needle of ['"role": "button"', '"accessible_name": "Plain action"', '"ancestors"', '"siblings"', '"matched_rules"', '"toolbar"', "position", "letterSpacing"]) {
+    for (const needle of ['"role": "button"', '"visible_text": "Plain button"', '"inside"', "toolbar", '"styles"']) {
       assert(shown.includes(needle), "preview is missing " + needle);
     }
+    assert(!shown.includes('"siblings"') && shown.length < 1_800, "the added text is not short: " + shown.length + " characters");
     assert(shown.includes("is attached"), "preview does not say the picture is attached (the model accepts images)");
     assert((await textOf(page.locator('[data-testid="browser-redaction-count"]'))).length > 0, "no redaction summary");
     const facts = await cropFacts();
@@ -261,7 +264,7 @@ async function run(page, { webUrl, fixtureUrl }) {
     assert((await textOf(page.locator('[data-testid="browser-selection-where"]'))).includes("iframe: #same"), "card does not say iframe");
     const shown = await previewText();
     assert(shown.includes("inside iframe: #same"), "preview does not say iframe");
-    assert(shown.includes('"accessible_name": "Frame button"'), "frame element name missing");
+    assert(shown.includes('"visible_text": "Frame button"'), "frame element name missing");
     noSecrets(shown, "the same-origin frame preview");
     await page.locator('[data-testid="browser-selection-cancel"]').click();
     await gone(card, "card after Cancel");
@@ -335,7 +338,7 @@ async function run(page, { webUrl, fixtureUrl }) {
     await page.locator('[data-testid="browser-selection-add"]').click();
     await gone(card, "card after Add");
     assert((await page.locator('[data-testid="attachment-pill"]').count()) === 0, "an image was attached for a text-only model");
-    assert((await input.inputValue()).includes("selector: #plain"), "the text block did not arrive");
+    await waitUntil(async () => (await input.inputValue()).includes("selector: #plain"), "the text block to arrive");
     await clearComposer();
   });
 }

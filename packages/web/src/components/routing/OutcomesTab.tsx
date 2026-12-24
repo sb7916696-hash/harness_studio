@@ -92,7 +92,7 @@ export function OutcomesTab() {
             <span className="min-w-0 flex-1 truncate font-mono text-faint" title={o.model}>{o.model}</span>
             <span className="text-faint">{o.intent}</span>
             <Badge tone={LEVEL_TONE[o.level]}>{o.level}</Badge>
-            {o.errorClass !== "none" && <span className="text-warn">{o.errorClass}</span>}
+            {o.errorClass !== "none" && <span className="text-fg">{o.errorClass}</span>}
             <span className="w-12 text-right text-faint">{o.durationMs >= 1000 ? Math.round(o.durationMs / 1000) + "s" : o.durationMs + "ms"}</span>
             <span className="w-16 text-right text-faint">{ago(o.at)}</span>
           </div>

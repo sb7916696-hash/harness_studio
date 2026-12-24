@@ -15,7 +15,7 @@ import type {
 } from "../types.js";
 import { ProviderRequestError } from "../types.js";
 import { loadStaticCatalog } from "../registry.js";
-import { expectOk, readSseStream } from "../sse.js";
+import { expectOk, postChat, readSseStream, sendFailure } from "../sse.js";
 import { reportRateLimit } from "../rate-limit.js";
 import { toAnthropicTools } from "../normalize-tools.js";
 
@@ -238,18 +238,13 @@ export class AnthropicAdapter implements ProviderAdapter {
 
     let res: Response;
     try {
-      res = await fetch(`${BASE}/messages`, {
-        method: "POST",
-        headers: { ...headers(key), "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify(body),
-        signal,
-      });
+      res = await postChat(`${BASE}/messages`, headers(key), body, signal);
     } catch (err) {
       if (signal.aborted) {
         yield { type: "finish", reason: "aborted" };
         return;
       }
-      yield { type: "error", error: { kind: "network", detail: String(err).slice(0, 300) } };
+      yield { type: "error", error: sendFailure(err) };
       return;
     }
 

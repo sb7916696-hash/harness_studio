@@ -72,7 +72,7 @@ export function InventoryTab() {
             {c.source !== "app" && <Badge tone="neutral">{c.source === "openclaw-gateway" ? "via OpenClaw" : "local runtime"}</Badge>}
             <span className="text-[10px] text-faint">{c.usableModels > 0 ? c.usableModels + " model" + (c.usableModels === 1 ? "" : "s") + " the router can use" : c.modelCount > 0 ? c.modelCount + " model" + (c.modelCount === 1 ? "" : "s") + " listed, none usable now" : "no models listed"}{c.effortLevels.length > 0 ? " · effort " + c.effortLevels.join(", ") : ""}</span>
             {!c.routable && <span className="ml-auto text-[10px] text-faint">not routable now</span>}
-            {c.restReason !== undefined && <span className="w-full pl-32 text-[10px] text-warn">{c.restReason}</span>}
+            {c.restReason !== undefined && <span className="w-full pl-32 text-[10px] text-fg">{c.restReason}</span>}
           </div>
         ))}
       </section>
@@ -91,7 +91,7 @@ export function InventoryTab() {
             <Badge tone={report.openclaw.reachable ? "ok" : "danger"}>{report.openclaw.reachable ? "reachable" : "not reachable"}</Badge>
             <span className="text-faint">{report.openclaw.targets.length} agent target{report.openclaw.targets.length === 1 ? "" : "s"}{report.openclaw.targets.length > 0 ? ": " + report.openclaw.targets.map((t) => t.id).join(", ") : ""}</span>
           </div>
-          {report.openclaw.error !== undefined && <div className="text-[10px] text-warn">{report.openclaw.error}</div>}
+          {report.openclaw.error !== undefined && <div className="text-[10px] text-fg">{report.openclaw.error}</div>}
         </section>
       )}
       {report !== null && report.warnings.length > 0 && (
@@ -140,7 +140,7 @@ function AppCard({ app }: { app: AppProfileView }) {
             </div>
           ))}
           {app.modelCount > Math.min(app.models.length, 40) && <div className="text-[10px] text-faint">…and {app.modelCount - Math.min(app.models.length, 40)} more</div>}
-          {app.warnings.map((w, i) => <div key={i} className="text-[10px] text-warn">{w}</div>)}
+          {app.warnings.map((w, i) => <div key={i} className="text-[10px] text-fg">{w}</div>)}
           {app.read.length > 0 && <div className="text-[10px] text-faint">read from: {app.read.join(" · ")}</div>}
         </div>
       )}

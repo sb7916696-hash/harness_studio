@@ -23,7 +23,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BIND_HOST, DEFAULT_PORT, VERSION } from "@harness-studio/shared";
-import { closeVlmWorker, copyInstallSkills, ensureGlobalHome } from "@harness-studio/harness";
+import { closeVlmWorker, copyInstallSkills, ensureGlobalHome, searchWeb } from "@harness-studio/harness";
 import { buildApp } from "./app.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected } from "./agents.js";
 import { bridgeEntry, connectScanned, prepareAgents } from "./routes/router.js";
@@ -252,6 +252,10 @@ async function main(): Promise<void> {
 
   if (!ctx.workspace.path) throw new Error("No workspace resolved");
   rememberWorkspace(ctx.userHome, ctx.workspace.path);
+  ctx.browser.setWebSearch(async (query, signal) => {
+    const found = await searchWeb(query, 20, signal);
+    return found.ok ? found.results : null;
+  });
   await app.listen({ host: options.host, port: options.port });
   // For local tools (scripts/stack.mjs, the MCP bridge). Never printed. Only once the port is ours: a second start that fails on
   // the port must not replace the running server's token.

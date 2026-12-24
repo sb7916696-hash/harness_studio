@@ -34,7 +34,7 @@ function Row({ c }: { c: RankedCandidateView }) {
         <span>{e.cost}</span>
         {e.windowMin !== null && <span>{e.windowMin === 0 ? "window used up" : e.windowMin + " min left"}</span>}
         {e.reliability !== null && <span>{Math.round(e.reliability * 100)}% reliable</span>}
-        {resting && <span className="text-warn">resting: {e.rest!.reason} · back {new Date(e.rest!.until).toLocaleTimeString()}</span>}
+        {resting && <span className="text-fg">resting: {e.rest!.reason} · back {new Date(e.rest!.until).toLocaleTimeString()}</span>}
       </div>
       {e.reasons.length > 0 && (
         <details className="pl-5 text-[10px] text-faint">
@@ -86,7 +86,7 @@ export function RankingPanel() {
         For {difficulty === "easy" ? "an" : "a"} {difficulty} task: every model the router can use, best first. Easy work prefers cheaper, faster models and spares the strong ones;
         hard work needs HIGH, MAX or EXTRA first. An "estimated" level comes from catalog data and is never shown above HIGH.
       </p>
-      {error !== null && <div className="text-[10px] text-warn">{error}</div>}
+      {error !== null && <div className="text-[10px] text-fg">{error}</div>}
       {error === null && data?.level !== difficulty && <Skeleton label={"Ranking the models for a " + difficulty + " task…"} rows={3} testId="ranking-skeleton" />}
       {data !== null && data.level === difficulty && data.candidates.length === 0 && <div className="text-[11px] text-faint" data-testid="ranking-empty">No model can take {difficulty === "easy" ? "an" : "a"} {difficulty} task right now.{data.leftOut !== "" ? " Left out: " + data.leftOut : ""}</div>}
       {data?.level === difficulty && data.candidates.map((c) => <Row key={c.key} c={c} />)}

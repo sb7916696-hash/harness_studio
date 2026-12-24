@@ -93,7 +93,7 @@ function PermissionBanner({ approval, primary }: { approval: ApprovalView; prima
       aria-label={"Permission required for " + approval.toolName}
     >
       <div className="flex items-center gap-1.5 border-b border-line px-2 py-1">
-        <span className="text-warn">
+        <span className="text-fg">
           <Icon name="shield" size={13} />
         </span>
         <span className="text-[12px] font-medium text-fg">Permission required</span>
@@ -159,7 +159,7 @@ function PermissionBanner({ approval, primary }: { approval: ApprovalView; prima
               if (denying) void resolvePermission(approval.requestId, "deny", feedback);
               else setDenying(true);
             }}
-            className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-danger hover:bg-surface-3"
+            className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-fg hover:bg-surface-3"
             data-testid="permission-deny"
           >
             <Icon name="x" size={11} /> {denying ? "Confirm deny" : "Deny"} <Kbd>N</Kbd>
@@ -345,7 +345,7 @@ function PlanCard({ plan }: { plan: PlanView }) {
         <button
           type="button"
           onClick={() => void resolvePlan(plan, { approved: false })}
-          className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-warn hover:bg-surface-3"
+          className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-fg hover:bg-surface-3"
           data-testid="plan-request-changes"
           title="Send the plan back for revision; type a follow-up message to guide it"
         >

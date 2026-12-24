@@ -47,10 +47,10 @@ function summarize(steps: ToolPart[], workspace: string | null): string {
 
 function StepIcon({ step }: { step: ToolPart }) {
   if (step.state === "running" || step.state === "streaming") return <Spinner size={10} />;
-  if (step.state === "waiting") return <span className="text-warn">{"⏸"}</span>;
+  if (step.state === "waiting") return <span className="text-fg">{"⏸"}</span>;
   if (step.state === "done") return <span className="text-ok">{"✓"}</span>;
   if (step.state === "cancelled") return <span className="text-faint">{"–"}</span>;
-  return <span className="text-danger">{"✗"}</span>;
+  return <span className="text-fg">{"✗"}</span>;
 }
 
 function stepStatus(step: ToolPart): string {
@@ -125,7 +125,7 @@ function BackgroundProcesses({ processes }: { processes: BackgroundProcess[] }) 
           {process.running ? (
             <button
               type="button"
-              className="shrink-0 text-muted hover:text-danger"
+              className="shrink-0 text-muted hover:text-fg"
               onClick={() => {
                 void api.stopProcess(process.id).catch((error: unknown) => toastNow((error as Error).message, "error"));
               }}

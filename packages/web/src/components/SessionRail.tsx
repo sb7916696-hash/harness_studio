@@ -288,7 +288,7 @@ export function SessionRail({ collapsed = false }: { collapsed?: boolean }) {
                             icon="trash"
                             label="Delete session"
                             size={12}
-                            className="h-5 w-5 hover:text-danger"
+                            className="h-5 w-5 hover:text-fg"
                             onClick={() => void deleteSession(session.id)}
                             data-testid="rail-delete"
                           />

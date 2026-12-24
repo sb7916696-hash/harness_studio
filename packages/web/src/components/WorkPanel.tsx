@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import type { BrowserSelection } from "@harness-studio/shared";
+import type { BrowserActionBody, BrowserSelection } from "@harness-studio/shared";
+import { keyAction, shownAddress } from "../lib/browser-input";
 import { api } from "../lib/api";
 import { errorText, useApp, type WorkPanelTab } from "../store/app";
 import { Icon, type IconName } from "./icons";
@@ -158,7 +159,7 @@ export function WorkPanel() {
                   <button
                     type="button"
                     aria-label={"Close shell " + (index + 1)}
-                    className="hover:text-danger"
+                    className="hover:text-fg"
                     onClick={() => {
                       const rest = shells.filter((s) => s !== shell);
                       setShells(rest);
@@ -373,6 +374,11 @@ function TerminalView({ visible }: { visible: boolean }) {
   );
 }
 
+/** The page itself, not a card or a field shown over it. */
+function onPage(event: { target: EventTarget; currentTarget: EventTarget }): boolean {
+  return event.target === event.currentTarget || (event.target as HTMLElement).dataset?.testid === "browser-frame";
+}
+
 function BrowserView({ visible }: { visible: boolean }) {
   const [address, setAddress] = useState("");
   const [isOpen, setIsOpen] = useState(false);
@@ -422,7 +428,7 @@ function BrowserView({ visible }: { visible: boolean }) {
     setSize((prev) => (prev.width === status.width && prev.height === status.height ? prev : { width: status.width, height: status.height }));
     // The screenshot only changes when the page did, so the image is not re-fetched on every poll.
     setFrame(status.revision);
-    if (status.url !== null && !editing.current) setAddress(status.url);
+    if (status.url !== null && !editing.current) setAddress(shownAddress(status.url));
   }, []);
 
   // Chromium starts as soon as the panel is shown, so the first address does not wait on a cold browser.
@@ -508,6 +514,30 @@ function BrowserView({ visible }: { visible: boolean }) {
       });
   };
   const busy = loading || pending > 0;
+
+  // What is done to the page goes one after the other, or fast typing arrives in the wrong order; waiting letters and scrolls are joined.
+  const waiting = useRef<BrowserActionBody[]>([]);
+  const sending = useRef(false);
+  const act = (next: BrowserActionBody): void => {
+    const last = waiting.current.at(-1);
+    if (last?.action === "type" && next.action === "type") last.text += next.text;
+    else if (last?.action === "scroll" && next.action === "scroll") last.deltaY += next.deltaY;
+    else waiting.current.push({ ...next });
+    if (sending.current) return;
+    sending.current = true;
+    setError(null);
+    setNotice(null);
+    void (async () => {
+      for (let body = waiting.current.shift(); body !== undefined; body = waiting.current.shift()) {
+        try {
+          applyStatus(await api.browserAction(body));
+        } catch (failure) {
+          setError(errorText(failure));
+        }
+      }
+      sending.current = false;
+    })();
+  };
 
   const clearSelection = useCallback((): void => {
     setPicking(false);
@@ -664,7 +694,7 @@ function BrowserView({ visible }: { visible: boolean }) {
           {tabs.map((tab) => (
             <div key={tab.id} className={"flex max-w-[160px] shrink-0 items-center rounded-sm border px-1 font-mono text-[10px] " + (tab.active ? "border-accent/60 bg-surface-2 text-fg" : "border-transparent text-muted hover:text-fg")}>
               <button type="button" role="tab" aria-selected={tab.active} className="min-w-0 truncate" onClick={() => run(api.browserActivateTab(tab.id), true)} data-testid="browser-tab" title={tab.url ?? ""}>
-                {tab.title !== null && tab.title !== "" ? tab.title : (tab.url ?? "New tab")}
+                {tab.title !== null && tab.title !== "" ? tab.title : tab.url !== null ? shownAddress(tab.url) : "New tab"}
               </button>
               <button type="button" aria-label="Close tab" className="ml-1 text-faint hover:text-fg" onClick={() => run(api.browserCloseTab(tab.id), true)} data-testid="browser-tab-close">
                 ×
@@ -677,7 +707,7 @@ function BrowserView({ visible }: { visible: boolean }) {
         </div>
       )}
       {error !== null && (
-        <div className="shrink-0 border-b border-line px-2 py-1 font-mono text-[10px] text-danger" data-testid="browser-error">
+        <div className="shrink-0 border-b border-line px-2 py-1 font-mono text-[10px] text-fg" data-testid="browser-error">
           {error}
         </div>
       )}
@@ -692,7 +722,13 @@ function BrowserView({ visible }: { visible: boolean }) {
         tabIndex={0}
         data-testid="browser-surface"
         onWheel={(event) => {
-          if (isOpen && !drawing) run(api.browserAction({ action: "scroll", deltaY: event.deltaY }));
+          if (isOpen && !drawing && onPage(event)) act({ action: "scroll", deltaY: event.deltaY });
+        }}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain");
+          if (!isOpen || drawing || text === "" || !onPage(event)) return;
+          event.preventDefault();
+          act({ action: "type", text });
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && (picking || selection !== null)) {
@@ -705,10 +741,11 @@ function BrowserView({ visible }: { visible: boolean }) {
             if ((event.ctrlKey || event.metaKey) && event.key === "z") setMarks((all) => all.slice(0, -1));
             return;
           }
-          if (!isOpen || event.ctrlKey || event.metaKey) return;
+          // Keys typed into a card over the page (a comment, an answer) belong to that card.
+          const next = isOpen && onPage(event) ? keyAction(event) : null;
+          if (next === null) return;
           event.preventDefault();
-          if (event.key.length === 1) run(api.browserAction({ action: "type", text: event.key }));
-          else run(api.browserAction({ action: "press", key: event.key }));
+          act(next);
         }}
       >
         {busy && (
@@ -734,7 +771,7 @@ function BrowserView({ visible }: { visible: boolean }) {
               const x = Math.round(((event.clientX - box.left) / box.width) * size.width);
               const y = Math.round(((event.clientY - box.top) / box.height) * size.height);
               if (picking) pickElement(x, y);
-              else run(api.browserAction({ action: "click", x, y }));
+              else act({ action: "click", x, y });
             }}
           />
         ) : !known || busy ? (

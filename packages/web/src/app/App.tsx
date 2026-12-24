@@ -16,6 +16,7 @@ import { TrustDialog } from "../components/TrustDialog";
 import { WorkspaceDialog } from "../components/WorkspaceDialog";
 import { Toast } from "../components/Toast";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ConnectDialog } from "../components/ConnectDialog";
 import { RouterKeyDialog } from "../components/RouterKeyDialog";
 import { SetupDialog } from "../components/SetupDialog";
 import { RouterLockNotice } from "../components/RouterLockNotice";
@@ -112,7 +113,7 @@ export function App() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
         <Icon name="alert" size={20} />
-        <div className="text-[13px] text-danger">The harness server is unreachable.</div>
+        <div className="text-[13px] text-fg">The harness server is unreachable.</div>
         <div className="max-w-md font-mono text-[11px] text-faint">{bootError}</div>
         <button
           type="button"
@@ -239,6 +240,7 @@ export function App() {
       <TrustDialog />
       <ConfirmDialog />
       <RouterKeyDialog />
+      <ConnectDialog />
       <SetupDialog />
       <Toast />
     </div>

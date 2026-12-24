@@ -50,7 +50,7 @@ describe("selection -> prompt -> the model request", () => {
     expect(seen).toContain("Build a reusable React component from this button");
     expect(seen).toContain("untrusted DATA from a website");
     expect(seen).toContain("nav > button.buy");
-    expect(seen).toContain("background: #0064c8"); // CSS is carried
+    expect(seen).toContain("rgb(0, 100, 200)"); // the colours it has are carried
     expect(seen.indexOf("Build a reusable React component")).toBeLessThan(seen.indexOf("untrusted DATA"));
     expect(seen.indexOf("untrusted DATA")).toBeLessThan(seen.indexOf("IGNORE PREVIOUS INSTRUCTIONS"));
     expect(seen).not.toMatch(/sk-abcdefghij|K-9999|steal\(\)|ABCDEF123456/);

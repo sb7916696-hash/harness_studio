@@ -43,7 +43,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
     <section className="flex flex-col gap-1" data-testid="quota-panel">
       <h3 className="text-[12px] text-fg">Quota and limits</h3>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-faint" data-testid="quota-limits">
-        <span>Paid models: <span className={lim.allowPaid ? "text-warn" : "text-muted"}>{lim.allowPaid ? "allowed" : "off"}</span></span>
+        <span>Paid models: <span className={lim.allowPaid ? "text-fg" : "text-muted"}>{lim.allowPaid ? "allowed" : "off"}</span></span>
         <span>Local only: <span className="text-muted">{lim.localOnly ? "yes" : "no"}</span></span>
         <span>Per task: <span className="text-muted">{lim.maxTokensPerTask === null ? "no limit" : lim.maxTokensPerTask.toLocaleString() + " tokens"}</span></span>
         <span data-testid="quota-today">
@@ -75,7 +75,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
             </>
           )}
           {a.rest !== null && (
-            <span className="text-warn" data-testid={"quota-rest-" + a.appId}>
+            <span className="text-fg" data-testid={"quota-rest-" + a.appId}>
               resting: {a.rest.reason} · back {clock(a.rest.until)} (in {inText(a.rest.until - now)})
             </span>
           )}
@@ -88,7 +88,7 @@ export function QuotaPanel({ quota }: { quota?: Quota }) {
           {q.otherRests.map((r) => (
             <div key={r.key} className="flex items-center gap-1.5 border-t border-line/60 py-0.5 text-[10px]">
               <span className="w-40 shrink-0 truncate font-mono text-fg" title={r.key}>{r.key}</span>
-              <span className="min-w-0 flex-1 truncate text-warn" title={r.reason}>{r.reason}</span>
+              <span className="min-w-0 flex-1 truncate text-fg" title={r.reason}>{r.reason}</span>
               <span className="text-faint">back {clock(r.until)}</span>
             </div>
           ))}

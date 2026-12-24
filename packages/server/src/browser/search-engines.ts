@@ -86,4 +86,13 @@ export function challengeOf(evidence: PageEvidence): string | null {
   return detectChallenge({ status: evidence.status, url: evidence.url, text: evidence.text, resultCount: evidence.resultCount });
 }
 
+const COMMON = new Set(["the", "and", "for", "with", "how", "what", "who", "why", "when", "where", "are", "was", "is", "to", "in", "on", "of", "a", "an", "do", "does", "can", "you", "best", "from"]);
+
+/** Whether results are about the words that were searched: a third of the telling words appear in them. */
+export function answersQuery(query: string, found: string): boolean {
+  const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])].filter((w) => !COMMON.has(w));
+  const text = found.toLowerCase();
+  return words.length === 0 || words.filter((w) => text.includes(w.length > 4 ? w.slice(0, -1) : w)).length * 3 >= words.length;
+}
+
 export { EngineHealth };

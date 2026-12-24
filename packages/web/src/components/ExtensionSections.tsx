@@ -15,7 +15,7 @@ const BUTTON =
   "h-6 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-muted hover:text-fg disabled:opacity-40";
 const ROW = "rounded-sm border border-line bg-surface-2/50 p-1.5";
 const LINK = "font-mono text-[10px] text-muted hover:text-fg";
-const DANGER_LINK = "font-mono text-[10px] text-muted hover:text-danger";
+const DANGER_LINK = "font-mono text-[10px] text-muted hover:text-fg";
 
 function useExtensions(): { data: ExtensionsResponse | null; reload: () => void; failure: string | null } {
   const [data, setData] = useState<ExtensionsResponse | null>(null);
@@ -231,7 +231,7 @@ export function PluginsSection() {
             {plugin.mcpServers.length} MCP
           </div>
           {plugin.warnings.map((warning) => (
-            <div key={warning} className="mt-0.5 font-mono text-[10px] text-warn">{warning}</div>
+            <div key={warning} className="mt-0.5 font-mono text-[10px] text-fg">{warning}</div>
           ))}
           {plugin.options.length > 0 && <PluginOptionsForm plugin={plugin} onSaved={reload} />}
         </div>
@@ -287,7 +287,7 @@ function PluginOptionsForm({ plugin, onSaved }: { plugin: PluginView; onSaved: (
 
   return (
     <div className="mt-1 flex flex-col gap-1 border-t border-line pt-1" data-testid={"plugin-options-" + plugin.name}>
-      {missing && <div className="font-mono text-[10px] text-warn">Needs setting up before it can work fully.</div>}
+      {missing && <div className="font-mono text-[10px] text-fg">Needs setting up before it can work fully.</div>}
       {plugin.options.map((option) => (
         <label key={option.key} className="flex flex-col gap-0.5">
           <span className="text-[11px] text-muted">
@@ -580,7 +580,7 @@ export function DesktopControlField() {
           onClick={toggle}
           className={
             "h-6 rounded-sm border px-2 text-[11px] " +
-            (enabled === true ? "border-warn/50 text-warn" : "border-line text-muted hover:text-fg")
+            (enabled === true ? "border-warn/50 text-fg" : "border-line text-muted hover:text-fg")
           }
           data-testid="desktop-control-toggle"
         >
@@ -684,7 +684,7 @@ export function ImportSection({ onImported }: { onImported: () => void }) {
                 </div>
               )}
               {server.problem !== undefined && (
-                <div className="ml-5 font-mono text-[10px] text-warn">{server.problem}</div>
+                <div className="ml-5 font-mono text-[10px] text-fg">{server.problem}</div>
               )}
             </div>
           ))}
@@ -700,7 +700,7 @@ export function ImportSection({ onImported }: { onImported: () => void }) {
             </div>
           ))}
           {preview.skippedHooks.map((note) => (
-            <div key={note} className="ml-5 font-mono text-[10px] text-warn">{note}</div>
+            <div key={note} className="ml-5 font-mono text-[10px] text-fg">{note}</div>
           ))}
         </div>
       )}

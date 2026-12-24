@@ -75,6 +75,11 @@ export function Composer() {
   const setMode = useSession((s) => s.setMode);
 
   const [text, setText] = useState("");
+  const [planFolded, setPlanFolded] = useState(() => localStorage.getItem("hs.planFolded") === "1");
+  const foldPlan = (): void => {
+    localStorage.setItem("hs.planFolded", planFolded ? "0" : "1");
+    setPlanFolded(!planFolded);
+  };
   const [attachments, setAttachments] = useState<FileAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [popover, setPopover] = useState<Popover | null>(null);
@@ -478,18 +483,33 @@ export function Composer() {
         )}
 
         {model?.supportsTools === false && (
-          <div className="mb-1 rounded-sm border border-warn/40 bg-warn/10 px-2 py-1 text-[11px] text-warn" data-testid="no-tools-warning">
-            This model can only talk: it can&apos;t create or change files or run anything. Pick one with the tools icon to get work done.
+          <div className="mb-1 rounded-sm border border-line bg-surface px-2 py-1 text-[11px] text-muted" data-testid="no-tools-warning">
+            This model has no tools of its own: it writes what to do and Harness-Studio does it. One with the tools icon works faster.
           </div>
         )}
 
         {/* A finished plan has nothing left to say once the agent is done; the inspector still lists it. */}
         {!(inspectorOpen && workPanel === null) && todos.length > 0 && (busy || todos.some((t) => t.status !== "completed")) && (
           <div className="mb-1.5 rounded-lg border border-line bg-surface-2/80 px-2.5 py-1.5" data-testid="live-plan">
-            <div className="mb-1 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-faint">
-              <span>Plan · {todos.filter((t) => t.status === "completed").length}/{todos.length}</span>
+            <div className="flex items-center gap-2 text-faint">
+              <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider">Plan · {todos.filter((t) => t.status === "completed").length}/{todos.length}</span>
+              {/* Folded, the plan still says what is being worked on. */}
+              <span className="min-w-0 flex-1 truncate text-[11px] text-fg" data-testid="plan-current">
+                {planFolded ? todos.find((t) => t.status === "in_progress")?.content ?? "" : ""}
+              </span>
+              <button
+                type="button"
+                onClick={foldPlan}
+                aria-expanded={!planFolded}
+                aria-label={planFolded ? "Show the plan" : "Hide the plan"}
+                title={planFolded ? "Show the plan" : "Hide the plan"}
+                className="-mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm hover:bg-surface-3 hover:text-fg"
+                data-testid="plan-fold"
+              >
+                <Icon name={planFolded ? "chevron-down" : "chevron-up"} size={12} />
+              </button>
             </div>
-            <div className="flex flex-col gap-0.5">
+            <div className={planFolded ? "hidden" : "mt-1 flex flex-col gap-0.5"}>
               {todos.map((todo) => (
                 <div
                   key={todo.id}
@@ -527,7 +547,7 @@ export function Composer() {
                 <button
                   type="button"
                   onClick={() => void cancelQueued(item.id)}
-                  className="shrink-0 text-faint hover:text-danger"
+                  className="shrink-0 text-faint hover:text-fg"
                   aria-label="Take this message back"
                   data-testid="queued-cancel"
                 >
@@ -554,7 +574,7 @@ export function Composer() {
                   <button
                     type="button"
                     onClick={() => removeAttachment(attachment)}
-                    className="shrink-0 text-faint hover:text-danger"
+                    className="shrink-0 text-faint hover:text-fg"
                     aria-label={"Remove attachment " + basename(attachment.path)}
                     data-testid="attachment-remove"
                   >
@@ -665,7 +685,7 @@ export function Composer() {
                 <button
                   type="button"
                   onClick={() => void abort()}
-                  className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-danger hover:bg-surface-3"
+                  className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 px-2 text-[11px] text-fg hover:bg-surface-3"
                   title="Stop the agent (Esc twice). Ctrl+B moves a running command to the background."
                   data-testid="composer-stop"
                 >

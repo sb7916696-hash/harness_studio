@@ -31,7 +31,7 @@ export function RulesTab() {
           {settings.blockedModels.map((w) => (
             <span key={w} className="inline-flex h-6 items-center gap-1 rounded-sm border border-line bg-surface-2 pl-1.5 font-mono text-[11px] text-fg">
               {w}
-              <button type="button" className="h-6 px-1.5 text-faint hover:text-danger" aria-label={"Allow " + w + " again"} title={"Allow " + w + " again"} onClick={() => save({ blockedModels: settings.blockedModels.filter((x) => x !== w) })} data-testid={"rules-unblock-" + w}>×</button>
+              <button type="button" className="h-6 px-1.5 text-faint hover:text-fg" aria-label={"Allow " + w + " again"} title={"Allow " + w + " again"} onClick={() => save({ blockedModels: settings.blockedModels.filter((x) => x !== w) })} data-testid={"rules-unblock-" + w}>×</button>
             </span>
           ))}
         </div>

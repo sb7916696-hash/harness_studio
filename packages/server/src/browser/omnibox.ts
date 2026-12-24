@@ -32,6 +32,13 @@ export function searchUrl(query: string): string {
   return url.toString();
 }
 
+/** "youtube lofi music", "lofi music on youtube": YouTube's own search for the words; null for anything else. */
+export function siteSearch(query: string): string | null {
+  const text = query.trim().replace(/^(?:search|find|open|play|watch)\s+(?=.*\byoutube\b)/i, "");
+  const words = /^(?:on |in )?youtube(?:\.com)?\s+(?:for\s+)?(.+)$/i.exec(text)?.[1] ?? /^(.+?)\s+(?:(?:on|in|from)\s+)?(?:youtube|yt)$/i.exec(text)?.[1];
+  return words === undefined ? null : checkBrowserUrl("https://www.youtube.com/results?search_query=" + encodeURIComponent(words.trim()));
+}
+
 function hostParts(text: string): { host: string; rest: string } | null {
   // [ipv6]:port/path, host:port/path, host/path
   const match = /^(\[[0-9a-f:.]+\]|[^\s/?#:]+)(?::(\d{1,5}))?([/?#].*)?$/i.exec(text);

@@ -61,7 +61,7 @@ export function ModeMenu({ mode, onChange }: { mode: Mode; onChange: (mode: Mode
         aria-haspopup="menu"
         className={
           "inline-flex h-6 items-center gap-1 rounded-sm border bg-surface-2 px-1.5 font-mono text-[11px] " +
-          (mode === "bypass" ? "border-danger/50 text-danger" : mode === "plan" ? "border-accent/40 text-accent" : "border-line text-muted hover:text-fg")
+          (mode === "bypass" ? "border-danger/50 text-fg" : mode === "plan" ? "border-accent/40 text-accent" : "border-line text-muted hover:text-fg")
         }
         title="Permission mode"
         data-testid="mode-pill"
@@ -96,7 +96,7 @@ export function ModeMenu({ mode, onChange }: { mode: Mode; onChange: (mode: Mode
             <button
               type="button"
               onClick={() => pick(mode === "bypass" ? "default" : "bypass")}
-              className={"rounded-sm px-2 py-0.5 text-[12px] " + (mode === "bypass" ? "text-danger hover:bg-surface-2" : "text-fg hover:bg-surface-2")}
+              className={"rounded-sm px-2 py-0.5 text-[12px] " + (mode === "bypass" ? "text-fg hover:bg-surface-2" : "text-fg hover:bg-surface-2")}
               data-testid="mode-option-bypass"
             >
               {mode === "bypass" ? "Turn off" : "Enable"}

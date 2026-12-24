@@ -86,7 +86,7 @@ export function ChatStatusLine() {
       </button>
       {/* Bypass stays visible for as long as it is on, in this row and at its size: never a bar across the window. */}
       {detail.mode === "bypass" && (
-        <span role="alert" className="inline-flex shrink-0 items-center gap-1 text-danger" title="Bypass is on: tools run without asking in this session. Change it with the mode button below." data-testid="bypass-banner">
+        <span role="alert" className="inline-flex shrink-0 items-center gap-1 text-fg" title="Bypass is on: tools run without asking in this session. Change it with the mode button below." data-testid="bypass-banner">
           <span aria-hidden className="text-line-strong">{"\u00b7"}</span>
           <span aria-hidden>permissions off</span>
           <span className="sr-only">Bypass permissions is on: permission prompts are disabled for this session.</span>

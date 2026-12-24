@@ -129,7 +129,7 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
 
-function notice(text: string, tone: "info" | "warn" | "error" = "info"): TranscriptPart {
+function notice(text: string, tone: "info" | "warn" | "error" | "plain" = "info"): TranscriptPart {
   return { kind: "notice", id: LOCAL_NOTICE_PREFIX + ++noticeSeq, text, tone };
 }
 
@@ -654,7 +654,7 @@ export const useSession = create<SessionState>()((set, get) => {
             set((state) => ({
               parts: [
                 ...state.parts,
-                notice((from.providerId ?? "") + "/" + (from.modelId ?? "") + " hit its limit (" + str(data.reason) + "). Carrying on with " + next + ", with the whole conversation.", "warn"),
+                notice((from.providerId ?? "") + "/" + (from.modelId ?? "") + " hit its limit (" + str(data.reason) + "). Carrying on with " + next + ", with the whole conversation.", "plain"),
               ],
             }));
             return;
@@ -667,7 +667,7 @@ export const useSession = create<SessionState>()((set, get) => {
                 notice(
                   "Provider busy; retry " + (num(data.attempt) ?? 1) + " of " + (num(data.maxAttempts) ?? 1) +
                     " in " + seconds + "s. " + str(data.reason),
-                  "warn",
+                  "plain",
                 ),
               ],
             }));
@@ -737,7 +737,7 @@ export const useSession = create<SessionState>()((set, get) => {
             // The loop also leaves the error in the transcript as its last text; shown once, as the notice.
             const said = (p: TranscriptPart | undefined): boolean => p?.kind === "text" && message !== "" && p.text.startsWith("Provider stream error:") && p.text.includes(message.slice(0, 60));
             set((state) => ({
-              parts: [...(said(state.parts.at(-1)) ? state.parts.slice(0, -1) : state.parts), notice(message !== "" ? message : "Turn failed. See the server log for details.", "error")],
+              parts: [...(said(state.parts.at(-1)) ? state.parts.slice(0, -1) : state.parts), notice(message !== "" ? message : "Turn failed. See the server log for details.", "plain")],
             }));
           }
           if (event === "turn.aborted") {

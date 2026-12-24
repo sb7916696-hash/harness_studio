@@ -125,7 +125,7 @@ function AutoConnectSwitch() {
         <span>
           Connect apps automatically
           <span className="block text-[10px] leading-4 text-muted">On by default. Harness-Studio connects your coding agents by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
-          {state.envOff && <span className="block text-[10px] leading-4 text-warn" data-testid="auto-connect-env">Off for this run: Harness-Studio was started with HARNESS_AUTO_CONNECT=0.</span>}
+          {state.envOff && <span className="block text-[10px] leading-4 text-fg" data-testid="auto-connect-env">Off for this run: Harness-Studio was started with HARNESS_AUTO_CONNECT=0.</span>}
         </span>
       </label>
     </section>

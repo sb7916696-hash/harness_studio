@@ -105,7 +105,7 @@ export function Header() {
             </span>
           )}
           {workspace?.gitStatus !== null && workspace?.gitStatus !== undefined && (
-            <span className="text-warn">±{workspace.gitStatus}</span>
+            <span className="text-fg">±{workspace.gitStatus}</span>
           )}
         </div>
       </div>
@@ -114,7 +114,7 @@ export function Header() {
         <button
           type="button"
           onClick={() => setTrustDialogOpen(true)}
-          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-sm border border-warn/40 px-1.5 font-mono text-[10px] text-warn hover:bg-warn/10"
+          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-sm border border-warn/40 px-1.5 font-mono text-[10px] text-fg hover:bg-warn/10"
           title="This folder's hooks, MCP servers and rules are off. Click to review them."
           data-testid="trust-badge"
         >
@@ -128,8 +128,8 @@ export function Header() {
           className={
             "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] " +
             (network === "offline"
-              ? "border-danger/40 bg-danger/10 text-danger"
-              : "border-warn/40 bg-warn/10 text-warn")
+              ? "border-danger/40 bg-danger/10 text-fg"
+              : "border-warn/40 bg-warn/10 text-fg")
           }
           title={
             network === "offline"

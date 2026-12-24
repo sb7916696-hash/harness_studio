@@ -53,7 +53,7 @@ export function DesktopPanel() {
         Desktop control is allowed by default: Harness-Studio may drive an app's window and type into it, only when you press Connect, when a prompt is routed to that app, or when you press Run now in Autopilot. You can switch one app, or all desktop control, off. It never drives
         a terminal, a browser or the app that runs Harness-Studio. Whatever the app writes is treated as untrusted text: Harness-Studio runs only its own commands, through its own permissions.
       </p>
-      {unsupported && <div className="text-[11px] text-warn" data-testid="desktop-unsupported">Unsupported on this platform: {view.platform.reason}</div>}
+      {unsupported && <div className="text-[11px] text-fg" data-testid="desktop-unsupported">Unsupported on this platform: {view.platform.reason}</div>}
       <label className="flex items-start gap-1.5 text-[11px] text-muted">
         <input type="checkbox" checked={view.consent} disabled={unsupported} onChange={(e) => act(api.setDesktopConsent(e.target.checked))} data-testid="desktop-consent" />
         <span>
@@ -123,7 +123,7 @@ function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: bo
           <div className="break-all font-mono text-[10px] text-faint">program: {app.exe ?? "(not found: scan the system)"}</div>
           {app.lastConnect !== null &&
             app.lastConnect.stages.map((s, i) => (
-              <div key={i} className={"break-words font-mono text-[10px] " + (s.ok ? "text-ok" : "text-danger")}>
+              <div key={i} className={"break-words font-mono text-[10px] " + (s.ok ? "text-ok" : "text-fg")}>
                 {s.stage}: {s.detail} ({s.ms} ms)
               </div>
             ))}

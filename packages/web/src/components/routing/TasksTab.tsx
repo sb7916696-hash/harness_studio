@@ -77,7 +77,7 @@ function TaskActions({ id, status, onDone }: { id: string; status: TaskView["sta
   return (
     <div className="flex flex-col gap-1" data-testid="task-actions">
       {awaiting && (
-        <div className="break-words rounded-sm border border-warn/40 p-1 text-warn" data-testid="task-approval-request">
+        <div className="break-words rounded-sm border border-warn/40 p-1 text-fg" data-testid="task-approval-request">
           Approval requested: this task paused instead of silently continuing on a much weaker model. Approve a lower-quality continuation (only the remaining work is done), or cancel it.
         </div>
       )}
@@ -86,7 +86,7 @@ function TaskActions({ id, status, onDone }: { id: string; status: TaskView["sta
         {canResume && <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => run("resume")} data-testid="task-resume">Resume remaining work</button>}
         {canCancel && <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => run("cancel")} data-testid="task-cancel">Cancel task</button>}
       </div>
-      {result !== null && <div role="status" className={"break-words " + (result.ok ? "text-fg" : "text-danger")} data-testid="task-action-result" data-ok={String(result.ok)}>{result.text}</div>}
+      {result !== null && <div role="status" className={"break-words " + (result.ok ? "text-fg" : "text-fg")} data-testid="task-action-result" data-ok={String(result.ok)}>{result.text}</div>}
     </div>
   );
 }
@@ -119,7 +119,7 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
         <button type="button" className={BUTTON} onClick={onClose} data-testid="task-detail-close">Close</button>
       </div>
       <div className="break-words text-[11px] text-fg" data-testid="task-detail-request">{data.request}</div>
-      {data.note !== null && <div className="break-words rounded-sm border border-warn/40 p-1 text-warn" data-testid="task-note">{data.note}</div>}
+      {data.note !== null && <div className="break-words rounded-sm border border-warn/40 p-1 text-fg" data-testid="task-note">{data.note}</div>}
       <TaskActions id={data.taskId} status={data.status} onDone={load} />
 
       <Section title={"Attempts (" + data.attempts.length + ")"} testId="task-attempts">
@@ -133,7 +133,7 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
             <span className="text-faint">effort {a.effort ?? "default"}</span>
             <span className="text-faint">via {a.connectionMethod}</span>
             <span className="text-faint">{time(a.startedAt)}{a.endedAt !== null ? " → " + time(a.endedAt) : " → not ended"}</span>
-            {a.failure !== null && <span className="basis-full break-words text-danger">{a.failure.scope}: {a.failure.reason}</span>}
+            {a.failure !== null && <span className="basis-full break-words text-fg">{a.failure.scope}: {a.failure.reason}</span>}
           </div>
         ))}
       </Section>
@@ -226,7 +226,7 @@ export function TasksTab() {
         <span className="text-faint">{tasks.length} task{tasks.length === 1 ? "" : "s"}, newest first</span>
         <button type="button" className={BUTTON + " ml-auto"} onClick={load} data-testid="tasks-refresh">Refresh</button>
       </div>
-      {error !== null && <div className="text-[11px] text-danger">{error}</div>}
+      {error !== null && <div className="text-[11px] text-fg">{error}</div>}
       {tasks.length === 0 && <div className="text-[11px] text-faint" data-testid="tasks-empty">No tasks yet. They appear after a prompt is routed.</div>}
       <div className="flex flex-col">
         {tasks.map((t) => (

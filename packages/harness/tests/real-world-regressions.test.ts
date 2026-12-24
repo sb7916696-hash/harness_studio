@@ -189,10 +189,13 @@ describe("a model claiming work it didn't do", () => {
     expect(res.stopReason).toBe("stop");
   });
 
-  it("if it still doesn't, the user is told nothing changed, and the model never sees that note", async () => {
-    const { loop, provider } = loopWith([say("Done! I've created everything."), say("Yes, I have created it.")]);
+  it("if it still doesn't, it gets the tools as text, and only then the user is told, in a note the model never sees", async () => {
+    const { loop, provider } = loopWith([say("Done! I've created everything."), say("Yes, I have created it."), say("I have created it, really.")]);
     const res = await loop.run("make notes.txt");
-    expect(provider.requests.length).toBe(2);
+    expect(provider.requests.length).toBe(3);
+    expect(provider.requests[1]?.tools?.length).toBeGreaterThan(0);
+    expect(provider.requests[2]?.tools).toEqual([]);
+    expect(provider.requests[2]?.system).toContain("- Write(file_path: string, content: string)");
     const replies = textsOf(res.history as never, "assistant");
     expect(replies.at(-1)).toContain("nothing on your computer changed");
     // One more turn, and the note stays out of what the model is sent.
@@ -202,11 +205,11 @@ describe("a model claiming work it didn't do", () => {
     expect(JSON.stringify(again.provider.requests[0]?.messages)).not.toContain("Note from Harness-Studio");
   });
 
-  it("catches a tool call written out as text", async () => {
+  it("runs a tool call written out as text, and tells the model what was missing in it", async () => {
     const { loop, provider } = loopWith([say('```json\n{"tool":"Write","arguments":{"file_path":"a"}}\n```'), write("a.txt"), say("ok")]);
     await loop.run("make a file");
     expect(fs.existsSync(path.join(dir, "a.txt"))).toBe(true);
-    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("wrote a tool call out as text");
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("Invalid input for Write");
   });
 
   it("leaves ordinary answers alone", async () => {
@@ -224,11 +227,16 @@ describe("a model claiming work it didn't do", () => {
     expect(provider.requests.length).toBe(2);
   });
 
-  it("a model that can't use tools gets the note straight away", async () => {
-    const { loop, provider } = loopWith([say("I've created the file.")], { model: model({ supportsTools: false }) });
-    const res = await loop.run("make a file");
-    expect(provider.requests.length).toBe(1);
-    expect(textsOf(res.history as never, "assistant").at(-1)).toContain("can't use tools");
+  it("a model that can't call tools writes commands, and the harness does the work", async () => {
+    const { loop, provider } = loopWith([say('I will save it.\n<tool_call>{"name": "Write", "arguments": {"file_path": "a.txt", "content": "hi"}}</tool_call>'), say("Saved.")], { model: model({ supportsTools: false }) });
+    await loop.run("make a file");
+    expect(fs.readFileSync(path.join(dir, "a.txt"), "utf-8")).toBe("hi");
+    expect(provider.requests[0]?.tools).toEqual([]);
+    expect(provider.requests[0]?.system).toContain("# Using tools");
+    // What it did and what came of it go back to it as text: such a service refuses tool messages.
+    const sent = provider.requests[1]!.messages;
+    expect(sent.flatMap((m) => m.blocks.map((b) => b.kind))).toEqual(["text", "text", "text", "text"]);
+    expect(JSON.stringify(sent)).toContain("RESULT (ok)");
   });
 });
 
@@ -273,11 +281,22 @@ describe("a service that rejects a made-up tool name", () => {
     expect(fs.existsSync(path.join(dir, "b.txt"))).toBe(true);
   });
 
-  it("gives up with a visible error if the model keeps doing it", async () => {
-    const { loop, provider } = loopWith([rejected, rejected, rejected, rejected, say("never")]);
+  it("moves the model to text commands if it keeps doing it, and shows the error if even that is rejected", async () => {
+    const saved = loopWith([rejected, rejected, rejected, rejected, say('<tool_call>{"name":"Write","arguments":{"file_path":"a.txt","content":"hi"}}</tool_call>'), say("Saved.")]);
+    expect((await saved.loop.run("make a file")).stopReason).toBe("stop");
+    expect(fs.existsSync(path.join(dir, "a.txt"))).toBe(true);
+    const { loop, provider } = loopWith([rejected, rejected, rejected, rejected, rejected, say("never")]);
     const res = await loop.run("make a file");
     expect(res.stopReason).toBe("error");
-    expect(provider.requests.length).toBe(4);
+    expect(provider.requests.length).toBe(5);
+  });
+
+  it("offers the tools as text when the service has no tool calls at all", async () => {
+    const none: MockStep[] = [{ type: "error", detail: "HTTP 400: this model does not support tools" }];
+    const { loop, provider } = loopWith([none, say('<tool_call>{"name":"Write","arguments":{"file_path":"a.txt","content":"hi"}}</tool_call>'), say("Saved.")]);
+    await loop.run("make a file");
+    expect(fs.existsSync(path.join(dir, "a.txt"))).toBe(true);
+    expect(provider.requests.map((r) => (r.tools ?? []).length > 0)).toEqual([true, false, false]);
   });
 });
 

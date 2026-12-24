@@ -13,6 +13,7 @@ import type {
 } from "@harness-studio/shared";
 import type { WorkspaceTrustResponse } from "@harness-studio/shared";
 import { api, ApiError } from "../lib/api";
+import type { ConnectTarget } from "../lib/connect-target";
 import { setConfirmHandler, type ConfirmOptions } from "../lib/confirm";
 
 /** True when at least one provider row is connected and usable as a router brain (excludes router/local/ollama/lmstudio/llama.cpp). */
@@ -251,6 +252,9 @@ interface AppState {
   setupOpen: "first" | "review" | null;
   setSetupOpen: (open: "first" | "review" | null) => void;
   setRouterKeyDialogOpen: (open: boolean) => void;
+  /** The service whose authorization step is open. */
+  connecting: ConnectTarget | null;
+  setConnecting: (target: ConnectTarget | null) => void;
   /** True when no usable model key exists: the Universal Router is locked and the dialog cannot be dismissed. */
   routerLocked: boolean;
   setRouterLocked: (locked: boolean) => void;
@@ -290,6 +294,7 @@ export const useApp = create<AppState>()((set, get) => ({
   modelPickerOpen: false,
   extensionsMenuOpen: false,
   routerKeyDialogOpen: false,
+  connecting: null,
   setupOpen: null,
   routerLocked: false,
   workPanel: null,
@@ -545,6 +550,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setModelPickerOpen: (open) => set({ modelPickerOpen: open }),
   setExtensionsMenuOpen: (open) => set({ extensionsMenuOpen: open }),
   setRouterKeyDialogOpen: (open) => set({ routerKeyDialogOpen: open }),
+  setConnecting: (target) => set({ connecting: target }),
   setSetupOpen: (open) => set({ setupOpen: open }),
   setRouterLocked: (locked) => set({ routerLocked: locked }),
 

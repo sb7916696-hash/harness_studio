@@ -142,7 +142,7 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
 
       {result && (
         <div className="flex items-start gap-2" data-testid="router-key-test-result">
-          <Icon name={result.ok ? "check" : "alert"} size={12} className={"mt-0.5 shrink-0 " + (result.ok ? "text-ok" : "text-danger")} />
+          <Icon name={result.ok ? "check" : "alert"} size={12} className={"mt-0.5 shrink-0 " + (result.ok ? "text-ok" : "text-fg")} />
           <span className="min-w-0 break-words text-[11px]">
             {result.ok
               ? "Key works with " + labelOf(result.provider ?? "") + ". Press Activate brain to unlock routing."

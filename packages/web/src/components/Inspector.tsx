@@ -79,7 +79,7 @@ export function Inspector() {
           </span>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-faint">
             <span>{pct}% used</span>
-            {contextBudget?.compacted === true && <span className="text-warn">compacted</span>}
+            {contextBudget?.compacted === true && <span className="text-fg">compacted</span>}
           </div>
           <button
             type="button"

@@ -17,7 +17,7 @@ export function Toast() {
 
   const failed = toast.tone === "error";
   const shell = failed
-    ? "hs-toast-error border-[var(--hs-danger)]/70 text-[var(--hs-danger)]"
+    ? "hs-toast-error border-[var(--hs-danger)]/70 text-fg"
     : "hs-toast-mono border-[var(--hs-toast-line)] text-[var(--hs-toast-fg)]";
 
   return (

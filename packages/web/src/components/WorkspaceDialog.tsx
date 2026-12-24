@@ -114,7 +114,7 @@ export function WorkspaceDialog() {
             spellCheck={false}
           />
           {missing && (
-            <div className="mt-1.5 text-[11px] text-warn" data-testid="workspace-missing">
+            <div className="mt-1.5 text-[11px] text-fg" data-testid="workspace-missing">
               This folder doesn&apos;t exist yet. Create it and work there?
             </div>
           )}

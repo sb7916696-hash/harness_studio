@@ -76,7 +76,7 @@ export function SessionStream() {
           )}
 
           {error !== null && (
-            <div className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger/40 bg-surface px-2 py-1.5 font-mono text-[12px] leading-5 text-danger">
+            <div className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger/40 bg-surface px-2 py-1.5 font-mono text-[12px] leading-5 text-fg">
               {error}
             </div>
           )}
@@ -115,6 +115,13 @@ export function SessionStream() {
   );
 }
 
+/** A provider's message without the marks the program keeps in it. */
+function providerWords(text: string): string {
+  return /^Provider stream error: /.test(text) || / \((?:auth|rate_limit|overloaded|network|payment_required|invalid_request|unknown)\)$/.test(text)
+    ? text.replace(/^Provider stream error: /, "").replace(/ \([a-z_]+\)$/, "")
+    : text;
+}
+
 function PartView({ part, workspace }: { part: TranscriptPart; workspace: string | null }) {
   switch (part.kind) {
     case "user":
@@ -124,21 +131,29 @@ function PartView({ part, workspace }: { part: TranscriptPart; workspace: string
     case "text":
       return (
         <div className="min-w-0 break-words" data-testid="assistant-text" data-hs-part="text">
-          <Markdown text={part.text} chat />
+          <Markdown text={providerWords(part.text)} chat />
           {part.live && <span className="hs-caret" />}
         </div>
       );
     case "tool":
       return <ToolCard part={part} workspace={workspace} />;
     case "notice":
+      // What a provider said (no credits, no plan, busy) is an answer like any other, in the same text.
+      if (part.tone === "plain") {
+        return (
+          <div className="min-w-0 max-h-80 overflow-auto whitespace-pre-wrap break-words text-fg" data-testid="provider-message" data-hs-part="notice">
+            {providerWords(part.text)}
+          </div>
+        );
+      }
       return (
         <div
           className={
             "rounded-sm border px-2 py-1 font-mono text-[11px] " +
             (part.tone === "error"
-              ? "max-h-80 overflow-auto border-danger/30 bg-surface leading-5 text-danger"
+              ? "max-h-80 overflow-auto border-danger/30 bg-surface leading-5 text-fg"
               : part.tone === "warn"
-                ? "border-warn/30 bg-surface text-warn"
+                ? "border-warn/30 bg-surface text-fg"
                 : "border-line bg-surface text-muted")
           }
           data-hs-part="notice"
@@ -316,7 +331,7 @@ function UserTurn({ part }: { part: UserPart }) {
           <button
             type="button"
             onClick={() => void revert(newestCheckpoint.ckptId)}
-            className="inline-flex items-center gap-1 border-l border-line px-1 font-mono text-[10px] text-muted hover:text-warn"
+            className="inline-flex items-center gap-1 border-l border-line px-1 font-mono text-[10px] text-muted hover:text-fg"
             data-testid="revert-turn"
           >
             <Icon name="refresh" size={10} />

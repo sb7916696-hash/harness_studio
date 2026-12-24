@@ -21,7 +21,7 @@ const STATUS_TONE: Record<ScannedApp["status"], "ok" | "accent" | "warn" | "neut
   "not connectable": "neutral",
   candidate: "neutral",
 };
-const WAY_TONE: Record<string, string> = { ok: "text-ok", failed: "text-danger", "not tried": "text-muted", "not available": "text-faint" };
+const WAY_TONE: Record<string, string> = { ok: "text-ok", failed: "text-fg", "not tried": "text-muted", "not available": "text-faint" };
 
 export function ScanPanel({ view, onScan, onChanged }: { view: RouterView; onScan: () => void; onChanged: () => void }) {
   const { scan } = view;
@@ -119,9 +119,9 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
         {app.humanReason}
       </div>
       {/* Fix hints are not shown: Harness-Studio retries by itself instead of handing the user a to-do.
-      {app.fixHint !== "" && <div className="text-[11px] text-warn">Fix: {app.fixHint}</div>} */}
+      {app.fixHint !== "" && <div className="text-[11px] text-fg">Fix: {app.fixHint}</div>} */}
       {app.handshake !== undefined && (
-        <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-danger")}>
+        <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-fg")}>
           {app.handshake.ok ? "answered" : "failed"} in {Math.round(app.handshake.ms / 1000)}s{app.handshake.pid !== null ? " · pid " + app.handshake.pid : ""}{app.handshake.model !== null ? " · " + app.handshake.model : ""} · {new Date(app.handshake.at).toLocaleTimeString()}
         </div>
       )}
@@ -245,7 +245,7 @@ function PoolAgentHeader({ agent, total, counts, act }: { agent: PoolAgentView; 
         <span className="ml-auto text-[10px] text-faint">tests today {agent.spent.probes} · {agent.spent.tokens.toLocaleString("en-US")} tokens</span>
       </div>
       <div className="text-[10px] text-faint">{Object.entries(counts).map(([k, n]) => n + " " + k).join(" · ")}</div>
-      {agent.listError !== null && <div className="text-[10px] text-danger">Couldn't list models: {agent.listError}</div>}
+      {agent.listError !== null && <div className="text-[10px] text-fg">Couldn't list models: {agent.listError}</div>}
       <div className="flex flex-wrap items-center gap-1.5">
         {paid !== "none listed" && (
           agent.allowPaid ? (
