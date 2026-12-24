@@ -30,12 +30,12 @@
   "license": "UNLICENSED",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sb7916696-hash/harness.git",
+    "url": "git+https://github.com/sb7916696-hash/harness_studio.git",
     "directory": "publish/harness-studio"
   },
-  "homepage": "https://github.com/sb7916696-hash/harness#readme",
+  "homepage": "https://github.com/sb7916696-hash/harness_studio#readme",
   "bugs": {
-    "url": "https://github.com/sb7916696-hash/harness/issues"
+    "url": "https://github.com/sb7916696-hash/harness_studio/issues"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",

@@ -273,8 +273,11 @@ async function main(): Promise<void> {
   });
   ctx.scheduler.start();
   let warm: WarmKeeper | null = null;
-  // New coding agents join the Universal Router without the user having to scan.
-  if (process.env.HARNESS_NO_SCAN !== "1") {
+  let looking = false;
+  // New coding agents join the Universal Router without the user having to scan. On a first start this waits for the user's answer.
+  const lookForAgents = (): void => {
+    if (looking) return;
+    looking = true;
     // Lazy start: the UI is already up. The agents are found and their models listed in the background; the first prompt
     // waits for that only when nothing saved from before could answer it. One live session is kept ready: for the agent
     // used last (or the router's first choice), plus the next one when that agent is near a limit.
@@ -335,6 +338,11 @@ async function main(): Promise<void> {
         console.warn("Couldn't add Harness-Studio to " + m.name + ": " + (e as Error).message);
       }
     }
+  };
+  if (process.env.HARNESS_NO_SCAN !== "1") {
+    if (ctx.firstStart.pending) console.log("Harness-Studio: waiting for the first-start page; nothing on this computer is scanned or connected before it is answered.");
+    else if (ctx.firstStart.view().choices.findApps) lookForAgents();
+    ctx.firstStart.onAnswer((choices) => { if (choices.findApps) lookForAgents(); });
   }
   if (options.open) openBrowser(`http://localhost:${options.port}`);
 
@@ -345,6 +353,10 @@ async function main(): Promise<void> {
     console.log(`\n${signal} received, shutting down`);
     warm?.stop();
     closeVlmWorker();
+    // An open page keeps its event stream; without this the server would wait for the user to close the tab.
+    setTimeout(() => app.server.closeAllConnections(), 500).unref();
+    const drop = setInterval(() => app.server.closeAllConnections(), 1_000);
+    drop.unref();
     void closeWarmAcp()
       .catch(() => undefined)
       .then(() => closeAllBrains())
@@ -365,6 +377,11 @@ async function main(): Promise<void> {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // Closing the terminal window on Windows.
   process.on("SIGHUP", () => shutdown("SIGHUP"));
+  // Started by the launcher: it asks for a clean end over their own channel, and without a launcher there is nobody left to stop this.
+  if (process.send !== undefined) {
+    process.on("message", (message) => { if (message === "stop") shutdown("stop"); });
+    process.on("disconnect", () => shutdown("launcher gone"));
+  }
 }
 
 /** False when a test imports this file for `parseArgs` (it must not start a server). */

@@ -247,6 +247,9 @@ interface AppState {
   setExtensionsMenuOpen: (open: boolean) => void;
   /** First-run: one API key for the Universal Router (replaces Qwen Code routing). */
   routerKeyDialogOpen: boolean;
+  /** The first-start page: "first" when it still has to be answered, "review" when opened from Settings. */
+  setupOpen: "first" | "review" | null;
+  setSetupOpen: (open: "first" | "review" | null) => void;
   setRouterKeyDialogOpen: (open: boolean) => void;
   /** True when no usable model key exists: the Universal Router is locked and the dialog cannot be dismissed. */
   routerLocked: boolean;
@@ -287,6 +290,7 @@ export const useApp = create<AppState>()((set, get) => ({
   modelPickerOpen: false,
   extensionsMenuOpen: false,
   routerKeyDialogOpen: false,
+  setupOpen: null,
   routerLocked: false,
   workPanel: null,
   toast: null,
@@ -367,8 +371,8 @@ export const useApp = create<AppState>()((set, get) => ({
     // The shell needs only these: it is shown as soon as they are here. Provider lists (read live from each
     // provider) and MCP servers can take a while, so they arrive behind it.
     try {
-      const [health, workspace] = await Promise.all([api.health(), api.workspace()]);
-      set({ health, workspace, booted: true, bootError: null });
+      const [health, workspace, setup] = await Promise.all([api.health(), api.workspace(), api.setup().catch(() => null)]);
+      set({ health, workspace, booted: true, bootError: null, ...(setup?.pending === true ? { setupOpen: "first" as const } : {}) });
     } catch (error) {
       set({ bootError: errorText(error), booted: false });
       return;
@@ -541,6 +545,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setModelPickerOpen: (open) => set({ modelPickerOpen: open }),
   setExtensionsMenuOpen: (open) => set({ extensionsMenuOpen: open }),
   setRouterKeyDialogOpen: (open) => set({ routerKeyDialogOpen: open }),
+  setSetupOpen: (open) => set({ setupOpen: open }),
   setRouterLocked: (locked) => set({ routerLocked: locked }),
 
   toastNow(text, tone = "info") {

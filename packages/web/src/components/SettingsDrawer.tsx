@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { openInHarnessBrowser } from "../lib/harness-browser";
 import { errorText, THEMES, useApp, type Theme } from "../store/app";
 import { ConnectorsSection, ProviderDirectorySection } from "./AddSections";
+import { PermissionsField } from "./SetupDialog";
 import { DesktopControlField, HooksSection, ImportSection, PluginsSection, SkillsSection } from "./ExtensionSections";
 import { GlobalHomeField, MemoryField, OutputStyleField, SchedulesSection, ShortcutsField } from "./FeatureSections";
 import { Icon } from "./icons";
@@ -170,6 +171,7 @@ export function SettingsDrawer() {
                 <Divider />
                 <OutputStyleField />
                 <MemoryField />
+                <PermissionsField />
                 <DesktopControlField />
                 <ShortcutsField />
                 <GlobalHomeField />

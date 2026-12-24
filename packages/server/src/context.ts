@@ -29,6 +29,7 @@ import { SseHub } from "./hub/hub.js";
 import { McpController } from "./mcp/controller.js";
 import { RuntimeManager, type CustomProviderProfile } from "./session/manager.js";
 import { Scheduler } from "./schedules.js";
+import { FirstStart } from "./setup.js";
 import { SettingsController, customProfilesFromSettings } from "./settings.js";
 import { ModelPool } from "./model-pool.js";
 import { TaskStore } from "./session/task-state.js";
@@ -72,6 +73,8 @@ export interface ServerContext {
   hub: SseHub;
   mcp: McpController;
   sessions: RuntimeManager;
+  /** The first-start page's answers (setup.ts). */
+  firstStart: FirstStart;
   routerSettings: RouterSettings;
   modelPool: ModelPool;
   router: Router;
@@ -325,6 +328,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     schema: path.join(userHome, ".harness", "model-benchmarks.schema.json"),
     stats: path.join(dataDir, "router-profiles.json"),
   });
+  const firstStart = new FirstStart(settings, routerSettings);
   // Five-level classification (router/levels.ts): benchmark scores from the user's benchmark file (the mean of
   // the coding and reasoning priors that exist), and the user's manual overrides. Other score sources can replace `score`.
   // A public leaderboard score (only on a confident name match, see benchmarks/match.ts) comes first; then the user's file.
@@ -552,6 +556,7 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     mcp,
     sessions,
     routerSettings,
+    firstStart,
     modelPool,
     router,
     modelRouter,

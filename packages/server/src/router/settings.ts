@@ -3,6 +3,7 @@
  * benchmark file (priors, each with its source and date), and measured stats per model. Saved
  * in the user's global settings under `router` and in the data folder.
  */
+import { setupPending } from "../setup.js";
 import fs from "node:fs";
 import path from "node:path";
 import { BENCHMARK_SCHEMA, ModelProfileRegistry, validateBenchmarkFile, type BenchmarkFile, type ModelStats } from "@harness-studio/harness";
@@ -95,9 +96,11 @@ export class RouterSettings {
     this.ownedWritesValue = saved.harnessOwnedWrites !== false;
     this.directValue = isRecord(saved.directAccess) ? Object.fromEntries(Object.entries(saved.directAccess).filter(([, v]) => v === true).map(([k]) => [k, true])) : {};
     this.desktopValue = isRecord(saved.desktopAllowed) ? Object.fromEntries(Object.entries(saved.desktopAllowed).filter(([, v]) => typeof v === "boolean") as Array<[string, boolean]>) : {};
-    this.desktopConsentValue = saved.desktopConsent !== false;
+    // Before the first-start page is answered nothing on this computer is connected or driven (setup.ts).
+    const asked = !setupPending(settings.read("user"));
+    this.desktopConsentValue = asked && saved.desktopConsent !== false;
     this.desktopRestartValue = saved.desktopRestart === true;
-    this.autoConnectValue = saved.autoConnect !== false;
+    this.autoConnectValue = asked && saved.autoConnect !== false;
     this.highRiskApprovalValue = saved.consentHighRiskApproval === true;
     this.limitsValue = limitsFrom(saved.limits);
     this.levelOverridesValue = isRecord(saved.levelOverrides) ? Object.fromEntries(Object.entries(saved.levelOverrides).filter(([, v]) => isLevel(v)) as Array<[string, Level]>) : {};

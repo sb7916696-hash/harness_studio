@@ -734,8 +734,10 @@ export const useSession = create<SessionState>()((set, get) => {
           });
           if (event === "turn.error") {
             const message = str(data.message);
+            // The loop also leaves the error in the transcript as its last text; shown once, as the notice.
+            const said = (p: TranscriptPart | undefined): boolean => p?.kind === "text" && message !== "" && p.text.startsWith("Provider stream error:") && p.text.includes(message.slice(0, 60));
             set((state) => ({
-              parts: [...state.parts, notice(message !== "" ? message : "Turn failed. See the server log for details.", "error")],
+              parts: [...(said(state.parts.at(-1)) ? state.parts.slice(0, -1) : state.parts), notice(message !== "" ? message : "Turn failed. See the server log for details.", "error")],
             }));
           }
           if (event === "turn.aborted") {

@@ -19,7 +19,7 @@
     "test:security": "npm run check:secrets && npm run build && npx vitest run --config vitest.config.security.ts",
     "doctor": "node scripts/doctor.mjs",
     "lint": "eslint packages",
-    "test:e2e": "npm run build && node packages/web/tests/e2e/run.mjs && node packages/web/tests/e2e/settings.mjs && node packages/web/tests/e2e/working.mjs && node packages/web/tests/e2e/every-button.mjs",
+    "test:e2e": "npm run build && node packages/web/tests/e2e/run.mjs && node packages/web/tests/e2e/settings.mjs && node packages/web/tests/e2e/first-start.mjs && node packages/web/tests/e2e/working.mjs && node packages/web/tests/e2e/every-button.mjs",
     "check:directory": "node scripts/check-directory.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "verify:router": "node scripts/verify-router.mjs",

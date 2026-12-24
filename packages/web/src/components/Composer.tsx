@@ -700,7 +700,7 @@ export function Composer() {
               type="button"
               title="Mention a file of this folder (or type @)"
               aria-label="Mention a file of this folder"
-              className="rounded-sm px-1 hover:bg-surface-2 hover:text-fg"
+              className="whitespace-nowrap rounded-sm px-1 hover:bg-surface-2 hover:text-fg"
               onClick={() => {
                 const active = text + (text.endsWith(" ") || text === "" ? "" : " ") + "@";
                 setText(active);

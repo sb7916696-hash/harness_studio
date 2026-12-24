@@ -14,6 +14,7 @@ import { registerHealthWorkspaceRoutes } from "./health-workspace.js";
 import { registerMcpRoutes } from "./mcp.js";
 import { registerProviderRoutes } from "./providers.js";
 import { registerRouterRoutes } from "./router.js";
+import { registerSetupRoutes } from "../setup.js";
 import { registerOutcomeRoutes } from "../outcomes/routes.js";
 import { registerAutopilotRoutes } from "../autopilot/routes.js";
 import { registerOpenClawRoutes } from "../openclaw/index.js";
@@ -40,6 +41,7 @@ export function registerRoutes(app: FastifyInstance, ctx: ServerContext): void {
   registerBrowserSearchRoutes(app, ctx);
   registerFeatureRoutes(app, ctx);
   registerRouterRoutes(app, ctx);
+  registerSetupRoutes(app, ctx.firstStart);
   registerOpenClawRoutes(app, ctx);
   registerOutcomeRoutes(app, ctx);
   registerPerformanceRoutes(app, ctx);

@@ -194,6 +194,18 @@ import type {
   InventoryReportView, OpenClawPutBody, OpenClawView, OutcomesResponse, PerformanceResponse, RankingResponse, ReliabilityResponse,
 } from "./routing-types";
 
+/** What Harness-Studio may do on this computer (server setup.ts). */
+export interface SetupChoices {
+  findApps: boolean;
+  connectApps: boolean;
+  desktopApps: boolean;
+  screenControl: boolean;
+}
+export interface SetupView {
+  pending: boolean;
+  choices: SetupChoices;
+}
+
 export interface AutoConnectView {
   autoConnect: boolean;
   effective: boolean;
@@ -416,6 +428,8 @@ export const api = {
   setAutopilotConsent: (desktop: boolean) => call<AutopilotView>("PUT", "/api/autopilot/consent", { desktop }),
   setAutopilotRestart: (restart: boolean) => call<AutopilotView>("PUT", "/api/autopilot/consent", { restart }),
   /** The switch for automatic connections; `effective` is false when HARNESS_AUTO_CONNECT=0 forces it off. */
+  setup: () => call<SetupView>("GET", "/api/setup"),
+  answerSetup: (choices: SetupChoices) => call<SetupView>("PUT", "/api/setup", choices),
   autoConnect: () => call<AutoConnectView>("GET", "/api/router/auto-connect"),
   setAutoConnect: (autoConnect: boolean) => call<AutoConnectView>("PUT", "/api/router/auto-connect", { autoConnect }),
   benchmarks: () => call<BenchmarksResponse>("GET", "/api/benchmarks"),

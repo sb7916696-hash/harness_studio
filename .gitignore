@@ -58,3 +58,6 @@ tsconfig.*.tmp.json
 publish/harness-studio/dist/
 publish/harness-studio/node_modules/
 *.tgz
+
+# The Windows download built by scripts/release/build-windows.mjs: published as a GitHub release, never committed
+/release/

@@ -1,21 +1,65 @@
 # Harness-Studio
 
-A local-first, Claude-Code-style coding-agent harness with an OpenCode-inspired web UI and a
-pluggable model-provider layer. One command starts the server, serves the built UI, and opens the
-browser.
+A coding agent that runs on your own computer and is used in your browser. It works with the models you
+have: one API key from any provider, and the AI apps and coding agents already installed on your computer.
 
-Install it from npm (sets up `~/.harness` on the machine on first start; nothing else to configure):
+## Install (Windows 10 and 11, 64-bit)
 
-```bash
-npm install -g harness-studio
-harness-studio
-# → http://localhost:4747
+Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/sb7916696-hash/harness_studio/main/install.ps1 | iex
 ```
 
-or without a global install: `npx harness-studio`. Options: `--port <n>`, `--workspace <dir>`,
-`--no-open`, `--background`, `--version`, `--help`.
+Then start it from PowerShell or the command prompt, in any folder:
 
-From a checkout of this repository:
+```powershell
+harness-studio
+```
+
+It opens in your default browser and works in the folder you started it in. Nothing else has to be
+installed first.
+
+**Prefer no script?** Download `harness-studio-win-x64.zip` from the
+[newest release](https://github.com/sb7916696-hash/harness_studio/releases/latest), unpack it anywhere and
+run `bin\harness-studio.cmd`. You can also read [install.ps1](install.ps1) before you run it.
+
+### What the first start asks
+
+1. **Permissions.** Each one is off until you allow it, and you can change them later in Settings →
+   General: finding AI apps on this computer, connecting them, using AI desktop apps through their windows,
+   and letting the agent use the screen, mouse and keyboard. Before you answer, nothing on your computer is
+   scanned or connected.
+2. **An API key**, now or later. Until there is one, the Universal Router and its settings stay locked
+   (Settings → Routing).
+
+The installer works for your user account only. It needs no administrator rights and changes no firewall,
+antivirus or other Windows security setting: Harness-Studio can only be reached from your own computer.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `harness-studio` | Starts it, or opens it when it is already running. `harness studio` works too. |
+| `harness-studio C:\my\project` | Starts it in that folder. |
+| `harness-studio stop` | Ends it. |
+| `harness-studio status` | Says whether it is running, and where. |
+| `harness-studio logs` | Shows the last lines of its log. |
+| `harness-studio update` | Installs the newest version. Your settings and chats stay. |
+| `harness-studio uninstall` | Removes it. It asks before it deletes any of your data. |
+
+### Where things are
+
+| Folder | What is in it |
+|---|---|
+| `%LOCALAPPDATA%\Programs\Harness-Studio` | The program, with its own Node.js. |
+| `%USERPROFILE%\.harness` | Your settings, chats, notes, skills, agents, commands and plugins. |
+| `%USERPROFILE%\Harness-Studio Projects` | Where it works when you start it from your home folder or a system folder. |
+
+API keys are kept in the Windows Credential Manager, not in these folders. The download contains no skills,
+MCP servers, connectors, hooks or keys: you add your own in Settings.
+
+## Run it from the source
 
 ```bash
 npm install
@@ -23,7 +67,7 @@ npm start
 # → http://localhost:4747
 ```
 
-How the published package is built and released is in [docs/publish-npm.md](docs/publish-npm.md).
+This needs Node.js 22 or newer. How a release is made is described in [docs/release.md](docs/release.md).
 
 ### The routing brain
 
@@ -33,8 +77,8 @@ started — `npm start` runs the server and nothing else.
 
 The **autopilot** finds every AI app on the machine (CLI agents, desktop apps, chatbots), reads the
 models each one offers, refreshes public benchmarks, works out each model's level (LOW to EXTRA) and
-wires them into the router by itself, and keeps doing so. Desktop apps are driven only after you
-switch on the one desktop consent in Settings → Routing → Autopilot. The full status of every
+wires them into the router by itself, and keeps doing so. Each of these happens only after
+you allow it on the first-start page (Settings → General → Permissions). The full status of every
 deliverable, with its limits, is in `docs/reports/FINAL_ACCEPTANCE_REPORT.md`.
 
 Harness-Studio runs entirely on your machine. Sessions, transcripts, checkpoints, and provider
@@ -51,7 +95,7 @@ that you configure.
   AES-256-GCM vault, secret redaction, child-process env sanitizing, SSRF guards, and sensitive-file
   rules.
 
-## Requirements
+## Requirements for running it from the source
 
 - Node.js **22 or newer** (the repo is developed on Node 24).
 - npm 10+ (workspaces).
@@ -60,7 +104,7 @@ that you configure.
 ## Quick start
 
 ```bash
-git clone <this-repo> harness-studio
+git clone https://github.com/sb7916696-hash/harness_studio.git harness-studio
 cd harness-studio
 npm install
 npm start

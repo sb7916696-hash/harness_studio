@@ -58,7 +58,7 @@ const args = [serverEntry, "--port", port, "--ui-dir", uiDir, "--no-open"];
 if (process.env.HARNESS_WORKSPACE) args.push(path.resolve(process.env.HARNESS_WORKSPACE));
 
 // npm's own settings for this launch mustn't reach the projects the agent works on.
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name))), HARNESS_ASK_FIRST: "1" };
 
 function openBrowser(url) {
   if (!shouldOpenBrowser) return;

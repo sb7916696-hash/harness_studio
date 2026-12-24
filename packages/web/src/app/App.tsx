@@ -17,6 +17,7 @@ import { WorkspaceDialog } from "../components/WorkspaceDialog";
 import { Toast } from "../components/Toast";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { RouterKeyDialog } from "../components/RouterKeyDialog";
+import { SetupDialog } from "../components/SetupDialog";
 import { RouterLockNotice } from "../components/RouterLockNotice";
 import { StatusLine } from "../components/FeatureSections";
 import { ChatStatusLine } from "../components/ChatStatusLine";
@@ -238,6 +239,7 @@ export function App() {
       <TrustDialog />
       <ConfirmDialog />
       <RouterKeyDialog />
+      <SetupDialog />
       <Toast />
     </div>
   );
