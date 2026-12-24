@@ -10,6 +10,7 @@
     "bin",
     "dist",
     "README.md",
+    "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
@@ -27,7 +28,7 @@
     "local-first",
     "cli"
   ],
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sb7916696-hash/harness_studio.git",

@@ -36,7 +36,7 @@ fs.mkdirSync(app, { recursive: true });
 // 1. The program.
 execFileSync(process.execPath, [path.join(pkgDir, "scripts", "build-package.mjs")], { stdio: "inherit" });
 const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
-for (const part of ["bin", "dist", "THIRD_PARTY_NOTICES.md"]) fs.cpSync(path.join(pkgDir, part), path.join(app, part), { recursive: true });
+for (const part of ["bin", "dist", "LICENSE", "THIRD_PARTY_NOTICES.md"]) fs.cpSync(path.join(pkgDir, part), path.join(app, part), { recursive: true });
 fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({ name: pkg.name, version: pkg.version, private: true, type: "module" }, null, 2) + "\n");
 
 // 2. The libraries: every package the program names in an import, and what those need in turn.

@@ -1,6 +1,7 @@
 {
   "name": "the-vel",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "description": "Harness-Studio: a local coding-agent harness with pluggable model providers, skills, plugins, hooks and MCP.",
   "type": "module",

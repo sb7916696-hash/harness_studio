@@ -61,3 +61,4 @@ publish/harness-studio/node_modules/
 
 # The Windows download built by scripts/release/build-windows.mjs: published as a GitHub release, never committed
 /release/
+publish/harness-studio/LICENSE

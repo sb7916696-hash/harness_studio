@@ -107,6 +107,7 @@ for (const name of ["server", "harness", "providers", "shared"]) {
 // 5. Copy the Windows hidden-launcher helper used by `--background`, and the third-party notices.
 const vbs = path.join(repoRoot, "scripts", "run-hidden.vbs");
 if (fs.existsSync(vbs)) fs.copyFileSync(vbs, path.join(pkgRoot, "bin", "run-hidden.vbs"));
+fs.copyFileSync(path.join(repoRoot, "LICENSE"), path.join(pkgRoot, "LICENSE"));
 const notices = path.join(repoRoot, "THIRD_PARTY_NOTICES.md");
 if (fs.existsSync(notices)) fs.copyFileSync(notices, path.join(pkgRoot, "THIRD_PARTY_NOTICES.md"));
 

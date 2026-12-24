@@ -48,9 +48,6 @@ agent loop, providers, shared DTOs and the built web UI), so it is not committed
 
 ## Before the first publish
 
-- Pick a licence. `publish/harness-studio/package.json` currently says `"license": "UNLICENSED"`;
-  if the repository is opened up, add a `LICENSE` file and change the field (for example `MIT`)
-  both here and in the root `package.json`.
 - `repository`, `homepage` and `bugs` point at `https://github.com/sb7916696-hash/harness`.
 - The tarball and `publish/harness-studio/dist/` are git-ignored.
 

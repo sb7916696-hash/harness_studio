@@ -303,3 +303,8 @@ This project is an original implementation. No source code, prompt text, or inte
 copied from `@anthropic-ai/claude-code` or OpenCode. Public behavior was observed through documented
 interfaces and black-box probing, specified in `docs/spec/` first, and implemented from those specs.
 See `docs/clean-room.md` for the process and the allowed-source list.
+
+## Licence
+
+[MIT](LICENSE). The libraries it uses keep their own licences: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and `app\LIBRARIES.txt` in the Windows download.
