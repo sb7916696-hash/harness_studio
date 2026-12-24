@@ -112,13 +112,16 @@
     $version = (Get-Content -Raw -LiteralPath (Join-Path $target 'harness-studio.install.json') | ConvertFrom-Json).version
     if ($env:HARNESS_NO_PATH -ne '1') {
       Add-UserPath $bin
-      $shell = New-Object -ComObject WScript.Shell
-      $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Harness-Studio.lnk'))
-      $link.TargetPath = $command
-      $link.WorkingDirectory = $env:USERPROFILE
-      $link.WindowStyle = 7
-      $link.Description = 'A coding agent on your own computer'
-      $link.Save()
+      # The Start menu entry is a convenience: without it the program works just the same.
+      try {
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Harness-Studio.lnk'))
+        $link.TargetPath = $command
+        $link.WorkingDirectory = $env:USERPROFILE
+        $link.WindowStyle = 7
+        $link.Description = 'A coding agent on your own computer'
+        $link.Save()
+      } catch { Say 'No Start menu entry could be made; the command works.' }
       $apps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Harness-Studio'
       New-Item -Force -Path $apps | Out-Null
       $entries = @{ DisplayName = 'Harness-Studio'; DisplayVersion = $version; Publisher = 'Harness-Studio'; InstallLocation = $target; UninstallString = "cmd.exe /c `"`"$command`" uninstall`"" }

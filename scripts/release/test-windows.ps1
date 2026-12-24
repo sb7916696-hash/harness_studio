@@ -8,7 +8,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $box = Join-Path ([IO.Path]::GetTempPath()) ('harness studio test ' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
 $saved = @{}
 $set = @{
-  USERPROFILE = "$box\home"; HARNESS_YES = '1'; HARNESS_NO_BROWSER = '1'; HARNESS_NO_OPEN = '1'
+  USERPROFILE = "$box\home"; APPDATA = "$box\home\AppData\Roaming"; HARNESS_YES = '1'; HARNESS_NO_BROWSER = '1'; HARNESS_NO_OPEN = '1'
   HARNESS_INSTALL_DIR = "$box\Programs\Harness-Studio"; HARNESS_PACKAGE = "$root\release\harness-studio-win-x64.zip"
 }
 if (-not $System) { $set.HARNESS_NO_PATH = '1' }
@@ -18,7 +18,7 @@ $tally = @{ passed = 0 }
 function Check([bool]$ok, [string]$what) { if (-not $ok) { throw "FAILED: $what" }; $tally.passed++; Write-Host "  ok  $what" -ForegroundColor Green }
 function Get-UserPath { [string][Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
 try {
-  New-Item -ItemType Directory -Force -Path "$box\home\my project" | Out-Null
+  New-Item -ItemType Directory -Force -Path "$box\home\my project", "$box\home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs" | Out-Null
   $pathBefore = Get-UserPath
   & ([scriptblock]::Create((Get-Content -Raw -LiteralPath "$root\install.ps1")))
   $app = $set.HARNESS_INSTALL_DIR
@@ -27,7 +27,7 @@ try {
   Check ((& $hs --version) -eq $version) "installed version $version"
   if ($System) {
     Check (((Get-UserPath) -split ';') -contains "$app\bin") 'the command is on the user PATH'
-    Check (Test-Path "$([Environment]::GetFolderPath('Programs'))\Harness-Studio.lnk") 'the Start menu entry is there'
+    Check (Test-Path "$box\home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Harness-Studio.lnk") 'the Start menu entry is there'
   }
 
   Set-Location "$box\home\my project"
@@ -84,7 +84,7 @@ try {
   Check ($said -notmatch 'cannot find') 'without complaints'
   Check (Test-Path "$box\home\.harness\settings.json") 'and keeps the user''s data'
   Check ((Get-UserPath).Trim(';') -eq $pathBefore.Trim(';')) 'the user PATH is as it was before'
-  if ($System) { Check (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Harness-Studio.lnk")) 'the Start menu entry is gone' }
+  if ($System) { Check (-not (Test-Path "$box\home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Harness-Studio.lnk")) 'the Start menu entry is gone' }
   Write-Host "PASS: $($tally.passed) checks" -ForegroundColor Green
 } catch {
   # On the build machine the reason is also put on the run's page, which can be read without signing in.
