@@ -33,6 +33,9 @@ import { checkAccessibilityWake } from "./a11y-wake.js";
 import type { DesktopProfile, ProfileStore } from "./profiles.js";
 import { APP_REGISTRY } from "../../desktop-scan.js";
 
+/** What an app that refuses to answer is out of: only its pace ("too many requests"), or its allowance. */
+export const limitKind = (said: string): "rate_limit" | "payment_required" => (/too many requests|rate[- ]?limit/i.test(said) ? "rate_limit" : "payment_required");
+
 /** The data an app's registry entry may carry for this transport (app-registry.json `desktop`). Every field is optional. */
 export interface RegistryDesktop {
   /** The program's file name when the scan's path is not it (a packaged app). */
@@ -271,8 +274,11 @@ export const modelWasSlow = (w: { ms: number; asked: number; answered: number | 
 export const withoutSwitchNotice = (reply: string): string => reply.replace(/^\s*(?:switched to|now using|model (?:changed|switched|set) to)[^\n]{2,60}\n+(?=\s*\S)/i, "");
 /** How long a start picture is waited out. */
 const START_SCREEN_MS = 40_000;
-/** How long a prompt spends connecting an app that had no profile: one attempt, then the next candidate answers. */
-const CONNECT_FOR_PROMPT_MS = 45_000;
+/**
+ * How long a prompt spends connecting an app that had no profile: one attempt, then the next candidate answers. Longer than a slow first
+ * start takes (the wait for a developer port, then the ordinary start, then its window): a shorter time never let such an app connect.
+ */
+const CONNECT_FOR_PROMPT_MS = 110_000;
 /** How long the "is it already running" answer is kept, so one prompt does not probe twice. */
 const OPEN_CACHE_MS = 5000;
 /** How long a copy that was already running (no window) gets to show one after another start: quickly passed over. */
@@ -383,8 +389,8 @@ export class DesktopManager {
   }
 
   /** Whether the router may offer this app as a candidate: granted, calibrated, and the platform has a driver. Starts nothing. */
-  isReady(id: string): boolean {
-    return this.o.driver.supported().ok && this.allowed(id) && this.o.profiles.get(id) !== null && this.app(id) !== undefined && this.app(id)!.installed !== false && !this.resting(id);
+  isReady(id: string, named = false): boolean {
+    return this.o.driver.supported().ok && this.allowed(id) && this.o.profiles.get(id) !== null && this.app(id) !== undefined && this.app(id)!.installed !== false && (named || !this.resting(id));
   }
 
   /**
@@ -426,7 +432,7 @@ export class DesktopManager {
   }
 
   /** Whether a prompt may open this app and connect it now. Starts nothing. */
-  isOpenable(id: string): boolean {
+  isOpenable(id: string, named = false): boolean {
     const app = this.app(id);
     if (this.o.onDemand?.() !== true || app === undefined || app.installed !== true || !this.allowed(id) || !this.o.driver.supported().ok) return false;
     if (this.o.profiles.get(id) !== null) return false;
@@ -436,7 +442,15 @@ export class DesktopManager {
     // A closed app has to be startable.
     if (!app.running && (this.o.launcher === undefined || app.path == null)) return false;
     // One that just failed (signed out, no message box...) is left alone for a while, so prompts don't keep opening it.
-    return !this.resting(id);
+    return named || !this.resting(id);
+  }
+
+  /** Every app the user can choose by name: connected, or installed and opened when it is used. One that failed a moment ago is among them. */
+  choosableApps(): Array<{ id: string; name: string; connected: boolean }> {
+    return this.o.apps().flatMap((a) => {
+      const connected = this.isReady(a.id, true);
+      return connected || this.isOpenable(a.id, true) ? [{ id: a.id, name: a.name, connected }] : [];
+    });
   }
 
   /** Installed apps the router may open and connect when a prompt needs them. */
@@ -1057,7 +1071,7 @@ export class DesktopManager {
     }
     // An app the router offered because it could be opened (no profile yet) is opened and connected now: a prompt never
     // ends in "press Connect" when the user has allowed the app and on-demand use is on.
-    if (this.o.profiles.get(id) === null && this.o.onDemand?.() === true && this.app(id)?.installed !== false && !this.resting(id)) {
+    if (this.o.profiles.get(id) === null && this.o.onDemand?.() === true && this.app(id)?.installed !== false && (opts.named === true || !this.resting(id))) {
       // Said as it happens: opening and testing an app takes minutes on a slow start, and the router stops a step that stays silent.
       const opening = this.app(id)?.name ?? id;
       yield { type: "thinking-delta", text: "Opening " + opening + " and connecting it\u2026\n" };
@@ -1073,6 +1087,8 @@ export class DesktopManager {
         return;
       }
       if (!connected.ok) {
+        // Out of time is a failure like any other: the next prompt does not spend as long on it again.
+        if (budget.aborted) this.lastConnect.set(id, { ok: false, status: "failed", reason: "it was not ready after " + Math.round(CONNECT_FOR_PROMPT_MS / 1000) + " s", at: Date.now(), stages: connected.stages });
         this.closeIfStarted(id);
         yield { type: "error", error: { kind: "invalid_request", detail: id + " could not be connected: " + connected.reason } };
         return;
@@ -1318,7 +1334,7 @@ export class DesktopManager {
       // A stop is the user's, not the app's: it is not counted as a failure, so the next prompt may use it at once.
       if (err.code === "STOPPED") return;
       this.lastConnect.set(id, { ok: false, status: err.code === "NOT_INSPECTABLE" ? "not-inspectable" : err.code === "NOT_RUNNING" ? "not-running" : "failed", reason: err.message, at: Date.now(), stages: [] });
-      yield { type: "error", error: { kind: err.code === "TIMEOUT" || err.code === "NO_REPLY" ? "network" : "invalid_request", detail: err.message } };
+      yield { type: "error", error: { kind: err.code === "TIMEOUT" || err.code === "NO_REPLY" ? "network" : err.code === "LIMIT" ? limitKind(err.message) : "invalid_request", detail: err.message } };
       return;
     }
     this.titles.delete(id);

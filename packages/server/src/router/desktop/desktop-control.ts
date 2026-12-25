@@ -11,6 +11,7 @@ import { DesktopDriverError, type DesktopDriver, type DesktopWindow, type UiaNod
 import { DesktopRunError, readyWindow } from "./calibrate.js";
 import type { DesktopManager } from "./desktop-agent.js";
 import { contentLines, findInput, matchInput, norm } from "./heuristics.js";
+import { pressUnseen } from "./own-project.js";
 import type { ControlHint } from "./profiles.js";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -21,6 +22,16 @@ async function driven<T>(work: Promise<T>): Promise<T> {
   } catch (e) {
     if (e instanceof DesktopDriverError) throw new DesktopRunError(e.code, e.message);
     throw e;
+  }
+}
+
+/** A key for the app's window. Another window is in front: the app's comes forward unseen for that moment, and the user's is back at once. */
+async function pressKey(driver: DesktopDriver, win: DesktopWindow, keys: string, focus?: { snapshot: number; id: string }): Promise<void> {
+  try {
+    await driver.press(win, keys, focus);
+  } catch (e) {
+    if (!(e instanceof DesktopDriverError) || e.code !== "GUARD" || driver.holdUnseen === undefined) throw e;
+    await pressUnseen(driver, win, keys, focus);
   }
 }
 
@@ -135,7 +146,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
   /** Opens a dropdown and reads what appeared; the caller must close it. */
   async function openPicker(driver: DesktopDriver, win: DesktopWindow, picker: UiaNode, before: WindowSnapshot): Promise<Open> {
     const beforeKeys = new Set(before.nodes.filter(visible).map(key));
-    await driven(driver.expand(win, before.seq, picker.id));
+    await driven(driver.expand(win, before.seq, picker.id, { background: true }));
     const optionsOf = (s: WindowSnapshot) => withoutRowButtons(s.nodes.filter((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name.trim() !== "" && !beforeKeys.has(key(n)) && !sameBox(n, picker) && !CTA.test(n.name.trim())));
     // Read as soon as the options are there and no more are being added; a busy computer can need seconds to draw them.
     let after = before;
@@ -177,7 +188,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
       if (cur === undefined) continue;
       // A submenu that cannot be opened is skipped; the popup is left to the caller's close.
       try {
-        await driven(driver.expand(win, snap.seq, cur.id));
+        await driven(driver.expand(win, snap.seq, cur.id, { background: true }));
       } catch (e) {
         if (e instanceof DesktopRunError && (e.code === "GUARD" || e.code === "STOPPED")) throw e;
         continue;
@@ -208,7 +219,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
         if (gone(snap)) return;
         continue;
       }
-      await driven(driver.press(win, "ESCAPE", pickerNow !== undefined ? { snapshot: snap.seq, id: pickerNow.id } : undefined));
+      await driven(pressKey(driver, win, "ESCAPE", pickerNow !== undefined ? { snapshot: snap.seq, id: pickerNow.id } : undefined));
       await sleep(500);
       snap = await driven(driver.snapshot(win));
       if (gone(snap)) return;
@@ -322,10 +333,10 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
         const control = newChatControl(snap.nodes, { hint, folder: manager.ownFolder(appId) ?? undefined });
         if (control === undefined && perProject(snap.nodes)) throw new DesktopRunError("NO_NEW_CHAT", "the app starts chats inside projects and offers none for the harness's own folder: nothing was sent");
         if (control !== undefined) {
-          await driven(driver.invoke(win, snap.seq, control.id));
+          await driven(driver.invoke(win, snap.seq, control.id, { background: true }));
           manager.updateProfile(appId, { newChatButton: hintOf(control) });
         } else if (shortcut !== null && shortcut !== "") {
-          await driven(driver.press(win, shortcut));
+          await driven(pressKey(driver, win, shortcut));
         } else if (earlier.length > 0) {
           throw new DesktopRunError("NO_NEW_CHAT", "no new-chat control found and no shortcut is known for this app, and the open chat is not empty: a fresh chat cannot be confirmed, so nothing was sent");
         }
@@ -389,7 +400,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
               for (const t of item === undefined ? opened.items.filter((i) => i.type === "MenuItem" && i.expanded !== undefined && i.enabled).slice(0, 5) : []) {
                 const cur = at.nodes.find((n) => visible(n) && key(n) === key(t));
                 if (cur === undefined) continue;
-                await driven(driver.expand(win, at.seq, cur.id)).catch(() => undefined);
+                await driven(driver.expand(win, at.seq, cur.id, { background: true })).catch(() => undefined);
                 await sleep(600);
                 at = await driven(driver.snapshot(win));
                 item = at.nodes.find((n) => visible(n) && OPTION_TYPES.has(n.type) && n.name === id && !sameBox(n, picker));
@@ -399,7 +410,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
                 await closePicker(driver, win, opened);
                 throw new DesktopRunError("NO_OPTION", "the option " + JSON.stringify(id) + " is not in the open picker");
               }
-              await driven(driver.invoke(win, at.seq, item.id));
+              await driven(driver.invoke(win, at.seq, item.id, { background: true }));
               await sleep(500);
               // A picker that stays open is closed; one that closed itself needs nothing.
               let s = await driven(driver.snapshot(win));
@@ -415,10 +426,10 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
                   s = await driven(driver.snapshot(win));
                   const box = s.nodes.find((n) => key(n) === key(search));
                   const rows = s.nodes.filter((n) => visible(n) && n.type === "ListItem" && n.name.trim() !== "").sort((a, b) => a.rect[1] - b.rect[1]);
-                  if (rows[0]?.name === id) await driven(driver.press(win, "ENTER", box !== undefined ? { snapshot: s.seq, id: box.id } : undefined));
+                  if (rows[0]?.name === id) await driven(pressKey(driver, win, "ENTER", box !== undefined ? { snapshot: s.seq, id: box.id } : undefined));
                 } else {
                   const row = s.nodes.find((n) => visible(n) && n.type === "ListItem" && n.name === id);
-                  if (row !== undefined) await driven(driver.press(win, "ENTER", { snapshot: s.seq, id: row.id })).catch(() => undefined);
+                  if (row !== undefined) await driven(pressKey(driver, win, "ENTER", { snapshot: s.seq, id: row.id })).catch(() => undefined);
                 }
                 await sleep(500);
                 s = await driven(driver.snapshot(win));
@@ -447,7 +458,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
             const snap = await snapshotReady(driver, win, signal);
             const ctl = findPicker(snap.nodes, manager.profile(appId)?.effortControl ?? cur?.effortHint, win, "effort");
             if (ctl !== null && ctl.toggled !== undefined) {
-              await driven(driver.invoke(win, snap.seq, ctl.id));
+              await driven(driver.invoke(win, snap.seq, ctl.id, { background: true }));
             } else if (ctl !== null) {
               const opened = await openPicker(driver, win, ctl, snap);
               const item = opened.items.find((i) => i.name === opts.effort);
@@ -455,7 +466,7 @@ export function makeControl(manager: DesktopManager, appId: string): DesktopCont
                 await closePicker(driver, win, opened);
                 return { ok: false, selected: cur?.models.find((m) => m.selected === true)?.id ?? null, effort: cur?.effortCurrent ?? null, note: "the effort option is not selectable" };
               }
-              await driven(driver.invoke(win, opened.snap.seq, item.id));
+              await driven(driver.invoke(win, opened.snap.seq, item.id, { background: true }));
               await sleep(600);
               const s = await driven(driver.snapshot(win));
               if (opened.items.some((i) => s.nodes.some((n) => visible(n) && key(n) === key(i)))) await closePicker(driver, win, opened);

@@ -318,7 +318,21 @@
     "anthropic",
     "deepseek",
     "mistral",
-    "perplexity"
+    "perplexity",
+    "crush",
+    "grok",
+    "kimi",
+    "kiro",
+    "trae",
+    "chatbox",
+    "cherry studio",
+    "cherrystudio",
+    "anythingllm",
+    "librechat",
+    "typingmind",
+    "jan",
+    "msty",
+    "gpt"
   ],
   "ignore": [
     "updater",

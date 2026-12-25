@@ -13,6 +13,7 @@ import { ApprovalStack } from "../components/ApprovalStack";
 import { ModelPicker } from "../components/ModelPicker";
 import { SettingsDrawer } from "../components/SettingsDrawer";
 import { TrustDialog } from "../components/TrustDialog";
+import { ContextDialog } from "../components/ContextDialog";
 import { WorkspaceDialog } from "../components/WorkspaceDialog";
 import { Toast } from "../components/Toast";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -238,6 +239,7 @@ export function App() {
       <SettingsDrawer />
       <WorkspaceDialog />
       <TrustDialog />
+      <ContextDialog />
       <ConfirmDialog />
       <RouterKeyDialog />
       <ConnectDialog />

@@ -4,7 +4,7 @@
  *  - known quota (QuotaLedger) is read before the turn: an app whose limit cannot hold the task is not the first choice;
  *  - an app that hits its limit mid-task: the failure is scoped into the ledger, a checkpoint is saved on the task, the next app gets a
  *    continuation (only the unfinished work), every attempt is its own record, and there is never a second writer;
- *  - a significant quality drop is not taken silently: AWAITING_APPROVAL with a clear message.
+ *  - a significant quality drop is said, and the next app goes on by itself; only a critical task waits: AWAITING_APPROVAL with a clear message.
  * No real app, provider or paid quota is used: the agents are tests/fixtures/fake-headless-agent.mjs.
  */
 import fs from "node:fs";
@@ -172,10 +172,22 @@ describe("C. a limit hit mid-task: record it, checkpoint, continue only the unfi
 });
 
 describe("D. a significant downgrade is never silent", () => {
-  it("the strong app runs out after working and only a much weaker app is left: AWAITING_APPROVAL, nothing downgraded", async () => {
+  it("the strong app runs out after working and only a much weaker app is left: that one goes on, and the drop is recorded", async () => {
     const f = await start(agents("write-then-quota", "write", "strong", "fast"));
     const id = await f.newSession();
     const detail = await f.turn(id, PROMPT);
+    expect(replyText(detail)).not.toContain("approval needed");
+    expect(runCountsOf(f)["gemini-cli"] ?? 0).toBeGreaterThan(0);
+    const task = await onlyTask(f);
+    expect(["COMPLETED", "NEEDS_REVIEW"]).toContain(task.status);
+    expect(task.fallbacks[0]).toMatchObject({ from: "codex/a-1", to: "gemini-cli/b-1" });
+    expect(task.events.some((e) => e.type === "awaiting-approval")).toBe(false);
+  }, 90_000);
+
+  it("a critical task waits instead: AWAITING_APPROVAL, nothing downgraded", async () => {
+    const f = await start(agents("write-then-quota", "write", "strong", "fast"));
+    const id = await f.newSession();
+    const detail = await f.turn(id, PROMPT + ", then migrate the production payment database");
     const said = replyText(detail);
     expect(said).toContain("approval needed");
     expect(said).toContain("Nothing was downgraded");

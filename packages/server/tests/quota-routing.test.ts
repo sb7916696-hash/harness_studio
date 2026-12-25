@@ -153,6 +153,25 @@ describe("through a session", () => {
     expect(app.ctx.router.resting()).toEqual([]);
   });
 
+  it("a model known to hold less than the request is not asked; when none holds it, the conversation is shortened to what fits", async () => {
+    const app = makeTestApp();
+    apps.push(app);
+    const provider = app.registerProvider([ok]);
+    app.ctx.modelRouter.setSource(source([model("mock-scripted", { contextWindow: 500 }), model("mock-second", { contextWindow: 1_000_000 })]));
+    noAgents(app);
+    expect(said(await turn(app, await start(app), TASK))).toContain("answered");
+    expect(provider.requests.map((r) => r.model)).toEqual(["mock-second"]);
+
+    const small = makeTestApp();
+    apps.push(small);
+    const none = small.registerProvider([ok]);
+    small.ctx.modelRouter.setSource(source([model("mock-scripted", { contextWindow: 500 })]));
+    noAgents(small);
+    const text = said(await turn(small, await start(small), TASK));
+    expect(none.requests).toHaveLength(0);
+    expect(text).toContain("maximum context length is 500 tokens");
+  });
+
   it("no credit rests the whole provider; the user is told what was left out and why", async () => {
     const app = makeTestApp();
     apps.push(app);

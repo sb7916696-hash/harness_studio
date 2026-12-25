@@ -10,6 +10,8 @@ const MAX_RECENT = 8;
 interface WorkspaceState {
   lastWorkspace?: string;
   recentWorkspaces?: string[];
+  /** What the user chose for a project, by folder (never written into the project itself). */
+  projects?: Record<string, { contextWindow?: number }>;
 }
 
 function statePath(home: string): string {
@@ -38,6 +40,21 @@ export function rememberWorkspace(home: string, dir: string): void {
   const recent = [dir, ...(state.recentWorkspaces ?? []).filter((d) => d !== dir)].slice(0, MAX_RECENT);
   fs.mkdirSync(path.dirname(statePath(home)), { recursive: true });
   fs.writeFileSync(statePath(home), JSON.stringify({ ...state, lastWorkspace: dir, recentWorkspaces: recent }, null, 2) + "\n", "utf-8");
+}
+
+const projectKey = (dir: string): string => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+
+/** The context size the user chose for this project, or null when it was never chosen. */
+export function projectContext(home: string, dir: string): number | null {
+  const n = read(home).projects?.[projectKey(dir)]?.contextWindow;
+  return typeof n === "number" && n > 0 ? n : null;
+}
+
+export function setProjectContext(home: string, dir: string, contextWindow: number): void {
+  const state = read(home);
+  const key = projectKey(dir);
+  fs.mkdirSync(path.dirname(statePath(home)), { recursive: true });
+  fs.writeFileSync(statePath(home), JSON.stringify({ ...state, projects: { ...state.projects, [key]: { ...state.projects?.[key], contextWindow } } }, null, 2) + "\n", "utf-8");
 }
 
 /** Folders opened before, newest first, leaving out any that have since gone. */

@@ -143,6 +143,13 @@ conversation. "Simulate limit reached" lets you watch it happen.
 Each model has a thinking level (low, medium, high, or auto from the task and the project's
 stack), and the tab shows what the project is built in.
 
+When an app says its free quota is finished, in whatever words, it rests and the next app or model
+carries on by itself. Only critical work (production data, payments, security) waits for your OK
+before it moves to a much weaker model.
+
+A new project asks once how much context it should use (128K, 400K or 1M tokens); Settings →
+General changes it later. A model that holds less gets the older part summarized.
+
 While the router is on, "Universal Router · Auto" is in the model picker: a session on it always
 runs on whatever is Brain now.
 

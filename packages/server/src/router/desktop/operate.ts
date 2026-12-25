@@ -287,7 +287,7 @@ export class DesktopOperator {
     if (USERS_OWN.test(node.name) || node.automationId === "Close" || (/^close$/i.test(node.name.trim()) && node.depth <= 3)) {
       throw new DesktopRunError("REFUSED", label + " is the user's own decision (sending, buying, deleting, signing in, accepting or closing); ask the user to press it");
     }
-    if (step.do === "open") { await this.driver.expand(w, s.seq, node.id); return "opened " + label; }
+    if (step.do === "open") { await this.driver.expand(w, s.seq, node.id, { background: true }); return "opened " + label; }
     if (step.do === "close") {
       if (!((await this.driver.collapse?.(w, s.seq, node.id)) ?? false)) throw new DesktopRunError("REFUSED", label + " is not open");
       return "closed " + label;

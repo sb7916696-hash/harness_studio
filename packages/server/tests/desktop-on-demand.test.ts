@@ -107,6 +107,25 @@ describe("desktop apps opened when a prompt needs them", () => {
     expect(manager.openableApps()).toEqual([]);
   }, 20_000);
 
+  it("lets the user choose an app by name whether it is closed, connected or failed a moment ago", async () => {
+    const { manager } = setup();
+    expect(manager.choosableApps()).toEqual([{ id: "closedchat", name: "Closed Chat", connected: false }]);
+    await drain(manager);
+    expect(manager.choosableApps()).toEqual([{ id: "closedchat", name: "Closed Chat", connected: true }]);
+    expect(setup({ allowed: false }).manager.choosableApps()).toEqual([]);
+    expect(setup({ installed: false }).manager.choosableApps()).toEqual([]);
+
+    const failing = setup({ startable: false });
+    await drain(failing.manager);
+    // By itself nothing opens it again now; asked for by name it is tried again.
+    expect(failing.manager.openableApps()).toEqual([]);
+    expect(failing.manager.choosableApps().map((a) => a.id)).toEqual(["closedchat"]);
+    await drain(failing.manager);
+    expect(failing.fake.launches).toBe(1);
+    for await (const e of failing.manager.stream("closedchat", req, new AbortController().signal, { named: true })) void e;
+    expect(failing.fake.launches).toBe(2);
+  }, 40_000);
+
   it("never opens an app that is switched off, not installed, or when automatic connections are off", async () => {
     for (const opts of [{ allowed: false }, { installed: false }, { onDemand: false }]) {
       const { fake, manager } = setup(opts);

@@ -60,7 +60,7 @@ async function main() {
     await T("setup-dialog").waitFor();
     const view = async () => (await app.inject({ method: "GET", url: "/api/setup" })).json();
     const on = async (id) => (await T("setup-" + id).getAttribute("aria-checked")) === "true";
-    const ALL = ["findApps", "connectApps", "desktopApps", "screenControl"];
+    const ALL = ["findApps", "connectApps", "desktopApps", "agentsEdit", "screenControl"];
 
     // Nothing is allowed beforehand, and Escape does not get past the question.
     for (const id of ALL) check(!(await on(id)), id + " starts off");
@@ -80,7 +80,7 @@ async function main() {
 
     // The key can wait: the router stays locked, and says so.
     await T("setup-key-now").waitFor();
-    check(JSON.stringify((await view()).choices) === JSON.stringify({ findApps: true, connectApps: false, desktopApps: false, screenControl: false }), "exactly what was chosen is saved");
+    check(JSON.stringify((await view()).choices) === JSON.stringify({ findApps: true, connectApps: false, desktopApps: false, agentsEdit: false, screenControl: false }), "exactly what was chosen is saved");
     await T("setup-key-now").click();
     await T("router-key-input").waitFor();
 
@@ -101,6 +101,18 @@ async function main() {
     await result(GROQ_KEY, "Key works with Groq");
     await T("setup-key-later").click();
     await T("setup-dialog").waitFor({ state: "detached" });
+
+    // A new project is asked for its context size, and starts with the one chosen.
+    const project = async () => (await app.inject({ method: "GET", url: "/api/workspace" })).json();
+    await T("context-dialog").waitFor();
+    await page.keyboard.press("Escape");
+    check(await T("context-dialog").isVisible(), "a new project's context size has to be chosen");
+    check((await page.locator('[data-testid="context-dialog"] input[type="radio"]').count()) === 3, "three sizes to choose from");
+    if (process.env.SHOT_CONTEXT) await page.waitForTimeout(500), await page.screenshot({ path: process.env.SHOT_CONTEXT });
+    await T("context-400000").click();
+    await T("context-start").click();
+    await T("context-dialog").waitFor({ state: "detached" });
+    check((await project()).contextWindow === 400_000, "the choice is saved for the project");
     await T("router-lock-float").waitFor();
 
     // It is asked once, and Settings > General opens it again.
@@ -108,8 +120,18 @@ async function main() {
     await T("composer-input").waitFor();
     await page.waitForTimeout(400);
     check((await T("setup-dialog").count()) === 0, "not asked a second time");
+    check((await T("context-dialog").count()) === 0, "the project is not asked again");
+    await app.inject({ method: "POST", url: "/api/sessions", payload: { workspacePath: workspace, providerId: "mock", modelId: "mock-scripted" } });
+    await page.reload();
+    await T("composer-input").waitFor();
+    await page.waitForTimeout(400);
+    check((await T("context-dialog").count()) === 0, "nor for a new session in it");
+    // Settings > General changes it.
     await page.keyboard.press("Control+,");
     await T("settings-tab-appearance").click();
+    await T("context-set-1000000").click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="context-set-1000000"]')?.getAttribute("aria-pressed") === "true");
+    check((await project()).contextWindow === 1_000_000, "a later change is saved for the project");
     await T("permissions-open").click();
     await page.waitForFunction(() => document.querySelector('[data-testid="setup-findApps"]')?.getAttribute("aria-checked") === "true");
     await T("setup-screenControl").click();

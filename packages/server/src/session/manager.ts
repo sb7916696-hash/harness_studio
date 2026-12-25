@@ -101,6 +101,7 @@ import { changedFilesSince, checkpointDiffs, checkpointMarks, finishRoutedTurn }
 import { LiveTask } from "./live-task.js";
 import { TrajectoryRecorder } from "../rlvr/index.js";
 import type { TaskStore } from "./task-state.js";
+import { projectContext } from "../workspace-state.js";
 
 export interface CustomProviderProfile extends OpenAICompatProfile {
   /** Human display name from the settings file. */
@@ -1483,7 +1484,19 @@ export class SessionRuntime {
     return { providerId: this.providerId, modelId: this.modelId };
   }
 
+  /** The model with the context size the user chose for this project; a model never gets more than it is known to hold. */
   private async resolveProvider(providerId: string = this.providerId, wantedModel: string | null = this.modelId): Promise<ResolvedModel> {
+    const found = await this.findModel(providerId, wantedModel);
+    const chosen = this.projectContext();
+    if (chosen === null || (providerId !== ROUTER_PROVIDER && found.model.contextWindow > 0 && found.model.contextWindow <= chosen)) return found;
+    return { ...found, model: { ...found.model, contextWindow: chosen } };
+  }
+
+  private projectContext(): number | null {
+    return projectContext(this.deps.userHome ?? os.homedir(), this.workspaceRoot);
+  }
+
+  private async findModel(providerId: string, wantedModel: string | null): Promise<ResolvedModel> {
     if (providerId === ROUTER_PROVIDER) {
       const router = this.deps.modelRouter;
       if (router === undefined) throw badRequest("The router isn't available in this server.");
@@ -1528,7 +1541,7 @@ export class SessionRuntime {
       model: {
         provider: adapter.id,
         id: wanted,
-        contextWindow: 128_000,
+        contextWindow: this.projectContext() ?? 128_000,
         maxOutputTokens: 0,
         supportsVision: false,
         supportsTools: true,
@@ -1604,7 +1617,7 @@ export class SessionRuntime {
       provider: "openai-compat",
       id: match?.id ?? wanted,
       displayName: match?.displayName ?? profile.displayName ?? profile.name,
-      contextWindow: match !== undefined && match.contextWindow > 0 ? match.contextWindow : profile.contextWindow ?? 128_000,
+      contextWindow: match !== undefined && match.contextWindow > 0 ? match.contextWindow : profile.contextWindow ?? this.projectContext() ?? 128_000,
       maxOutputTokens: match !== undefined && match.maxOutputTokens > 0 ? match.maxOutputTokens : profile.maxOutputTokens ?? 0,
       supportsVision: match?.supportsVision ?? profile.supportsVision ?? false,
       supportsTools: match?.supportsTools ?? profile.supportsTools ?? true,

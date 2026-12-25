@@ -1170,7 +1170,9 @@ export class AgentLoop {
         this.shrinksThisRun++;
         const size = checkBudget(this.history, this.opts.model.contextWindow, 1).estimatedTokens;
         try {
-          if ((await this.compactNow(undefined, Math.ceil(size * 0.5))).droppedMessages > 0) continue;
+          // Where the refusal says how much fits, that much at most is kept (a large project on a smaller model).
+          const fits = Number(/maximum context(?: length| window)?(?: is| of)? ([\d,]+)/i.exec(streamError)?.[1]?.replace(/,/g, "") ?? 0);
+          if ((await this.compactNow(undefined, Math.ceil(fits > 1_000 ? Math.min(size * 0.5, fits * 0.6) : size * 0.5))).droppedMessages > 0) continue;
         } catch { /* fall through and show the provider's error */ }
       }
 

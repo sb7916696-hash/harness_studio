@@ -604,8 +604,9 @@ function Handle($req) {
       Assert-NotPassword $e
       $name = [string]$e.Current.Name
       if ($name -match '(?i)regenerat|retry|delete|remove|log ?out|sign ?out|purchase|buy|pay|upgrade|subscribe') { Fail 'REFUSED' ('"' + $name + '" is never opened') }
-      # Opening acts on the control itself: a window of the harness's own needs no focus for it.
-      if (-not [Veil]::IsOwn([int64]$req.guard.hwnd)) { Assert-Guard $req.guard }
+      # Opening acts on the control itself (no key, no mouse): asked for in the background, or in a window of the harness's own, the
+      # foreground window does not matter.
+      if (-not $req.background -and -not [Veil]::IsOwn([int64]$req.guard.hwnd)) { Assert-Guard $req.guard }
       $xp = $null
       if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$xp)) { $xp.Expand(); return @{ opened = $name; how = 'expand' } }
       $ip = $null

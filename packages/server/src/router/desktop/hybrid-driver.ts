@@ -178,8 +178,8 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.forWindow(window).collapse?.(window, snapshot, id) ?? Promise.resolve(false);
   }
 
-  expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
-    return this.forWindow(window).expand(window, snapshot, id);
+  expand(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return this.forWindow(window).expand(window, snapshot, id, opts);
   }
 
   // Reading helpers (human-like last resort): only a UI-Automation window has pixels, a clipboard-copyable control or an accessibility tree to wake.

@@ -182,8 +182,8 @@ export interface DesktopDriver {
   clickPoint?(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string>;
   /** Clicks one point given in the window's own rectangle, after the same foreground guard. */
   clickAt?(window: DesktopWindow, point: [number, number], opts?: { background?: boolean }): Promise<void>;
-  /** Opens a dropdown or menu (ExpandCollapse, else Invoke). Returns the control's name. */
-  expand(window: DesktopWindow, snapshot: number, id: string): Promise<string>;
+  /** Opens a dropdown or menu (ExpandCollapse, else Invoke). `background`: also while another window is in front. Returns the control's name. */
+  expand(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string>;
   /** Closes an opened dropdown through the control itself (no key, no focus); false when it has no such way. */
   collapse?(window: DesktopWindow, snapshot: number, id: string): Promise<boolean>;
   /**

@@ -20,7 +20,7 @@ export { LanguageClient, LspUnavailableError, MessageDecoder, encodeMessage, lan
          type Diagnostic, type JsonRpcMessage } from "./lsp/client.js";
 export { builtinLspServers, loadLspServers, serverForFile, parseLspServerMap, commandAvailable,
          type LspServerSpec, type LspConfigOptions } from "./lsp/servers.js";
-export { estimateTokens, checkBudget, calibrationFrom, truncateToolResultsForRequest,
+export { estimateTokens, historyCharCount, checkBudget, calibrationFrom, truncateToolResultsForRequest,
          REQUEST_RESULT_MAX_CHARS } from "./context/budget.js";
 export { DEFAULT_SYSTEM_PROMPT } from "./prompts/system-prompt.js";
 

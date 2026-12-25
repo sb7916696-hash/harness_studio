@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MockProvider, testRegistry, type MockStep } from "@harness-studio/test-support";
 import { buildApp, type BuiltApp } from "../src/app.js";
 import { MemorySecretStore, Vault } from "../src/vault/vault.js";
-import { browseDirectory, initialWorkspace, recentWorkspaces, rememberWorkspace } from "../src/workspace-state.js";
+import { browseDirectory, initialWorkspace, projectContext, recentWorkspaces, rememberWorkspace } from "../src/workspace-state.js";
 
 interface Fixture extends BuiltApp {
   home: string;
@@ -590,5 +590,47 @@ describe("background processes", () => {
     expect((await fx.app.inject({ method: "POST", url: "/api/processes/" + id + "/stop" })).statusCode).toBe(200);
     await until(async () => (await list())?.running === false);
     expect((await fx.app.inject({ method: "POST", url: "/api/processes/nope/stop" })).statusCode).toBe(404);
+  });
+});
+
+describe("the context size of a project", () => {
+  const ask = process.env.HARNESS_ASK_FIRST;
+  afterEach(() => {
+    if (ask === undefined) delete process.env.HARNESS_ASK_FIRST;
+    else process.env.HARNESS_ASK_FIRST = ask;
+  });
+  const view = async (fx: Fixture) => (await fx.app.inject({ method: "GET", url: "/api/workspace" })).json<{ contextWindow: number | null; askContext: boolean }>();
+
+  it("is asked once for a new project, kept for all its sessions, and separate for each project", async () => {
+    process.env.HARNESS_ASK_FIRST = "1";
+    const fx = start();
+    expect(await view(fx)).toMatchObject({ contextWindow: null, askContext: true });
+    // Opening a session alone is not work: a page closed before the answer asks again.
+    await session(fx);
+    expect((await view(fx)).askContext).toBe(true);
+    const wrong = await fx.app.inject({ method: "PUT", url: "/api/workspace/context", payload: { contextWindow: 5 } });
+    expect(wrong.statusCode).toBe(400);
+    const saved = await fx.app.inject({ method: "PUT", url: "/api/workspace/context", payload: { contextWindow: 1_000_000 } });
+    expect(saved.json()).toMatchObject({ contextWindow: 1_000_000, askContext: false });
+    await session(fx);
+    expect(await view(fx)).toMatchObject({ contextWindow: 1_000_000, askContext: false });
+    // The router works with it; the project folder itself is left as it was.
+    const router = (await fx.app.inject({ method: "GET", url: "/api/providers" })).json<{ providers: Array<{ id: string; models: Array<{ contextWindow: number }> }> }>().providers.find((p) => p.id === "router");
+    expect(router!.models[0]!.contextWindow).toBe(1_000_000);
+    expect(fs.readdirSync(fx.workspace)).toEqual([]);
+
+    const other = tempDir("vel-q-other-");
+    const moved = await fx.app.inject({ method: "PUT", url: "/api/workspace", payload: { path: other } });
+    expect(moved.json()).toMatchObject({ contextWindow: null, askContext: true });
+    rememberWorkspace(fx.home, other);
+    expect(projectContext(fx.home, fx.workspace)).toBe(1_000_000);
+  });
+
+  it("is not asked for a folder that was already worked in", async () => {
+    process.env.HARNESS_ASK_FIRST = "1";
+    const fx = start([[{ type: "text", chunks: ["ok"] }, { type: "finish", reason: "stop" }]]);
+    const id = await session(fx);
+    await fx.app.inject({ method: "POST", url: `/api/sessions/${id}/messages`, payload: { content: "hello" } });
+    await expect.poll(async () => (await view(fx)).askContext, { timeout: 5_000 }).toBe(false);
   });
 });

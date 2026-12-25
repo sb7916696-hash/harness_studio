@@ -22,6 +22,17 @@ export const WorkspaceGetResponseSchema = z.object({
   gitStatus: z.string().nullable(),
   agentsMd: z.boolean(),
   claudeMd: z.boolean(),
+  /** How many tokens of a conversation this project keeps before older parts are summarized; null: never chosen. */
+  contextWindow: z.number().nullable().optional(),
+  /** A new project whose context size the user still has to choose. */
+  askContext: z.boolean().optional(),
+});
+
+/** The context sizes a project can have. */
+export const CONTEXT_SIZES = [128_000, 400_000, 1_000_000] as const;
+
+export const WorkspaceContextBodySchema = z.object({
+  contextWindow: z.number().refine((n) => (CONTEXT_SIZES as readonly number[]).includes(n), "Choose 128000, 400000 or 1000000"),
 });
 
 export const WorkspacePutBodySchema = z.object({
@@ -317,6 +328,10 @@ export const ProviderListResponseSchema = z.object({
       inputCostPerMTok: z.number().optional(),
       /** USD per 1M output tokens (omitted when the model has no public pricing). */
       outputCostPerMTok: z.number().optional(),
+      /** What to know before choosing it, in plain words (an app that is opened first). */
+      note: z.string().optional(),
+      /** The agent that must be allowed to edit files itself before it can be used. */
+      needsDirectAccess: z.string().optional(),
     })),
   })),
 });

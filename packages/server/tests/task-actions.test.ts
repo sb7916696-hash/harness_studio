@@ -1,6 +1,6 @@
 /**
  * POST /api/tasks/:id/{approve,resume,cancel} on the REAL live path (session -> RouterAdapter -> ModelRouter -> stand-in CLI agents):
- *  - a significant downgrade pauses the task (AWAITING_APPROVAL) with a visible approval request in the session stream;
+ *  - a significant downgrade of a critical task pauses it (AWAITING_APPROVAL) with a visible approval request in the session stream;
  *    approve records the approval and continues with ONLY the remaining work (continuation prompt), idempotently;
  *  - resume recovers a SUSPENDED task, refuses while another execution holds the workspace lease, and never runs a task that waits for approval;
  *  - cancel stops the task, idempotently.
@@ -14,6 +14,8 @@ import { LiveTask } from "../src/session/live-task.js";
 import type { TaskRecord } from "../src/session/task-state.js";
 
 const PROMPT = "create a file named hello.txt containing the word hello";
+/** Money and a production database: only such a task waits for the user instead of going on with a weaker app. */
+const CRITICAL = PROMPT + ", then migrate the production payment database";
 const flows: Flow[] = [];
 afterEach(async () => {
   for (const f of flows.splice(0)) {
@@ -53,7 +55,7 @@ describe("approve: a paused downgrade continues only when the user says so", () 
     const frames: Array<{ event: string; data: unknown }> = [];
     const publish = f.ctx.hub.publish.bind(f.ctx.hub);
     f.ctx.hub.publish = ((sid: string, event: string, data: unknown) => { frames.push({ event, data }); return publish(sid, event, data); }) as typeof f.ctx.hub.publish;
-    await f.turn(id, PROMPT);
+    await f.turn(id, CRITICAL);
     const paused = await onlyTask(f);
     expect(paused.status).toBe("AWAITING_APPROVAL");
     // The approval request is visible in the session stream, with the task id and the way to answer it.
@@ -97,7 +99,7 @@ describe("approve: a paused downgrade continues only when the user says so", () 
   it("approve on a task that is not waiting is a 409; an unknown task is a 404", async () => {
     const f = await start(agents("write", "write", "balanced", "fast"));
     const id = await f.newSession();
-    await f.turn(id, PROMPT);
+    await f.turn(id, CRITICAL);
     const t = await onlyTask(f);
     const r = await f.post<{ error: { code: string } }>("/api/tasks/" + t.taskId + "/approve", {});
     expect(r.status).toBe(409);
@@ -112,7 +114,7 @@ describe("cancel", () => {
   it("cancels a paused task; a repeat is a no-op; approving it afterwards is refused", async () => {
     const f = await start(agents("write-then-quota", "write"));
     const id = await f.newSession();
-    await f.turn(id, PROMPT);
+    await f.turn(id, CRITICAL);
     const t = await onlyTask(f);
     const c = await f.post<ActionBody>("/api/tasks/" + t.taskId + "/cancel", {});
     expect(c.status).toBe(200);

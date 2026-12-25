@@ -33,7 +33,9 @@ import { badRequest, conflict, notFound, parseBody, parseParams, sendParsed } fr
 import { assertConfirmed } from "../middleware/auth.js";
 import { isLoopbackHost } from "../openclaw/config.js";
 import { isRecord } from "../settings.js";
+import { wayMayAct } from "../router/connect.js";
 import { appModelId, RouterAdapter } from "../router/index.js";
+import { projectContext } from "../workspace-state.js";
 import { localServerUp } from "../router/local-relay.js";
 import { hasProviderKey, providerKeyIds } from "../vault/vault.js";
 
@@ -247,13 +249,23 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
 
     // The router itself: "Universal Router · Auto" is one entry that is not a provider's model. A session on it picks a model per prompt.
     // Apps that work right now can be picked by hand as well; one that is both a program and a window is listed once.
-    const connectedApps = (): Array<{ id: string; name: string }> => {
-      const agents = ctx.connections.view().filter((c) => c.state === "connected").map((c) => ({ id: c.agentId, name: c.name }));
+    // An installed app that is closed is among them: it is opened when it is used. An agent that can only work by editing files itself
+    // says so, and is used once the user has allowed that.
+    const connectedApps = (): Array<{ id: string; name: string; note?: string; needsDirectAccess?: string }> => {
+      const windows = ctx.desktop.choosableApps();
+      const mustAsk = (id: string): boolean => {
+        const way = ctx.connections.wayFor(id);
+        return way !== null && wayMayAct(way) && !ctx.routerSettings.mayActDirectly(id);
+      };
+      const agents = ctx.connections.view().filter((c) => c.state === "connected").map((c) => ({ id: c.agentId, name: c.name, ...(mustAsk(c.agentId) ? { note: "Edits files itself: asks for your permission first", needsDirectAccess: c.agentId } : {}) }))
+        // The same product's window needs no such permission.
+        .filter((a) => a.needsDirectAccess === undefined || !windows.some((w) => w.id === a.id));
       const taken = new Set(agents.map((a) => a.id));
-      return [...agents, ...ctx.desktop.readyApps().filter((a) => !taken.has(a.id)).map((a) => ({ id: a.id, name: a.name + " (its window)" }))];
+      return [...agents, ...windows.filter((a) => !taken.has(a.id)).map((a) => ({ id: a.id, name: a.name + " (its window)", ...(a.connected ? {} : { note: "Opened and connected when you use it" }) }))];
     };
-    const routerModel = RouterAdapter.model();
-    const routerRow = { id: String(routerModel.provider), displayName: "Universal Router", status: "connected" as const, keyHint: null, models: [toModelView({ ...routerModel, displayName: "Auto" }), ...connectedApps().map((a) => toModelView({ ...RouterAdapter.model(appModelId(a.id)), displayName: a.name }))] };
+    const size = projectContext(ctx.userHome, ctx.workspace.path) ?? undefined;
+    const routerModel = RouterAdapter.model(undefined, size);
+    const routerRow = { id: String(routerModel.provider), displayName: "Universal Router", status: "connected" as const, keyHint: null, models: [toModelView({ ...routerModel, displayName: "Auto" }), ...connectedApps().map((a) => ({ ...toModelView({ ...RouterAdapter.model(appModelId(a.id), size), displayName: a.name }), ...(a.note !== undefined ? { note: a.note } : {}), ...(a.needsDirectAccess !== undefined ? { needsDirectAccess: a.needsDirectAccess } : {}) }))] };
 
     // The same provider under two ids (its own adapter and a saved OpenAI-style address of the same host): the one without a key says
     // nothing new. Another address under a built-in provider's name is shown with that address, so that it is never taken for it.

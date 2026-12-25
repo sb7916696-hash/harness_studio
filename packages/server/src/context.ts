@@ -44,11 +44,11 @@ import { levelResolver } from "./router/levels.js";
 import { createDesktopTool } from "./router/desktop/desktop-tool.js";
 import type { DesktopOperator } from "./router/desktop/operate.js";
 import { createDesktopManager, createDesktopOperator, setDesktopManager, type DesktopManager } from "./router/desktop/index.js";
-import { setJudgeGateway } from "./router/desktop/brain-choice.js";
+import { setJudgeFallback, setJudgeGateway } from "./router/desktop/brain-choice.js";
 import { configureControls, createControlHub } from "./router/controls.js";
 import { windowStatus } from "./router/window-scheduler.js";
 import { OpenClawService, syncProviderRegistration } from "./openclaw/index.js";
-import { createKeyBrain } from "./router/key-brain.js";
+import { createKeyBrain, createKeyJudge } from "./router/key-brain.js";
 import { benchmarkStoreFor } from "./benchmarks/index.js";
 import { BridgeHub } from "./bridge.js";
 import { Vault, defaultDataDir } from "./vault/vault.js";
@@ -177,9 +177,9 @@ export function buildRouterBrain(deps: {
   openclaw: OpenClawService;
   log: (level: "info" | "warn" | "error", message: string) => void;
 }): NonNullable<Parameters<ModelRouter["setBrain"]>[0]> {
-  const keyBrain = createKeyBrain({
+  const asked = {
     providers: () => brainProviderOrder(deps.settings, deps.routerSettings.brainProvider),
-    resolve: async (providerId) => {
+    resolve: async (providerId: string) => {
       const auth = deps.vault.authContext();
       const profile = loadCustomProfiles(deps.settings)[providerId];
       if (profile !== undefined) {
@@ -194,6 +194,11 @@ export function buildRouterBrain(deps: {
       return { adapter, auth };
     },
     limits: () => ({ allowPaid: deps.routerSettings.limits.allowPaid, localOnly: deps.routerSettings.limits.localOnly }),
+  };
+  // Asked by the desktop side as well, when this computer has no model of its own.
+  if (process.env.VITEST === undefined) setJudgeFallback(createKeyJudge(asked));
+  const keyBrain = createKeyBrain({
+    ...asked,
     previousApp: () => deps.router.lastKey?.split("/")[0] ?? null,
     log: (level, message) => deps.log(level, message),
   });

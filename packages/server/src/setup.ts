@@ -18,6 +18,8 @@ export interface SetupChoices {
   connectApps: boolean;
   /** Type into the windows of AI desktop apps and read their answers. */
   desktopApps: boolean;
+  /** Let agents that have no read-only mode change files themselves (between a snapshot and a diff); without it they are not used. */
+  agentsEdit: boolean;
   /** Let the agent see the screen and use mouse and keyboard (it still asks before each kind of action). */
   screenControl: boolean;
 }
@@ -59,6 +61,7 @@ export class FirstStart {
         findApps: !pending && record(doc.setup).findApps !== false,
         connectApps: !pending && this.router.autoConnect,
         desktopApps: !pending && this.router.desktopConsent,
+        agentsEdit: !pending && !this.router.harnessOwnedWrites,
         screenControl: doc.desktopControl === true,
       },
     };
@@ -68,6 +71,7 @@ export class FirstStart {
     const first = this.pending;
     this.router.setAutoConnect(choices.findApps && choices.connectApps);
     this.router.setDesktopConsent(choices.findApps && choices.desktopApps);
+    this.router.setHarnessOwnedWrites(!(choices.findApps && choices.agentsEdit));
     // A new user starts with nothing on the never-use list; it is theirs to fill.
     if (first) this.router.setBlockedModels([]);
     this.settings.replace("user", { ...this.settings.read("user"), desktopControl: choices.screenControl, setup: { done: true, at: Date.now(), findApps: choices.findApps } });
@@ -81,9 +85,12 @@ export class FirstStart {
   }
 }
 
-const ChoicesSchema = z.object({ findApps: z.boolean(), connectApps: z.boolean(), desktopApps: z.boolean(), screenControl: z.boolean() }).strict();
+const ChoicesSchema = z.object({ findApps: z.boolean(), connectApps: z.boolean(), desktopApps: z.boolean(), /** Not sent by a page still open from before 0.1.6. */ agentsEdit: z.boolean().optional(), screenControl: z.boolean() }).strict();
 
 export function registerSetupRoutes(app: FastifyInstance, firstStart: FirstStart): void {
   app.get("/api/setup", async (_request, reply) => reply.send(firstStart.view()));
-  app.put("/api/setup", async (request, reply) => reply.send(firstStart.answer(parseBody(ChoicesSchema, request.body))));
+  app.put("/api/setup", async (request, reply) => {
+    const body = parseBody(ChoicesSchema, request.body);
+    return reply.send(firstStart.answer({ ...body, agentsEdit: body.agentsEdit ?? firstStart.view().choices.agentsEdit }));
+  });
 }

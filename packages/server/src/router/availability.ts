@@ -47,6 +47,24 @@ export interface ErrorFacts {
 
 /** The error strings providers use for these cases (seen on this machine or in their docs). */
 const QUOTA_STRINGS = /free-models-per-day|exceeded your current quota|insufficient[_ ]quota|daily (?:request |token )?(?:limit|quota) (?:reached|exceeded)|monthly (?:limit|quota) (?:reached|exceeded)|usage limit(?: reached| exceeded)?|limit for today|daily (?:message |usage )?limit|quota (?:has been |was )?exceeded|exceeded (?:your |the )?(?:\w+ )?quota|usage exceeded|used all (?:of )?(?:your |the |its )?(?:\w+ )?(?:free )?(?:messages|requests|credits|tokens)|subscribe to (?:opencode )?go\b/i;
+/** The same in the words of any app: something that is counted ("your free quota", "messages") and that it is gone ("finished", "ran out"). */
+const COUNTED = "(?:quota|allowance|limits?|credits?|free (?:tier|plan|trial|usage|access|sessions?|messages|requests|prompts|tokens|minutes|hours|time)|(?:daily|monthly|weekly|hourly|remaining) (?:usage|sessions?|messages|requests|prompts|tokens|minutes|hours))";
+const SPENT = new RegExp(
+  "\\b" + COUNTED + "\\b[^.\\n]{0,30}\\b(?:finished|exhausted|used up|reached|exceeded|depleted|ended|over|expired|r[au]n out|gone|spent|consumed)\\b" +
+  "|\\b(?:used up|used all|r[au]n out of|out of|reached|hit|exceeded|exhausted|finished|consumed|spent|no more|no remaining)\\b[^.\\n]{0,30}\\b" + COUNTED + "\\b", "i");
+/** Said to the user about their own use, not about limits in general (an answer about a rate limiter is an answer). */
+const ABOUT_YOU = /\b(?:you|your|you['\u2019](?:ve|re)|free|today|daily|weekly|monthly|upgrade|resets?|plan)\b/i;
+
+/** Other limits: how fast one may ask, and how long a message, a chat or a file may be. Those are not an allowance that is used up. */
+const OTHER_LIMIT = /rate[- ]?limit|per[- ](?:minute|second)|\b(?:in|after) \d+ ?(?:s|secs?|seconds?)\b|context|characters?\b|\blength\b|\bsize\b|too (?:long|large|big)|\b(?:files?|uploads?|attachments?|memory|timeout)\b/i;
+const usedUp = (text: string): boolean => SPENT.test(text) && ABOUT_YOU.test(text) && !OTHER_LIMIT.test(text);
+
+/** The whole text is an app telling the user that their allowance is used up: short, and no code in it. */
+export function isQuotaNotice(text: string): boolean {
+  const t = text.trim();
+  return t !== "" && t.length <= NOTICE_MAX && !t.includes("`") && usedUp(t);
+}
+
 /** The account has no credit, or hit its billing limit: the user has to add credit or raise it. */
 const BILLING_STRINGS = /insufficient credits|never purchased credits|billing hard limit|out of credits|credit balance is too low|add credits to your account|please add credits|unavailable for free|paid version is available|add (?:a )?payment method|payment required|purchase (?:more )?credits/i;
 const RATE_STRINGS = /tokens per minute|requests per minute|\(TPM\)|\(RPM\)|per[- ]minute|too many requests/i;
@@ -106,8 +124,8 @@ export function classifyUnavailable(error: ErrorFacts, now = Date.now(), provide
   if (kind === "auth" || status === 401 || status === 403 || AUTH_STRINGS.test(text)) return { state: "AUTH", until: now + 30 * 60_000, reason, scope: "account", basis: "assumed" };
   // A daily or monthly allowance comes first: OpenRouter words its daily cap "Rate limit exceeded:
   // free-models-per-day" with a 429, and its text also says "Add 10 credits".
-  const daily = DAILY.test(text) || QUOTA_STRINGS.test(text);
-  if (daily && QUOTA_STRINGS.test(text)) {
+  const used = QUOTA_STRINGS.test(text) || (usedUp(text) && !BILLING_STRINGS.test(text) && !RATE_STRINGS.test(text));
+  if (used) {
     const until = given ?? (DAILY.test(text) ? assumedDailyReset(providerId, now) : now + 60 * 60_000);
     return { state: "QUOTA_EXHAUSTED", until, reason, scope: scopeOf(), basis: given !== null ? "provider" : "assumed" };
   }
@@ -136,14 +154,17 @@ const NOTICE_LATER = /\b(?:try(?:ing)? again|retry|later|reconnect|check your (?
 const NOTICE_FAILED = /^\s*(?:[\u26a0\u274c\u{1f6ab}\u{1f534}]\ufe0f?)\s*(?:error\b|failed to\b|unable to\b|could not\b|couldn't\b|cannot\b|invalid\b|internal\b|unexpected\b|there was an? (?:error|issue|problem)\b|(?:request|connection|agent|model|session)\b[^.]{0,60}\b(?:failed|error|ended|closed|refused|not (?:found|available|specified)))[^\n]*$/iu;
 const NOTICE_MAX = 320;
 
+/** How an app may begin to say that an allowance is used up. */
+const QUOTA_START = /^\W*(?:sorry\W+)?(?:you|your|you['\u2019](?:ve|re)|free|daily|weekly|monthly|quota|usage|limit|no more|out of)\b/i;
+
 /** A reply that has only begun and could still turn out to be such a notice. */
 export function mayBeErrorNotice(text: string): boolean {
-  return text.trim().length <= NOTICE_MAX && (text.trim().length < 3 || NOTICE_START.test(text));
+  return text.trim().length <= NOTICE_MAX && (text.trim().length < 3 || NOTICE_START.test(text) || QUOTA_START.test(text));
 }
 
 /** The whole reply is an app's own trouble report and no answer: short, begins like one, names the trouble and asks to try again. */
 export function isErrorNotice(text: string): boolean {
-  return text.trim() !== "" && text.trim().length <= NOTICE_MAX && (NOTICE_FAILED.test(text.trim()) || (NOTICE_START.test(text) && NOTICE_TROUBLE.test(text) && NOTICE_LATER.test(text)));
+  return text.trim() !== "" && text.trim().length <= NOTICE_MAX && (isQuotaNotice(text) || NOTICE_FAILED.test(text.trim()) || (NOTICE_START.test(text) && NOTICE_TROUBLE.test(text) && NOTICE_LATER.test(text)));
 }
 
 /** How each state reads in the app. */

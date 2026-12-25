@@ -36,7 +36,7 @@ try {
   $base = "http://127.0.0.1:$Port"
   $token = @{ Authorization = 'Bearer ' + (Get-Content -Raw "$box\home\.harness\data\api-token").Trim() }
   $setup = Invoke-RestMethod "$base/api/setup" -Headers $token
-  Check ($setup.pending -and -not ($setup.choices.findApps -or $setup.choices.connectApps -or $setup.choices.desktopApps -or $setup.choices.screenControl)) 'a new user is asked first, and nothing is allowed yet'
+  Check ($setup.pending -and -not ($setup.choices.findApps -or $setup.choices.connectApps -or $setup.choices.desktopApps -or $setup.choices.agentsEdit -or $setup.choices.screenControl)) 'a new user is asked first, and nothing is allowed yet'
   Check ((Invoke-RestMethod "$base/api/workspace" -Headers $token).path -eq "$box\home\my project") 'it works in the folder it was started in'
   Check (@((Invoke-RestMethod "$base/api/mcp" -Headers $token).servers).Count -eq 0) 'no MCP servers of anyone else'
   Check (@(Get-ChildItem "$box\home\.harness\skills" -Force).Count -eq 0) 'no skills of anyone else'
@@ -49,7 +49,7 @@ try {
   Check $refused 'the API refuses a caller without its token'
   $listening = @(Get-NetTCPConnection -LocalPort $Port -State Listen | Select-Object -ExpandProperty LocalAddress)
   Check ($listening.Count -eq 1 -and $listening[0] -eq '127.0.0.1') 'it listens on this computer only'
-  $answer = @{ findApps = $false; connectApps = $false; desktopApps = $false; screenControl = $false } | ConvertTo-Json
+  $answer = @{ findApps = $false; connectApps = $false; desktopApps = $false; agentsEdit = $false; screenControl = $false } | ConvertTo-Json
   Check (-not (Invoke-RestMethod "$base/api/setup" -Method Put -Headers $token -ContentType 'application/json' -Body $answer).pending) 'the answers are kept'
   & $hs | Out-Host
   Check ($LASTEXITCODE -eq 0) 'typing it again just opens the running one'

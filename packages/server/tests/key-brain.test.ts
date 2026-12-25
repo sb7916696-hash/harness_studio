@@ -5,7 +5,8 @@
  */
 import type { ProviderAdapter } from "@harness-studio/providers";
 import { describe, expect, it } from "vitest";
-import { createKeyBrain, factsFrom, jsonFrom, pickCheapModel, ROUTING_BRAIN_SYSTEM, type ProviderTarget } from "../src/router/key-brain.js";
+import { brainPick } from "../src/router/desktop/brain-choice.js";
+import { createKeyBrain, createKeyJudge, factsFrom, jsonFrom, pickCheapModel, ROUTING_BRAIN_SYSTEM, type ProviderTarget } from "../src/router/key-brain.js";
 import type { ModelCandidate } from "../src/router/models.js";
 
 const QUEUE: ModelCandidate[] = [
@@ -48,6 +49,29 @@ function stub(reply: string, seen: Array<{ provider: string; model: string }> = 
 
 const RATING = { level: "easy" as const, confidence: 0.2, why: ["rules"] };
 const answer = (over: Record<string, unknown>): string => JSON.stringify({ intent: "code_generation", level: "medium", time: "medium", unclear: "clear", app: "none", ...over });
+
+describe("a small choice answered by a key", () => {
+  const limits = (localOnly = false) => () => ({ allowPaid: true, localOnly });
+  it("gives the index of the option, and tries the next provider when one has no usable answer", async () => {
+    const good = stub("2");
+    const judge = createKeyJudge({ providers: () => ["groq", "gemini"], resolve: async (id) => (id === "groq" ? stub("I cannot say")(id) : good(id)), limits: limits() });
+    expect(await judge("Pick", "Which?", ["a", "b"])).toBe(1);
+  });
+
+  it("is nothing without a key, with an answer outside the list, or in local-only mode", async () => {
+    expect(await createKeyJudge({ providers: () => ["groq"], resolve: async () => null, limits: limits() })("s", "q", ["a"])).toBeUndefined();
+    expect(await createKeyJudge({ providers: () => ["groq"], resolve: stub("7"), limits: limits() })("s", "q", ["a", "b"])).toBeUndefined();
+    const seen: Array<{ provider: string; model: string }> = [];
+    expect(await createKeyJudge({ providers: () => ["groq"], resolve: stub("1", seen), limits: limits(true) })("s", "q", ["a"])).toBeUndefined();
+    expect(seen).toEqual([]);
+  });
+
+  it("is asked by the desktop side when neither the Gateway nor a local model is there", async () => {
+    const sources = { env: {}, configText: () => null, fetchFn: async () => { throw new Error("offline"); } };
+    const none = async () => undefined;
+    expect(await brainPick("s", "q", ["a", "b"], { gateway: none, sources, fallback: async () => 1 })).toBe(1);
+  });
+});
 
 describe("the routing brain on a key", () => {
   it("labels a prompt with the first provider that answers and bounds its level", async () => {

@@ -4,8 +4,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTestApp, makeWorkspace, type TestApp } from "./helpers.js";
 import { setupPending } from "../src/setup.js";
 
-const NONE = { findApps: false, connectApps: false, desktopApps: false, screenControl: false };
-const ALL = { findApps: true, connectApps: true, desktopApps: true, screenControl: true };
+const NONE = { findApps: false, connectApps: false, desktopApps: false, agentsEdit: false, screenControl: false };
+const ALL = { findApps: true, connectApps: true, desktopApps: true, agentsEdit: true, screenControl: true };
+
+describe("a page still open from the version before", () => {
+  it("saves its answers; what it does not know about stays as it was", async () => {
+    const t = makeTestApp();
+    const put = async (payload: Record<string, boolean>) => t.app.inject({ method: "PUT", url: "/api/setup", payload });
+    const { agentsEdit: _unknown, ...older } = ALL;
+    await put({ ...ALL, agentsEdit: false });
+    expect((await put(older)).json()).toMatchObject({ choices: { agentsEdit: false } });
+    await put(ALL);
+    expect((await put(older)).json()).toMatchObject({ choices: { agentsEdit: true } });
+    await t.app.close();
+  });
+});
 
 describe("who is asked", () => {
   const ask = { HARNESS_ASK_FIRST: "1" };

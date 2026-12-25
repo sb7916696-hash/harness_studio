@@ -38,6 +38,18 @@ afterEach(() => {
   setLaunchRegistry(null);
 });
 
+describe("a program that takes no developer port", () => {
+  it("is given up on soon when it ended and came back by itself with only a window", async () => {
+    const l = launch({ probe: async () => false, hasWindow: async () => true, windowGraceMs: 50, waitMs: 20_000 });
+    setTimeout(() => l.child.emit("exit", 0), 10);
+    const from = Date.now();
+    const r = await l.result;
+    expect(r).toMatchObject({ ok: false, status: "NOT_DEBUGGABLE" });
+    expect(r.reason).toContain("ended without opening a DevTools port");
+    expect(Date.now() - from).toBeLessThan(5_000);
+  });
+});
+
 describe("F12: arguments of a relaunched app", () => {
   it("binds only for its own loopback origin, on a port in the random range", async () => {
     const l = launch();

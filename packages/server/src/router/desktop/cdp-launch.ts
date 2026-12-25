@@ -442,9 +442,11 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
     if (exited !== null && (o.alreadyRunning === true || Date.now() - exitedAt >= EXIT_GRACE_MS)) break;
     // It ended and left no window either: it quits when it is given a port, and is not coming back.
     if (exited !== null && o.hasWindow !== undefined && Date.now() - exitedAt >= QUIT_GRACE_MS && !(await o.hasWindow().catch(() => true))) break;
-    if (exited === null && o.hasWindow !== undefined) {
+    if (o.hasWindow !== undefined && o.alreadyRunning !== true) {
       if (windowSince === null && (await o.hasWindow().catch(() => false))) windowSince = Date.now();
-      if (windowSince !== null && Date.now() - windowSince >= (o.windowGraceMs ?? 3_000)) {
+      // The same after it started itself again under another process: a window without the port is all there will be.
+      if (exited !== null && windowSince !== null && Date.now() - windowSince >= (o.windowGraceMs ?? 3_000)) break;
+      if (exited === null && windowSince !== null && Date.now() - windowSince >= (o.windowGraceMs ?? 3_000)) {
         return { ok: false, status: "IGNORES_FLAG", port, ...(child.pid !== undefined ? { pid: child.pid } : {}), reason: path.basename(o.exePath) + " opened its window without a DevTools port (it ignores the flag), so its window is used through Windows UI Automation" };
       }
     }
@@ -454,7 +456,7 @@ export async function launchDebuggable(o: LaunchOptions): Promise<LaunchResult> 
     ok: false, status: o.alreadyRunning === true || exited !== null ? "NOT_DEBUGGABLE" : "FAILED", port,
     reason: o.alreadyRunning === true
       ? path.basename(o.exePath) + " is already running and handed the new start over to the running copy (single-instance lock), so no DevTools port opened. Harness-Studio did not close your running copy: quit it yourself and press Connect again to start it with the port, or use another way."
-      : path.basename(o.exePath) + " did not open a DevTools port within " + Math.round((o.waitMs ?? 60_000) / 1000) + " s (it may not be an Electron/Chromium app, or it ignores the flag).",
+      : path.basename(o.exePath) + (exited !== null ? " ended without opening a DevTools port (it" : " did not open a DevTools port within " + Math.round((o.waitMs ?? 60_000) / 1000) + " s (it may not be an Electron/Chromium app, or it ignores the flag)."),
   };
 }
 

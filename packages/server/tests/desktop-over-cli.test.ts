@@ -44,6 +44,14 @@ describe("a desktop app whose command line is also a candidate", () => {
     expect(keys).not.toContain("chatgpt/chat");
   });
 
+  it("is offered while that command line works when the user chose the app by name", async () => {
+    const { mr } = await setup();
+    mr.setDesktop({ readyApps: () => [], openableApps: () => [], choosableApps: () => [{ id: "chatgpt", name: "ChatGPT Desktop", connected: false }] } as never);
+    const picked = await mr.rank("medium", { onlyApp: "chatgpt" });
+    expect(picked.map((c) => [c.key, c.kind === "desktop-text" && c.named])).toEqual([["chatgpt/chat", true]]);
+    expect((await mr.rank("medium")).map((c) => c.key)).not.toContain("chatgpt/chat");
+  });
+
   it("is offered once that command line is blocked", async () => {
     const { mr } = await setup();
     mr.blocked = /codex/i;

@@ -5,7 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displayPath, formatTokens } from "../lib/format";
 import { fuzzyFilter } from "../lib/fuzzy";
-import { useApp } from "../store/app";
+import { api } from "../lib/api";
+import { askConfirm } from "../lib/confirm";
+import { errorText, useApp } from "../store/app";
 import { useSession } from "../store/session";
 import { Icon } from "./icons";
 import { Badge, Skeleton } from "./primitives";
@@ -30,6 +32,7 @@ export function ModelPicker() {
   const workspace = useApp((s) => s.workspace);
   const detail = useSession((s) => s.detail);
   const setModel = useSession((s) => s.setModel);
+  const toastNow = useApp((s) => s.toastNow);
   const [query, setQuery] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
   const input = useRef<HTMLInputElement | null>(null);
@@ -38,6 +41,26 @@ export function ModelPicker() {
   useEffect(() => {
     if (open) void refreshProviders();
   }, [open, refreshProviders]);
+
+  /** An agent that edits files by itself is used only after the user has said so, asked here once. */
+  const choose = async (providerId: string, model: { id: string; displayName?: string; needsDirectAccess?: string }): Promise<void> => {
+    setOpen(false);
+    if (model.needsDirectAccess !== undefined) {
+      const allowed = await askConfirm({
+        title: "Let " + (model.displayName ?? model.id) + " edit files itself?",
+        message: "This agent has no way to only answer: it changes files with its own tools. Harness-Studio saves a copy first and shows you every change after, but cannot stop it in the middle of a task.",
+        confirmLabel: "Allow",
+      });
+      if (!allowed) return;
+      try {
+        await api.saveRouter({ directAccess: { agentId: model.needsDirectAccess, allowed: true } });
+      } catch (e) {
+        toastNow(errorText(e), "error");
+        return;
+      }
+    }
+    await setModel(providerId, model.id);
+  };
 
   // Escape closes it wherever focus is, not only in the search box.
   useEffect(() => {
@@ -170,10 +193,7 @@ export function ModelPicker() {
                     <li key={model.id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          void setModel(provider.id, model.id);
-                          setOpen(false);
-                        }}
+                        onClick={() => void choose(provider.id, model)}
                         data-testid={"model-option-" + provider.id + "-" + model.id}
                         data-active={active ? "true" : "false"}
                         className={
@@ -187,7 +207,7 @@ export function ModelPicker() {
                           </span>
                           {provider.id === "router" ? (
                             <span className="block truncate text-[10px] text-faint">
-                              {model.id === "auto" ? "Picks the best model for each prompt and moves on when one fails" : "Only this app answers"}
+                              {model.id === "auto" ? "Picks the best model for each prompt and moves on when one fails" : model.note !== undefined ? "Only this app answers. " + model.note : "Only this app answers"}
                             </span>
                           ) : model.displayName !== undefined && (
                             <span className="block truncate font-mono text-[10px] text-faint">

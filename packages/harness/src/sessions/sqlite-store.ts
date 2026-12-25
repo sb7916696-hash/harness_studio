@@ -343,6 +343,11 @@ export class SessionStore {
     return this.db.prepare("SELECT * FROM sessions ORDER BY updated_at DESC").all() as SessionRow[];
   }
 
+  /** Whether anything was ever asked in this folder. */
+  hasWork(workspace: string): boolean {
+    return this.db.prepare("SELECT 1 FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.workspace = ? LIMIT 1").get(workspace) !== undefined;
+  }
+
   /** /clear: the model starts fresh. Saved messages stay for the transcript, but none load into the next turn. */
   clearHistoryView(sessionId: string): void {
     const last = (this.db.prepare("SELECT COALESCE(MAX(seq), 0) AS last FROM messages WHERE session_id = ?").get(sessionId) as { last: number }).last;

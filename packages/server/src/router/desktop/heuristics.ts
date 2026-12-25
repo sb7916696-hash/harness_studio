@@ -2,6 +2,7 @@
  * The generic part of driving a chat window, as pure functions over a UI Automation snapshot: nothing here knows any app.
  * Finding the message box, the send button, what text is the conversation and which of it is new. Tests feed it snapshots.
  */
+import { isQuotaNotice } from "../availability.js";
 import type { UiaNode, DesktopWindow } from "./driver.js";
 
 /** Whitespace collapsed, for comparing lines. */
@@ -466,7 +467,10 @@ export const couldNotConnect = (reply: string): boolean => {
 
 /** The line in which the app says it will not answer (a used-up limit or a payment), or null. */
 export function refusalLine(lines: string[]): string | null {
-  return lines.find((l) => (l.length < 240 && LIMIT_TEXT.test(l)) || (l.length < 600 && PAYMENT_ERROR.test(l))) ?? null;
+  const line = lines.find((l) => (l.length < 240 && LIMIT_TEXT.test(l)) || (l.length < 600 && PAYMENT_ERROR.test(l)));
+  if (line !== undefined) return line;
+  // Other words for it count only where they are about all the app says: a long answer may talk about quotas.
+  return lines.reduce((n, l) => n + l.length, 0) < 600 ? (lines.find((l) => isQuotaNotice(l)) ?? null) : null;
 }
 
 /**
@@ -565,8 +569,11 @@ export function extractReply(before: string[], after: string[], prompt: string, 
     const m = /^([^:]{1,40}): (.+)$/s.exec(norm(l));
     return !(m !== null && m[1]!.split(" ").length <= 4 && lines.some((o) => o !== l && norm(o) === m[2]));
   });
+  // A percentage on a line of its own under the answer is the app's gauge (how full its context is), unless the answer leads up to it.
+  while (kept.length > 1 && GAUGE.test(norm(kept.at(-1)!)) && !norm(kept.at(-2)!).endsWith(":")) kept.pop();
   return { text: kept.join("\n").trim(), lines: kept, echoFound: lastEcho >= 0 };
 }
+const GAUGE = /^\d{1,3}([.,]\d+)? ?%$/;
 
 /** The window to talk to: visible, big enough to hold a chat, the largest first. */
 export function chooseWindow(windows: DesktopWindow[]): DesktopWindow | null {

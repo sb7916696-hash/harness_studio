@@ -13,6 +13,7 @@ import {
   GlobalHomeResponseSchema,
   HealthResponseSchema,
   WorkspaceBrowseResponseSchema,
+  WorkspaceContextBodySchema,
   WorkspacePickResponseSchema,
   WorkspaceRecentResponseSchema,
   WorkspaceFilesQuerySchema,
@@ -32,7 +33,7 @@ import { reloadWorkspaceConfig, type ServerContext } from "../context.js";
 import { badRequest, conflict, parseBody, parseQuery, sendParsed } from "../errors.js";
 import { revealInFileManager } from "../reveal.js";
 import { requireDirectory } from "../workspace.js";
-import { browseDirectory, recentWorkspaces, rememberWorkspace } from "../workspace-state.js";
+import { browseDirectory, projectContext, recentWorkspaces, rememberWorkspace, setProjectContext } from "../workspace-state.js";
 
 const SessionIdParams = z.object({ id: z.string().min(1) });
 
@@ -104,8 +105,20 @@ export function registerHealthWorkspaceRoutes(app: FastifyInstance, ctx: ServerC
     return sendParsed(reply, GlobalHomeResponseSchema, globalHomePaths(ctx.userHome));
   });
 
+  /** The folder, with the context size chosen for it. Only a new project is asked for one: not a folder that was already worked in. */
+  const describe = () => {
+    const contextWindow = projectContext(ctx.userHome, ctx.workspace.path);
+    const askContext = process.env.HARNESS_ASK_FIRST === "1" && contextWindow === null && !ctx.store.hasWork(ctx.workspace.path);
+    return { ...ctx.workspace.describe(), contextWindow, askContext };
+  };
+
+  app.put("/api/workspace/context", async (request, reply) => {
+    setProjectContext(ctx.userHome, ctx.workspace.path, parseBody(WorkspaceContextBodySchema, request.body).contextWindow);
+    return sendParsed(reply, WorkspaceGetResponseSchema, describe());
+  });
+
   app.get("/api/workspace", async (_request, reply) => {
-    return sendParsed(reply, WorkspaceGetResponseSchema, ctx.workspace.describe());
+    return sendParsed(reply, WorkspaceGetResponseSchema, describe());
   });
 
   app.put("/api/workspace", async (request, reply) => {
@@ -132,7 +145,7 @@ export function registerHealthWorkspaceRoutes(app: FastifyInstance, ctx: ServerC
     ctx.mcp.setWorkspaceRoot(target);
     reloadWorkspaceConfig(ctx);
     rememberWorkspace(ctx.userHome, target);
-    return sendParsed(reply, WorkspaceGetResponseSchema, ctx.workspace.describe());
+    return sendParsed(reply, WorkspaceGetResponseSchema, describe());
   });
 
   app.get("/api/workspace/recent", async (_request, reply) => {

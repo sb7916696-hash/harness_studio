@@ -232,6 +232,8 @@ interface AppState {
   deleteSession: (id: string) => Promise<void>;
   /** "missing" means the folder doesn't exist and `create` wasn't set. */
   switchWorkspace: (path: string, create?: boolean) => Promise<"ok" | "missing" | "failed">;
+  /** The context size of the open project. */
+  setProjectContext: (contextWindow: number) => Promise<void>;
   setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
   setDensity: (density: Density) => void;
@@ -497,6 +499,15 @@ export const useApp = create<AppState>()((set, get) => ({
         // Deleting the last session returns to the home page; it never silently starts a new one.
       }
       await get().refreshSessions();
+    } catch (error) {
+      get().toastNow(errorText(error), "error");
+    }
+  },
+
+  async setProjectContext(contextWindow) {
+    try {
+      set({ workspace: await api.setProjectContext(contextWindow) });
+      void get().refreshProviders();
     } catch (error) {
       get().toastNow(errorText(error), "error");
     }

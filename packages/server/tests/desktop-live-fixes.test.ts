@@ -7,6 +7,13 @@ import { humanLikeAsk } from "../src/router/desktop/human-like.js";
 const node = (type: string, name: string): UiaNode => ({ id: "e1", type, name, automationId: "", className: "", rect: [0, 0, 10, 10], focusable: false, enabled: true, offscreen: false, depth: 1 });
 
 describe("real-app live fixes (unit)", () => {
+  it("the app's own gauge under the answer (32%) is not part of it; a percentage that is the answer is", () => {
+    const read = (...lines: string[]) => extractReply(["Hello"], ["Hello", "what is 17 + 25", ...lines], "what is 17 + 25", new Set()).text;
+    expect(read("42", "32%")).toBe("42");
+    expect(read("32%")).toBe("32%");
+    expect(read("The share is:", "32%")).toBe("The share is:\n32%");
+  });
+
   it("a transient status line ('Starting chat', 'Thinking') is progress, not the reply", () => {
     expect(TRANSIENT_STATUS.test("Starting chat")).toBe(true);
     expect(TRANSIENT_STATUS.test("Thinking...")).toBe(true);

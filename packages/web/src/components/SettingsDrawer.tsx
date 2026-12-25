@@ -7,6 +7,7 @@ import type { LspServersResponse } from "@harness-studio/shared";
 import { api } from "../lib/api";
 import { errorText, THEMES, useApp, type Theme } from "../store/app";
 import { ConnectorsSection, ProviderDirectorySection } from "./AddSections";
+import { ContextField } from "./ContextDialog";
 import { PermissionsField } from "./SetupDialog";
 import { DesktopControlField, HooksSection, ImportSection, PluginsSection, SkillsSection } from "./ExtensionSections";
 import { GlobalHomeField, MemoryField, OutputStyleField, SchedulesSection, ShortcutsField } from "./FeatureSections";
@@ -174,6 +175,9 @@ export function SettingsDrawer() {
                 <DesktopControlField />
                 <ShortcutsField />
                 <GlobalHomeField />
+                <Field label="Context size of this project">
+                  <ContextField />
+                </Field>
                 {trust !== null && trust.state !== "not_needed" && (
                   <Field label="This folder">
                     {trust.state === "trusted" ? (

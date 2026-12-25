@@ -45,8 +45,8 @@ export class RouterAdapter implements ProviderAdapter {
   }
 
   /** Harness-Studio runs the tools, so the router is a model that takes them. */
-  static model(modelId = "auto"): ModelInfo {
-    return { provider: ROUTER_PROVIDER as never, id: modelId, contextWindow: 128_000, maxOutputTokens: 0, supportsVision: false, supportsTools: true, supportsThinking: true, source: "config" } as ModelInfo;
+  static model(modelId = "auto", contextWindow = 128_000): ModelInfo {
+    return { provider: ROUTER_PROVIDER as never, id: modelId, contextWindow, maxOutputTokens: 0, supportsVision: false, supportsTools: true, supportsThinking: true, source: "config" } as ModelInfo;
   }
 
   async listModels(): Promise<ModelInfo[]> {

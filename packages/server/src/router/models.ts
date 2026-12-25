@@ -22,7 +22,7 @@ import { DEFAULT_STALL_LIMITS, withStallGuard, type StallLimits } from "./stall-
 import type { HarnessModelRequest, ModelInfo, ProviderAdapter, ProviderAuthContext, ProviderEvent } from "@harness-studio/providers";
 import { classifyUnavailable, isErrorNotice, mayBeErrorNotice, describeUnavailable, type Unavailable } from "./availability.js";
 import type { CanonicalMessage } from "@harness-studio/shared";
-import { buildHandoff, hasImages, hasWorkSoFar, imagesAsText, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
+import { buildHandoff, hasImages, historyCharCount, hasWorkSoFar, imagesAsText, renderHandoff, type TaskHandoff } from "@harness-studio/harness";
 import { tierOf, type Tier } from "../model-pool.js";
 import { fitFor, levelIndex, levelResolver, type Level, type LevelResult, directPoints, qualityPoints } from "./levels.js";
 import { buildTaskPrompt, keepsRequestVerbatim, type BuiltPrompt } from "./prompt-builder.js";
@@ -86,12 +86,14 @@ export interface CandidateMeta {
   appId?: string | null;
   /** A desktop app that still has to be opened and connected. */
   openable?: boolean;
+  /** How many tokens its model holds, where the app says so. */
+  contextWindow?: number;
 }
 
 export type ModelCandidate =
   | { kind: "direct"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; model: DirectModel; meta?: CandidateMeta }
   | { kind: "cli-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; agentId: string; modelId: string | null; way: Way; acts: boolean; meta?: CandidateMeta }
-  | { kind: "desktop-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; appId: string; way: Way; newChat?: boolean; meta?: CandidateMeta }
+  | { kind: "desktop-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; appId: string; way: Way; newChat?: boolean; named?: boolean; meta?: CandidateMeta }
   | { kind: "agent"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; meta?: CandidateMeta };
 
 const costOfAccess = (a: string | undefined): CostClass => (a === "free" || a === "login" || a === "paid" ? a : "unknown");
@@ -107,6 +109,16 @@ const UNUSED_POINTS = 4;
 
 /** A failure that isn't about availability (an empty or broken answer): this long before the next try. */
 const FAILED_REST_MS = 10 * 60_000;
+
+/** What an agent of unknown size is trusted with, and a chat window (where the whole request is typed). */
+const AGENT_CONTEXT = 200_000;
+const WINDOW_CONTEXT = 128_000;
+/** How many tokens a candidate can be sent; 0 when nothing is known of a model that is called directly (it says so itself). */
+function contextOf(c: ModelCandidate): number {
+  if (c.kind === "direct") return c.model.contextWindow;
+  const known = c.meta?.contextWindow ?? 0;
+  return known > 0 ? known : c.kind === "desktop-text" ? WINDOW_CONTEXT : AGENT_CONTEXT;
+}
 
 /** Who answers a candidate, and how it is reached: the honest label for the app and its records. */
 function identityOf(c: ModelCandidate): { appId: string; modelId: string | null; transport: string } {
@@ -204,6 +216,8 @@ export interface RouteState {
   estimatedTaskMinutes?: number;
   /** Why the last model refused the request as too large, when one did. */
   contextFailure?: string;
+  /** The most tokens any model that was too small for the request holds. */
+  contextLimit?: number;
   /** The structured analysis of the prompt in progress (task-analysis.ts): class, minimum level, critical, capabilities. */
   analysis?: TaskAnalysis;
   /** The purpose title of the prompt in progress (router/purpose.ts); it names the session in the app. */
@@ -531,6 +545,12 @@ export class ModelRouter {
    * The same facts, one group per line: the message a person reads when nothing can take a step. Long
    * lists are shortened ("and 448 more") so the reason is readable instead of one endless line.
    */
+  /** Why the last ranking left this app out, or undefined when it did not. */
+  private rejectionOf(appId: string): string | undefined {
+    const name = this.nameOfApp(appId) ?? appId;
+    return [...this.rejections.entries()].find(([, who]) => who.some((w) => w === name || w.startsWith(name + "/")))?.[0];
+  }
+
   describeRejectionsDetailed(): string {
     const group = (why: string, who: string[]): string => {
       const shown = who.slice(0, 5).join(", ");
@@ -809,7 +829,7 @@ export class ModelRouter {
         let score = fit + (way.model === m.modelId ? 10 : 0) + qualityPoints(level, lv.score);
         const recent = this.router.recentUse(agent.agentId);
         score -= recent * 4 + slowPoints(this.pace.get(agent.agentId)) - quickPoints(this.pace.get(agent.agentId));
-        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (Harness-Studio runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
+        keep({ kind: "cli-text", key: m.key, label: agent.name + " · " + m.label, tier: m.tier, level: lv.level, score, why: m.tier + ", " + agent.name + (acts ? " (may also edit files itself: snapshot first)" : " (Harness-Studio runs its commands)") + this.wayNote(agent.agentId), agentId: agent.agentId, modelId: m.modelId === "default" ? null : m.modelId, way, acts, meta: { levelResult: lv, ...(m.contextWindow !== null && m.contextWindow !== undefined && m.contextWindow > 0 ? { contextWindow: m.contextWindow } : {}), fit, cost: costOfAccess(m.access), appId: agent.agentId } }, restInfo(modelRest));
       }
     }
     // One look at the screen, so an app that is already open is tried before one that has to be started and waited for.
@@ -819,8 +839,10 @@ export class ModelRouter {
       ? await Promise.race([this.desktop.visibleApps().catch(() => new Set<string>()), new Promise<Set<string>>((resolve) => setTimeout(() => resolve(new Set<string>()), 1500))])
       : new Set<string>();
     // Desktop chat apps: allowed by the user and connected (a profile that round-tripped). Their model is whatever the app is set to.
+    // An app the user chose by name is used whatever happened to it a moment ago.
+    const chosen = opts.onlyApp === undefined ? undefined : this.desktop?.choosableApps?.().find((a) => a.id === opts.onlyApp);
     if (this.desktop !== null) {
-      for (const d of this.desktop.readyApps()) {
+      for (const d of chosen?.connected === true ? [chosen] : this.desktop.readyApps()) {
         if (limits.localOnly) {
           reject("local-only mode is on", d.name);
           continue;
@@ -832,7 +854,7 @@ export class ModelRouter {
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
         const recent = this.router.recentUse(d.id);
-        keep({ kind: "desktop-text", key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 + (onScreen.has(d.id) ? 6 : 0) - recent * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, driven through its window; Harness-Studio runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
+        keep({ kind: "desktop-text", ...(chosen !== undefined ? { named: true } : {}), key, label: d.name + " · chat", tier: "balanced", level: lv.level, score: fit + 5 + (onScreen.has(d.id) ? 6 : 0) - recent * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, driven through its window; Harness-Studio runs its commands" + this.wayNote(d.id), appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id } }, restInfo(deskRest));
       }
     }
     // Installed desktop apps that are closed or not connected yet: opened and connected when picked. Never for small talk, and not
@@ -850,14 +872,14 @@ export class ModelRouter {
           return [c.agentId];
         }),
       );
-      for (const d of this.desktop.openableApps?.() ?? []) {
+      for (const d of chosen?.connected === false ? [chosen] : this.desktop.openableApps?.() ?? []) {
         const cli = APP_REGISTRY.find((a) => a.id === d.id)?.cli;
-        if (cli !== undefined && overCli.has(cli)) continue;
+        if (cli !== undefined && overCli.has(cli) && chosen === undefined) continue;
         const key = d.id + "/chat";
         if (this.router.restOf(key) !== undefined) continue;
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
         const fit = fitFor(level, lv.level);
-        keep({ kind: "desktop-text", key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 + (onScreen.has(d.id) ? 16 : 0) - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; Harness-Studio runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
+        keep({ kind: "desktop-text", ...(chosen !== undefined ? { named: true } : {}), key, label: d.name + " \u00b7 chat", tier: "balanced", level: lv.level, score: fit - 5 + (onScreen.has(d.id) ? 16 : 0) - this.router.recentUse(d.id) * 4 - slowPoints(this.pace.get(d.id)) + quickPoints(this.pace.get(d.id)), why: "the " + d.name + " desktop app, opened and connected for this prompt; Harness-Studio runs its commands", appId: d.id, way: { args: [], inline: false, structured: false, transport: "DESKTOP" }, meta: { levelResult: lv, fit, cost: "login", appId: d.id, openable: true } }, restInfo(undefined));
       }
     }
     for (const c of out) {
@@ -928,6 +950,7 @@ export class ModelRouter {
   }
 
   private async *run(state: RouteState, req: HarnessModelRequest, cwd: string, signal: AbortSignal): AsyncGenerator<ProviderEvent> {
+    const requestTokens = Math.ceil((historyCharCount(req.messages) + JSON.stringify([req.system ?? "", req.tools ?? []]).length) / 4);
     // Lock check: without the brain key the Universal Router does not route at all. Tests run the
     // router with their own fixtures (no vault), so they are exempt.
     if (this.brainProvider === null && process.env.VITEST === undefined) {
@@ -955,6 +978,7 @@ export class ModelRouter {
       let rating: Rating = chat ? { level: "easy", confidence: 1, why: ["conversation: fast path, no tools sent"] } : carriedRating(req.messages, ratePrompt(prompt));
       delete state.handoffNote;
       delete state.contextFailure;
+      delete state.contextLimit;
       if (chat) delete state.analysis;
       else state.analysis = analyzeTask(prompt);
       delete state.prepared;
@@ -1088,10 +1112,17 @@ export class ModelRouter {
       // by the model before it) is skipped, not tried again (2026-11-09: 8 tries after the first).
       while (state.current === null && state.queue.length > 0 && this.router.restOf(state.queue[0]!.key) !== undefined) state.queue.shift();
       const c = state.current ?? state.queue.shift();
+      const holds = c === undefined ? 0 : contextOf(c);
+      if (c !== undefined && holds > 0 && requestTokens > holds) {
+        state.current = null;
+        state.contextFailure ??= c.label + " holds " + holds + " tokens";
+        state.contextLimit = Math.max(state.contextLimit ?? 0, holds);
+        continue;
+      }
       if (c === undefined) {
         // Too big for every model that was tried: say so in the words the loop reads, so it can shrink the request.
         if (state.contextFailure !== undefined) {
-          yield { type: "error", error: { kind: "context_overflow", detail: "Every model that could take this refused it as too large (" + state.contextFailure + ")" } };
+          yield { type: "error", error: { kind: "context_overflow", detail: "Every model that could take this refused it as too large (" + state.contextFailure + ")" + (state.contextLimit !== undefined ? ". Request too large: maximum context length is " + state.contextLimit + " tokens" : "") } };
           return;
         }
         // Every model is resting or was tried: one that is free again is used, or the next to come back is waited for.
@@ -1117,7 +1148,7 @@ export class ModelRouter {
         if (state.onlyApp !== undefined) {
           const app = state.onlyApp;
           const rest = this.router.resting().find((r) => r.key.split("/")[0] === app);
-          const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : isBlocked(this.blocked, app) ? "it is on your never-use list" : "it is not connected right now, or it gave no usable answer";
+          const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : isBlocked(this.blocked, app) ? "it is on your never-use list" : (this.rejectionOf(app) ?? this.desktop?.view().find((a) => a.id === app)?.lastConnect?.reason ?? "it is not connected right now, or it gave no usable answer");
           yield { type: "error", error: { kind: "invalid_request", detail: (this.nameOfApp(app) ?? app) + " can't take this: " + why + ".\n\nYou picked this app yourself, so no other one was asked. Choose Auto to let the router move on, or look at the app under Settings > Routing > Apps." } };
           return;
         }
@@ -1321,9 +1352,9 @@ export class ModelRouter {
       // Approval is for a real loss of quality. When nothing available is lower than the app that stopped (the task's minimum level is a
       // separate, earlier note: "Quality: no connected model reaches the minimum"), the next candidate is simply taken.
       // A transient failure (rate limit, busy, a plain failed answer) clears in minutes: the next candidate is taken as before and the drop is recorded.
-      // A durable stop (the allowance or the account's credit is gone) or a critical task is where a significant drop waits for the user.
-      const durable = exhausted && failure.failed !== true && failure.state !== "RATE_LIMITED";
-      const needsApproval = plan !== null && plan.kind === "needs-approval" && plan.qualityDrop > 0 && (durable || state.analysis?.critical === true);
+      // A used-up allowance is the same: the user wants the work to go on with the next app, and is told of the drop. Only a critical task
+      // (data loss, money, security) waits for them.
+      const needsApproval = plan !== null && plan.kind === "needs-approval" && plan.qualityDrop > 0 && state.analysis?.critical === true;
       const takeTo = plan !== null && !needsApproval && (plan.kind === "switch" || plan.kind === "needs-approval") ? plan.to : null;
       if (takeTo !== null) {
         const head = state.queue.find((q) => this.router.restOf(q.key) === undefined);
@@ -1335,7 +1366,7 @@ export class ModelRouter {
           }
         }
       }
-      if (takeTo !== null && levelIndex(takeTo.level) < levelIndex(c.level)) yield { type: "thinking-delta", text: "Downgrade: " + c.label + " (level " + c.level + ") -> " + takeTo.key + " (level " + takeTo.level + "), recorded on the task" + (plan?.kind === "needs-approval" ? " (a short-lived limit, so the user's approval is not asked)" : "") + ".\n" };
+      if (takeTo !== null && levelIndex(takeTo.level) < levelIndex(c.level)) yield { type: "thinking-delta", text: "Downgrade: " + c.label + " (level " + c.level + ") -> " + takeTo.key + " (level " + takeTo.level + "), recorded on the task" + (plan?.kind === "needs-approval" ? " (the work goes on by itself)" : "") + ".\n" };
       const nextC = needsApproval ? undefined : state.queue.find((q) => this.router.restOf(q.key) === undefined);
       const continuity = this.continuityFor(state, c, who, handoff, scope, failure.failed === true ? failure.reason : failure.state + ": " + failure.reason, cwd, guard);
       if (continuity !== null) state.continuity = { text: renderContinuity(continuity.payload), hash: continuity.payload.hash };
@@ -1516,7 +1547,7 @@ export class ModelRouter {
     if (c.kind === "desktop-text") {
       const desktop = this.desktop;
       if (desktop === null) return (async function* (): AsyncGenerator<ProviderEvent> { yield { type: "error", error: { kind: "invalid_request", detail: "desktop apps are not available" } }; })();
-      return desktop.stream(c.appId, req, signal, { newChat: c.newChat === true, ...(sessionKey !== "default" ? { conversation: sessionKey } : {}) });
+      return desktop.stream(c.appId, req, signal, { newChat: c.newChat === true, ...(c.named === true ? { named: true } : {}), ...(sessionKey !== "default" ? { conversation: sessionKey } : {}) });
     }
     if (c.kind === "cli-text") {
       const way = c.acts ? { ...c.way, mayAct: true } : c.way;

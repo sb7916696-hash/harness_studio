@@ -84,12 +84,12 @@ export interface OwnProjectOptions {
 }
 
 /** Presses a key in a window that is kept out of sight: in front for that moment, unseen, and the user's window back at once. */
-async function pressUnseen(driver: DesktopDriver, win: DesktopWindow, keys: string): Promise<void> {
-  if (driver.holdUnseen === undefined || driver.letBack === undefined) return void (await driver.press(win, keys).catch(() => undefined));
+export async function pressUnseen(driver: DesktopDriver, win: DesktopWindow, keys: string, focus?: { snapshot: number; id: string }): Promise<void> {
+  if (driver.holdUnseen === undefined || driver.letBack === undefined) return void (await driver.press(win, keys, focus).catch(() => undefined));
   const user = await driver.foregroundInfo().catch(() => null);
   if (!(await driver.holdUnseen(win).then((r) => r.ok, () => false))) return;
   try {
-    if ((await driver.foreground(win)).ok) await driver.press(win, keys);
+    if ((await driver.foreground(win)).ok) await driver.press(win, keys, focus);
   } catch { /* the view is looked at again anyway */ } finally {
     await driver.letBack(win, user?.hwnd).catch(() => undefined);
   }

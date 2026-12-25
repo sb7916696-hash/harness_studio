@@ -254,3 +254,41 @@ export function createKeyBrain(opts: KeyBrainOptions): BrainHook {
     return failureNote !== null ? { note: failureNote } : null;
   };
 }
+
+/**
+ * The same key answering a small question with a number from a list (which program is an AI app, which button moves a welcome screen on).
+ * A computer without a model of its own has no one else to ask. Undefined when no provider can answer; a failure rests for a minute.
+ */
+export function createKeyJudge(opts: Pick<KeyBrainOptions, "providers" | "resolve" | "limits" | "timeoutMs">): (system: string, question: string, options: string[]) => Promise<number | undefined> {
+  const models = new Map<string, { at: number; model: ModelInfo }>();
+  const offUntil = new Map<string, number>();
+  return async (system, question, options) => {
+    if (opts.limits().localOnly) return undefined;
+    const signal = AbortSignal.timeout(opts.timeoutMs ?? 15_000);
+    for (const id of opts.providers()) {
+      if (signal.aborted) return undefined;
+      if ((offUntil.get(id) ?? 0) > Date.now()) continue;
+      try {
+        const target = await opts.resolve(id);
+        if (target === null) continue;
+        const kept = models.get(id);
+        const model = kept !== undefined && Date.now() - kept.at < MODEL_TTL_MS ? kept.model : pickCheapModel(target.models ?? (await target.adapter.listModels(target.auth)));
+        if (model === null) continue;
+        let text = "";
+        const list = options.map((o, i) => i + 1 + ". " + o.slice(0, 200)).join("\n");
+        for await (const event of target.adapter.stream({ model: model.id, system, messages: [{ id: "judge", role: "user", blocks: [{ kind: "text", text: question + "\n" + list + "\nAnswer with the number only." }] }], maxTokens: 200, temperature: 0 }, { ...target.auth, signal }, signal)) {
+          if (event.type === "text-delta") text += event.text;
+          else if (event.type === "error") throw new Error(event.error.detail);
+        }
+        const n = Number(/\d+/.exec(text)?.[0]);
+        if (!Number.isInteger(n) || n < 1 || n > options.length) throw new Error("no number in the answer");
+        models.set(id, { at: kept?.model === model ? kept.at : Date.now(), model });
+        return n - 1;
+      } catch {
+        models.delete(id);
+        offUntil.set(id, Date.now() + FAIL_COOLDOWN_MS);
+      }
+    }
+    return undefined;
+  };
+}

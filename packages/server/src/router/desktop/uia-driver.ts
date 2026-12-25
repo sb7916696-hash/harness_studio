@@ -322,8 +322,8 @@ export class UiaDriver implements DesktopDriver {
     return (await this.call<{ closed: boolean }>("collapse", { snap: snapshot, node: id })).closed;
   }
 
-  async expand(window: DesktopWindow, snapshot: number, id: string): Promise<string> {
-    return (await this.call<{ opened: string }>("expand", { snap: snapshot, node: id, guard: this.guard(window) })).opened;
+  async expand(window: DesktopWindow, snapshot: number, id: string, opts?: { background?: boolean }): Promise<string> {
+    return (await this.call<{ opened: string }>("expand", { snap: snapshot, node: id, guard: this.guard(window), ...(opts?.background === true ? { background: true } : {}) })).opened;
   }
 
   abort(): void {

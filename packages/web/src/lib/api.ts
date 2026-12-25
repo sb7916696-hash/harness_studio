@@ -199,6 +199,7 @@ export interface SetupChoices {
   findApps: boolean;
   connectApps: boolean;
   desktopApps: boolean;
+  agentsEdit: boolean;
   screenControl: boolean;
 }
 export interface SetupView {
@@ -218,6 +219,7 @@ export const api = {
   workspace: () => call<WorkspaceGetResponse>("GET", "/api/workspace"),
   setWorkspace: (path: string, create = false) =>
     call<WorkspaceGetResponse>("PUT", "/api/workspace", { path, ...(create ? { create } : {}) }),
+  setProjectContext: (contextWindow: number) => call<WorkspaceGetResponse>("PUT", "/api/workspace/context", { contextWindow }),
   workspaceRecent: () => call<WorkspaceRecentResponse>("GET", "/api/workspace/recent"),
   globalHome: () => call<GlobalHomeResponse>("GET", "/api/global-home"),
   router: () => call<RouterView>("GET", "/api/router"),

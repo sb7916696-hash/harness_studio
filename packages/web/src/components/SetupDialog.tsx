@@ -9,13 +9,14 @@ import { errorText, useApp } from "../store/app";
 import { BrainKeyForm } from "./RouterKeyDialog";
 import { Icon, type IconName } from "./icons";
 
-const NONE: SetupChoices = { findApps: false, connectApps: false, desktopApps: false, screenControl: false };
-const ALL: SetupChoices = { findApps: true, connectApps: true, desktopApps: true, screenControl: true };
+const NONE: SetupChoices = { findApps: false, connectApps: false, desktopApps: false, agentsEdit: false, screenControl: false };
+const ALL: SetupChoices = { findApps: true, connectApps: true, desktopApps: true, agentsEdit: true, screenControl: true };
 
 const ASKED: Array<{ key: keyof SetupChoices; icon: IconName; title: string; text: string; needs?: "findApps" }> = [
   { key: "findApps", icon: "search", title: "Find AI apps on this computer", text: "Looks through the installed programs for AI apps and coding agents and reads which models they offer. The list stays on this computer." },
   { key: "connectApps", icon: "plug", title: "Connect the apps it finds", text: "Sends each one a short test prompt, using your own account and quota there, and then uses it for your work.", needs: "findApps" },
   { key: "desktopApps", icon: "square", title: "Use AI desktop apps through their windows", text: "Types prompts into apps such as ChatGPT or Gemini and reads the answers. It never uses terminals, browsers or other programs this way.", needs: "findApps" },
+  { key: "agentsEdit", icon: "edit", title: "Let coding agents change files themselves", text: "Some agents (Crush and Freebuff, for example) only work this way and cannot be used without it. Harness-Studio saves a copy of the files first and shows you every change after.", needs: "findApps" },
   { key: "screenControl", icon: "target", title: "Let the agent use the screen, mouse and keyboard", text: "Only when a task needs it, and it asks before each kind of action. Pictures of the screen go to the model you use." },
 ];
 
@@ -74,7 +75,7 @@ export function SetupDialog() {
       .finally(() => setBusy(false));
   };
   const set = (key: keyof SetupChoices, on: boolean): void =>
-    setChoices((c) => ({ ...c, [key]: on, ...(key === "findApps" && !on ? { connectApps: false, desktopApps: false } : {}) }));
+    setChoices((c) => ({ ...c, [key]: on, ...(key === "findApps" && !on ? { connectApps: false, desktopApps: false, agentsEdit: false } : {}) }));
 
   const primary = "h-8 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-40";
   const quiet = "h-8 rounded-md border border-line bg-surface-2 px-3 text-[12px] text-fg hover:border-line-strong disabled:opacity-40";

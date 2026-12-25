@@ -10,6 +10,8 @@ export interface BrainDeps {
   timeoutMs?: number;
   /** The Gateway's answer, or undefined when it cannot be asked (then the model server is asked itself). */
   gateway?: Judge | undefined;
+  /** The same, asked last. */
+  fallback?: Judge | undefined;
 }
 
 export type Judge = (system: string, question: string, options: string[]) => Promise<number | undefined>;
@@ -20,13 +22,22 @@ export function setJudgeGateway(judge: Judge | undefined): void {
   gateway = judge;
 }
 
+let fallback: Judge | undefined;
+/** Who is asked when neither the Gateway nor a model on this computer can answer: the user's own provider key (context.ts). */
+export function setJudgeFallback(judge: Judge | undefined): void {
+  fallback = judge;
+}
+
 /** The index of the option the model names, or null (no model, no answer, or a number outside the list). */
 export async function brainPick(system: string, question: string, options: string[], deps: BrainDeps = {}): Promise<number | null> {
   const through = deps.gateway ?? gateway;
   const answered = await through?.(system, question, options).catch(() => undefined);
   if (answered !== undefined) return Number.isInteger(answered) && answered >= 0 && answered < options.length ? answered : null;
   const found = await resolveLocalEndpoint(deps.sources ?? {});
-  if (found.endpoint === null) return null;
+  if (found.endpoint === null) {
+    const n = await (deps.fallback ?? fallback)?.(system, question, options).catch(() => undefined);
+    return n !== undefined && Number.isInteger(n) && n >= 0 && n < options.length ? n : null;
+  }
   const list = options.map((o, i) => i + 1 + ". " + o.slice(0, 200)).join("\n");
   const res = await (deps.fetchFn ?? fetch)(found.endpoint.baseUrl.replace(/\/$/, "") + "/chat/completions", {
     method: "POST",
