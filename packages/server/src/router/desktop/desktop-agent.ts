@@ -18,7 +18,7 @@ import { appsHidden } from "./hidden-launch.js";
 import { keepingBehind } from "./stay-behind.js";
 import { ensureOwnProject, namedProject, projectLabels } from "./own-project.js";
 import { unblockApp } from "./app-assistant.js";
-import { chatMemory, ensureHarnessChat, newMarker } from "./harness-chat.js";
+import { chatMemory, emptyChat, ensureHarnessChat, entryOf, newMarker, type ChatMemory } from "./harness-chat.js";
 import { findPicker, makeControl, replacementModel } from "./desktop-control.js";
 import { FILE_INSTRUCTIONS, parseFileBlocks, workspacePath } from "./file-reply.js";
 import crypto from "node:crypto";
@@ -214,6 +214,10 @@ export interface DesktopRunOptions {
   cwd?: string;
   /** The conversation this prompt belongs to: another one gets a chat of its own, and a later step of the same one sends only what is new. */
   conversation?: string;
+  /** Send everything again, not only what is new. */
+  whole?: boolean;
+  /** The user's project the prompt is for: each has one chat per app, used again by every session of it. */
+  project?: string;
 }
 
 /** The directory a prompt may name when the app is allowed to change files itself. */
@@ -299,6 +303,13 @@ const ALREADY_RUNNING_WINDOW_MS = 10_000;
 /** How often a prompt that is queued behind another app run says it is waiting. */
 const QUEUE_NOTICE_MS = 20_000;
 
+/** Projects whose chat is remembered per app. */
+const MAX_CHATS = 40;
+/** Said when a chat that holds earlier work gets something else to do. */
+const NEW_TASK = "This is a new task in the same project. Everything above in this chat is finished: do not go on with it.";
+/** What an app says when a chat can take no more. */
+const CHAT_FULL = /(conversation|chat|session|thread|context)\b.{0,60}\b(too long|maximum|max(imum)? length|length limit|is full|limit reached)|(start|open|create) a new (chat|conversation|session|thread) to continue/i;
+
 export class DesktopManager {
   private readonly lastConnect = new Map<string, NonNullable<DesktopAppView["lastConnect"]>>();
   /** Which apps were running at the last look (visibleApps), kept for a few seconds. */
@@ -342,7 +353,7 @@ export class DesktopManager {
     return this.o.apps().find((a) => a.id === id);
   }
 
-  /** Whether the chat on screen is still answering an earlier request: a new one is started instead of waiting behind it. */
+  /** Whether the chat on screen is still answering an earlier request. */
   private async busyChat(win: DesktopWindow): Promise<boolean> {
     return this.o.driver.snapshot(win).then((s) => looksBusy(s.nodes), () => false);
   }
@@ -361,6 +372,24 @@ export class DesktopManager {
   /** The harness's own folder for this app, where it is given one (null: a test's driver). */
   ownFolder(id: string): string | null {
     return this.o.assist?.folder(id) ?? null;
+  }
+
+  /** Chats kept per app: the projects used longest ago are forgotten first. */
+  private keepChat(id: string, project: string, chat: ChatMemory): Partial<DesktopProfile> {
+    const { [project]: _old, ...others } = this.o.profiles.get(id)?.chats ?? {};
+    return { chat, chats: Object.fromEntries([...Object.entries(others).slice(-(MAX_CHATS - 1)), [project, chat]]) };
+  }
+
+  /** Waits for the harness's own chat to finish an earlier answer; false when it still has not. */
+  private async waitFree(win: DesktopWindow, signal: AbortSignal, say: (line: string) => void): Promise<boolean> {
+    const step = this.o.timing?.settleMs ?? 1500;
+    for (let i = 0; i < 40; i++) {
+      if (signal.aborted) throw new DesktopRunError("STOPPED", "stopped");
+      if (!(await this.busyChat(win))) return true;
+      if (i === 0) say("waiting for the chat to finish its earlier answer");
+      await new Promise<void>((r) => setTimeout(r, step));
+    }
+    return false;
   }
 
   /** Whether the app works on files itself, so the folder it is in matters. */
@@ -1020,8 +1049,8 @@ export class DesktopManager {
               else if (chat !== null) marker = newMarker();
             }
             if ((opts.quick !== true && (await this.keepOwnProject(id, win, folder, signal, (detail) => opts.onStage?.({ stage: "own project", ok: true, detail, ms: 0 })))) && this.o.onDemand?.() === true) {
-              // Choosing a project can reopen an old chat of it: a new one is started there.
-              await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
+              // Choosing a project can reopen an old chat of it: a new one is started there, unless it shows an empty one.
+              if (!emptyChat((await this.o.driver.snapshot(win)).nodes)) await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
               marker ??= newMarker();
             }
             const done = await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, keepBehind: this.keptBehind(win), ...(marker !== null ? { marker } : {}), ...(opts.quick === true ? { quick: true } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
@@ -1042,7 +1071,7 @@ export class DesktopManager {
     }
     if (result.ok && result.profile !== undefined) {
       const keep = this.o.profiles.get(id);
-      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.models !== undefined ? { models: keep.models } : {}),...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chat !== undefined && result.profile.chat === undefined ? { chat: keep.chat } : {}) });
+      this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.models !== undefined ? { models: keep.models } : {}),...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chats !== undefined ? { chats: keep.chats } : {}), ...(keep?.chat !== undefined && result.profile.chat === undefined ? { chat: keep.chat } : {}) });
     }
     this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages });
     this.changed();
@@ -1173,9 +1202,9 @@ export class DesktopManager {
     // The app still has this conversation in its chat: the messages it was given are the start of these.
     const before = this.inChat.get(id);
     this.inChat.delete(id);
-    const goesOn = opts.conversation !== undefined && opts.newChat !== true && before?.conversation === opts.conversation
+    const goesOn = opts.conversation !== undefined && opts.newChat !== true && opts.whole !== true && before?.conversation === opts.conversation
       && before.messages.length < req.messages.length && before.messages.every((m, i) => req.messages[i]?.id === m);
-    const otherConversation = opts.conversation !== undefined && !goesOn;
+    const project = (opts.project ?? "").replace(/[\\/]+$/, "").toLowerCase();
     let reply: string;
     const name = this.app(id)?.name ?? id;
     // What the app is doing, said as it happens: the work below runs while these lines are passed on.
@@ -1188,17 +1217,29 @@ export class DesktopManager {
         return this.inItsChat(id, win, s, async () => {
         const ownChat = this.o.onDemand?.() === true;
         const shortcut = profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null;
-        let marker = profile.chat?.marker ?? null;
+        const known = profile.chats?.[project] ?? (profile.chats === undefined ? profile.chat : undefined) ?? null;
+        let marker = known?.marker ?? null;
         // The folder the app is to be in: the task's own when it may change files there, else the harness's folder for it.
         const folder = acting?.cwd ?? this.o.assist?.folder(id) ?? null;
-        const otherFolder = this.worksOnFiles(id) && folder !== null && profile.chat !== undefined && profile.chat.folder !== folder;
+        const otherFolder = this.worksOnFiles(id) && folder !== null && known !== null && known.folder !== folder;
+        /** Remembered as soon as it is there, so a prompt that fails does not leave a chat nobody finds again. */
+        const remember = async (): Promise<void> => {
+          if (!ownChat || marker === null) return;
+          const nodes = (await this.o.driver.snapshot(win).catch(() => null))?.nodes ?? [];
+          const same = known?.marker === marker ? known : null;
+          this.o.profiles.update(id, this.keepChat(id, project, { ...chatMemory(marker), ...entryOf(nodes, same), ...(this.worksOnFiles(id) && folder !== null ? { folder } : {}) }));
+        };
         if (ownChat) {
           await readyWindow(this.o.driver, win, s);
-          let chat = await ensureHarnessChat(this.o.driver, win, profile.chat ?? null, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: opts.newChat === true || otherConversation || otherFolder || (await this.busyChat(win)) });
+          let chat = await ensureHarnessChat(this.o.driver, win, known, { newChatShortcut: shortcut, ...(profile.newChatButton !== undefined ? { newChatHint: profile.newChatButton } : {}), settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: opts.newChat === true || otherFolder });
+          if ((chat.state === "kept" || chat.state === "reopened") && !(await this.waitFree(win, s, (line) => progress.push(line)))) {
+            // It cannot be used: only then another one is made.
+            chat = await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true });
+          }
           // The app is on a screen with no message box (a landing page, a banner, a sign-in wall).
           // This is the case that used to end in "no message box found". Run the same recovery that a
           // first connection uses — dismiss, retry, open a project, answer a folder dialog — then look again.
-          if (chat.state === "lost" || chat.state === "current") {
+          if (chat.state === "lost" || (chat.state === "current" && chat.occupied === true)) {
             const assistant = this.o.assist;
             if (assistant !== undefined) {
               const settled = await unblockApp(this.o.driver, win, {
@@ -1209,7 +1250,7 @@ export class DesktopManager {
                 native: (this.o.driver as { uia?: DesktopDriver }).uia ?? this.o.driver,
               }).catch(() => false);
               if (settled) progress.push("cleared a screen that was hiding the message box");
-              chat = await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => chat);
+              chat = await ensureHarnessChat(this.o.driver, win, known, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: opts.newChat === true || otherFolder }).catch(() => chat);
             }
           }
           if (chat.state === "lost") {
@@ -1219,7 +1260,7 @@ export class DesktopManager {
             marker = newMarker();
             progress.push("started a new chat for Harness-Studio");
           } else if (chat.state === "current") {
-            if (chat.occupied === true || profile.chat !== undefined) {
+            if (chat.occupied === true) {
               const fallbackShortcut = shortcut ?? "ctrl+shift+o";
               await this.o.driver.press(win, fallbackShortcut).catch(() => undefined);
               await new Promise<void>((r) => setTimeout(r, 1200));
@@ -1240,17 +1281,20 @@ export class DesktopManager {
             }
           } else progress.push("continuing the Harness-Studio chat");
           // Every message starts with the chat's marker, so the chat is recognised however long it gets.
-          const said = goesOn && (chat.state === "kept" || chat.state === "reopened") ? followUpPrompt(req.messages.slice(before!.messages.length), acting === null && offersWrite(req)) : asked;
+          const kept = chat.state === "kept" || chat.state === "reopened";
+          const said = goesOn && (chat.state === "kept" || chat.state === "reopened") ? followUpPrompt(req.messages.slice(before!.messages.length), acting === null && offersWrite(req)) : kept && !goesOn ? NEW_TASK + "\n" + asked : asked;
           if (marker !== null) prompt = marker + "\n" + said;
         }
         if ((await this.keepOwnProject(id, win, folder, s, (line) => progress.push(line))) && ownChat) {
           // Choosing a project can reopen an old chat of it: a new one is started there.
-          await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
+          // An empty one there is used as it is: another would only leave it behind.
+          if (!emptyChat((await this.o.driver.snapshot(win)).nodes)) await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: shortcut, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
           // A new chat can fall back to the project used last: looked at once more, and nothing is sent in one of the user's.
           await this.keepOwnProject(id, win, folder, s, (line) => progress.push(line));
           marker = newMarker();
           prompt = marker + "\n" + asked;
         }
+        await remember();
         if (opts.model !== undefined || opts.effort !== undefined) {
           // A choice that cannot be verified leaves the app's own model in place, and says so.
           const chosen = await makeControl(this, id).selectIn(win, s, { ...(opts.model !== undefined ? { model: opts.model } : {}), ...(opts.effort !== undefined ? { effort: opts.effort } : {}) })
@@ -1374,7 +1418,9 @@ export class DesktopManager {
           return learned;
         });
         // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).
-        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: { ...chatMemory(marker), ...(this.worksOnFiles(id) && folder !== null ? { folder } : {}) } } : {}) });
+        this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), });
+        // Its entry can have another id and a title by now.
+        await remember();
         return answeredModel !== null ? withoutSwitchNotice(learned.reply) : learned.reply;
         });
       }, (line) => progress.push(line));
@@ -1389,6 +1435,11 @@ export class DesktopManager {
       const err = e instanceof DesktopRunError ? e : new DesktopRunError("ERROR", (e as Error).message);
       // A stop is the user's, not the app's: it is not counted as a failure, so the next prompt may use it at once.
       if (err.code === "STOPPED") return;
+      // The chat itself is full: the next prompt gets another one.
+      if (CHAT_FULL.test(err.message)) {
+        const { [project]: _full, ...chats } = this.o.profiles.get(id)?.chats ?? {};
+        this.o.profiles.update(id, { chat: undefined, chats });
+      }
       this.lastConnect.set(id, { ok: false, status: err.code === "NOT_INSPECTABLE" ? "not-inspectable" : err.code === "NOT_RUNNING" ? "not-running" : "failed", reason: err.message, at: Date.now(), stages: [] });
       yield { type: "error", error: { kind: err.code === "TIMEOUT" || err.code === "NO_REPLY" ? "network" : err.code === "LIMIT" ? limitKind(err.message) : "invalid_request", detail: err.message } };
       return;

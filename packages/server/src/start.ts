@@ -16,6 +16,7 @@
  * the UI receives it as an HttpOnly cookie and local tools read
  * `<data dir>/api-token`.
  */
+import { appHistoryDir } from "./routes/app-history.js";
 import process from "node:process";
 import fs from "node:fs";
 import os from "node:os";
@@ -275,6 +276,7 @@ async function main(): Promise<void> {
   void ctx.mcp.connectAll().catch((error: unknown) => {
     console.warn(`MCP connect failed: ${(error as Error).message}`);
   });
+  appHistoryDir({ userHome: ctx.userHome });
   ctx.scheduler.start();
   let warm: WarmKeeper | null = null;
   let looking = false;

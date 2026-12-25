@@ -93,7 +93,7 @@ export interface CandidateMeta {
 export type ModelCandidate =
   | { kind: "direct"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; model: DirectModel; meta?: CandidateMeta }
   | { kind: "cli-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; agentId: string; modelId: string | null; way: Way; acts: boolean; meta?: CandidateMeta }
-  | { kind: "desktop-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; appId: string; way: Way; newChat?: boolean; named?: boolean; meta?: CandidateMeta }
+  | { kind: "desktop-text"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; appId: string; way: Way; /** Send everything again. */ whole?: boolean; named?: boolean; meta?: CandidateMeta }
   | { kind: "agent"; key: string; label: string; tier: Tier; level: Level; score: number; why: string; meta?: CandidateMeta };
 
 const costOfAccess = (a: string | undefined): CostClass => (a === "free" || a === "login" || a === "paid" ? a : "unknown");
@@ -1229,8 +1229,8 @@ export class ModelRouter {
         const earlier = state.clarified !== undefined ? "The user's earlier request was:\n" + state.clarified + "\nYou asked them to clarify it; their newest message is the answer. Do the earlier request as clarified." : undefined;
         const brief = [built?.text ?? state.brief, built === undefined ? state.layout : undefined, earlier, state.handoffNote, prep?.context].filter((p): p is string => p !== undefined && p !== "").join("\n\n");
         const withBrief = state.conversation === true ? { ...req, tools: [] } : brief !== "" ? withTaskBrief(req, brief) : req;
-        // After an earlier model failed on this prompt, a desktop app starts a fresh chat when it has a new-chat shortcut.
-        const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, newChat: true } : c;
+        // After an earlier model failed on this prompt, a desktop app is told everything again, in the chat it has for the project.
+        const opened = c.kind === "desktop-text" && state.handoffNote !== undefined ? { ...c, whole: true } : c;
         // Desktop apps and workers answer all at once too, and driving a window takes time.
         // A deep-reasoning model may think for a long time before its first word: the stronger the model, the longer it gets.
         const patience = c.level === "max" || c.level === "extra" ? 3 : c.level === "high" ? 2 : 1;
@@ -1563,7 +1563,7 @@ export class ModelRouter {
     if (c.kind === "desktop-text") {
       const desktop = this.desktop;
       if (desktop === null) return (async function* (): AsyncGenerator<ProviderEvent> { yield { type: "error", error: { kind: "invalid_request", detail: "desktop apps are not available" } }; })();
-      return desktop.stream(c.appId, req, signal, { newChat: c.newChat === true, ...(c.named === true ? { named: true } : {}), ...(sessionKey !== "default" ? { conversation: sessionKey } : {}) });
+      return desktop.stream(c.appId, req, signal, { whole: c.whole === true, project: cwd, ...(c.named === true ? { named: true } : {}), ...(sessionKey !== "default" ? { conversation: sessionKey } : {}) });
     }
     if (c.kind === "cli-text") {
       const way = c.acts ? { ...c.way, mayAct: true } : c.way;

@@ -4,6 +4,7 @@
  * effort control and the new-chat control. Nothing in it is a secret and nothing in it is per-app code: it is only what a
  * calibration saw. Delete an entry (or the file) and the app is calibrated again on the next Connect.
  */
+import type { ChatMemory } from "./harness-chat.js";
 import fs from "node:fs";
 import path from "node:path";
 import { namesSend, type InputSignature } from "./heuristics.js";
@@ -28,7 +29,9 @@ export interface DesktopProfile {
   newChatShortcut: string | null;
   newChatButton?: ControlHint;
   /** Harness-Studio's own chat in this app (harness-chat.ts). */
-  chat?: { marker: string; anchors: string[]; folder?: string };
+  chat?: ChatMemory;
+  /** The same per project of the user's: one chat for each, used again until it is gone (`chat` is the one used last). */
+  chats?: Record<string, ChatMemory>;
   modelPicker?: ControlHint;
   effortControl?: ControlHint;
   /** The models the app's picker listed when it was last read. */

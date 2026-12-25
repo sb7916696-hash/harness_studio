@@ -13,6 +13,34 @@ export interface ChatMemory {
   anchors: string[];
   /** The folder an app that works on files was in when the chat was made. */
   folder?: string;
+  /** The tab or list entry that was selected while this chat was open: its fixed id, where the app gives its entries one. */
+  entry?: { type: string; automationId: string };
+  /** What the app called the chat (a tab, a list entry or the page's title can be its own summary of it). */
+  titles?: string[];
+}
+
+/** A title every new chat has says nothing about which chat it is. */
+const NO_TITLE = /^(untitled|new|session|chat|conversation|thread|home)\b(?: (?:session|chat|conversation|thread))?$/i;
+const MAX_TITLES = 4;
+const TITLED = new Set(["TabItem", "ListItem", "TreeItem", "Hyperlink", "Button"]);
+
+/** How the open chat can be found again: the entry that is selected, and the title shown for it. */
+export function entryOf(nodes: UiaNode[], earlier?: ChatMemory | null): Pick<ChatMemory, "entry" | "titles"> {
+  // Ids that several entries share are no ids; "Chat | Code" switches and side panels are no lists of chats.
+  const once = (id: string) => id !== "" && nodes.filter((n) => n.automationId === id).length === 1;
+  const input = findInput(nodes)?.node;
+  const chosen = nodes.filter((n) => (n.type === "TabItem" || n.type === "ListItem" || n.type === "TreeItem") && n.selected === true && n.id !== input?.id);
+  const withId = chosen.filter((n) => once(n.automationId));
+  const entry = withId.length === 1 ? { type: withId[0]!.type, automationId: withId[0]!.automationId } : undefined;
+  const pages = nodes.filter((n) => n.type === "Document").flatMap((n) => norm(n.name).split(/ [-|\u2013\u2014] /)).filter((t) => nodes.some((n) => TITLED.has(n.type) && norm(n.name) === t));
+  const titles = [...new Set([...(chosen.length === 1 ? [norm(chosen[0]!.name)] : []), ...pages, ...(earlier?.titles ?? [])])].filter((t) => t.length >= 4 && !NO_TITLE.test(t)).slice(0, MAX_TITLES);
+  return { ...(entry !== undefined ? { entry } : earlier?.entry !== undefined ? { entry: earlier.entry } : {}), ...(titles.length > 0 ? { titles } : {}) };
+}
+
+/** An empty chat is on screen: a message box, and at most a greeting. A window that shows no text at all is no proof of that. */
+export function emptyChat(nodes: UiaNode[]): boolean {
+  const box = findInput(nodes)?.node;
+  return box !== undefined && norm(box.value ?? "") === "" && contentLines(nodes).length > 0 && !conversation(nodes);
 }
 
 /**
@@ -141,6 +169,29 @@ export async function ensureHarnessChat(
       await settle();
       return { state: "reopened" };
     }
+    // The app gave the chat a name of its own: found by its entry's fixed id, else by that name. A name can be another chat's
+    // too, so it counts only when the chat's marker shows.
+    const byId = memory.entry === undefined ? [] : snap.nodes.filter((n) => n.enabled && n.type === memory.entry!.type && n.automationId === memory.entry!.automationId).map((n) => ({ type: n.type, automationId: n.automationId, name: "", nth: 0 }));
+    const byName = snap.nodes.filter((n) => n.enabled && TITLED.has(n.type) && (memory.titles ?? []).includes(norm(n.name))).slice(0, MAX_TITLES).map((n, i, all) => ({ type: n.type, automationId: n.automationId, name: norm(n.name), nth: all.slice(0, i).filter((o) => o.type === n.type && o.automationId === n.automationId && norm(o.name) === norm(n.name)).length }));
+    for (const want of [...byId, ...byName]) {
+      const node = snap.nodes.filter((n) => n.enabled && n.type === want.type && n.automationId === want.automationId && (want.name === "" || norm(n.name) === want.name))[want.nth];
+      if (node === undefined) continue;
+      if (!(await driver.invoke(win, snap.seq, node.id, { background: true }).then(() => true, () => false))) continue;
+      // Its text can come in after the chat itself.
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        snap = await driver.snapshot(win);
+        if (isOpen(snap.nodes, memory)) return { state: "reopened" };
+      }
+      // Made for an earlier prompt that never got into it: still empty, and still this app's own.
+      if (want.name === "" && findInput(snap.nodes) !== null && !conversation(snap.nodes)) return { state: "reopened" };
+    }
+  }
+  // The app stands on an empty chat already: another one would only leave this one behind.
+  if (emptyChat(snap.nodes) && !perProject(snap.nodes)) {
+    await settle();
+    snap = await driver.snapshot(win);
+    if (emptyChat(snap.nodes)) return { state: "new" };
   }
   const hint = opts.newChatHint;
   let control = newChatControl(snap.nodes, { hint, folder: opts.folder });

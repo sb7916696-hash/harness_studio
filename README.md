@@ -175,6 +175,10 @@ OpenCode and so on) has its own switch: on, the router may send it prompts on yo
 Everything starts off on a new installation, and the list opens by itself when apps are found. Later: **Choose apps** in the
 model list, or Settings > Routing > Apps.
 
+**One chat per project.** In each desktop app the harness keeps one chat (or session) for each of your projects and goes back to it
+every time; it makes a new one only when that chat is gone, full or stuck. Apps that need a folder get one under
+`~/.harness/session-folder`, never a project you have open there.
+
 The Claude desktop app is used in its normal chat only, never in Code or Cowork. It is left alone while you are in it, and never
 closed or restarted. Anthropic's consumer terms limit automated use of that app; Claude Code's command line or an API key is the
 way they provide for that.
