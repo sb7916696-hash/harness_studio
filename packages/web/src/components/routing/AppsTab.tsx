@@ -6,6 +6,7 @@ import { askConfirm } from "../../lib/confirm";
 import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
+import { AppUsePanel } from "../AppUse";
 import { DesktopPanel } from "./DesktopPanel";
 
 type ScannedApp = RouterView["scan"]["apps"][number];
@@ -335,6 +336,7 @@ export function LevelControl({ modelKey, modelId, level, basis, score }: { model
 export function AppsTab({ view, onScan, onChanged }: { view: RouterView; onScan: () => void; onChanged: () => void }) {
   return (
     <div className="flex flex-col gap-3">
+      <AppUsePanel />
       <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={onChanged} onScan={onScan} />
       <DesktopPanel />
     </div>

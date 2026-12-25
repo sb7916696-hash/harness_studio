@@ -26,6 +26,7 @@ export function ModelPicker() {
   const open = useApp((s) => s.modelPickerOpen);
   const setOpen = useApp((s) => s.setModelPickerOpen);
   const refreshProviders = useApp((s) => s.refreshProviders);
+  const setAppUseOpen = useApp((s) => s.setAppUseOpen);
   const providers = useApp((s) => s.providers);
   const providersLoaded = useApp((s) => s.providersLoaded);
   const providersLoading = useApp((s) => s.providersLoading);
@@ -184,7 +185,17 @@ export function ModelPicker() {
                 >
                   {provider.status === "unconfigured" ? "no key" : provider.status === "offline" ? "not running" : provider.status}
                 </Badge>
-                <span className="ml-auto font-mono text-[10px] text-faint">{provider.id}</span>
+                {provider.id === "router" ? (
+                  <button
+                    type="button"
+                    className="ml-auto h-5 rounded-sm border border-line px-1.5 text-[10px] text-muted hover:border-line-strong hover:text-fg"
+                    onClick={() => { setOpen(false); setAppUseOpen(true); }}
+                    title="Claude Code, Claude, ChatGPT and every other AI app on this computer: switch on the ones it may use"
+                    data-testid="router-choose-apps"
+                  >
+                    Choose apps
+                  </button>
+                ) : <span className="ml-auto font-mono text-[10px] text-faint">{provider.id}</span>}
               </div>
               <ul className="flex flex-col gap-0.5">
                 {models.map((model) => {

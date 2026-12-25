@@ -100,7 +100,11 @@ async function main() {
   const controls = () => page.evaluate(() => {
     const seen = new Set();
     const out = [];
-    const top = [...document.querySelectorAll('[role="dialog"],[data-testid="settings-drawer"],[role="menu"],[role="listbox"]')].filter((d) => d.getBoundingClientRect().width > 0);
+    const shown = (what) => [...document.querySelectorAll(what)].filter((d) => d.getBoundingClientRect().width > 0);
+    // A modal dialog covers everything behind it, the settings too: those buttons are pressed when it is closed.
+    const layer = (d) => (d === null ? 0 : Math.max(Number(getComputedStyle(d).zIndex) || 0, layer(d.parentElement)));
+    const modal = shown('[aria-modal="true"]').sort((a, b) => layer(a) - layer(b)).at(-1);
+    const top = [...(modal !== undefined ? [modal] : shown('[role="dialog"],[data-testid="settings-drawer"]')), ...shown('[role="menu"],[role="listbox"]')];
     for (const el of document.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="switch"],[role="option"],summary,a[href],input[type="checkbox"],input[type="radio"],select')) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0 || el.disabled || el.getAttribute("aria-disabled") === "true" || getComputedStyle(el).visibility === "hidden") continue;

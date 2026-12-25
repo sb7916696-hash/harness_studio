@@ -46,7 +46,7 @@ const state = {
   platform: { ok: true },
   consent: true,
   // The text the server sends today (routes/router.ts desktopView).
-  consentText: "On by default and nothing asks you: Harness-Studio may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
+  consentText: "The general switch for windows. While it is on, Harness-Studio may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
   apps: [
     app("chatgpt", "ChatGPT Desktop", "ungranted", { statusText: TEXT.ungranted }),
     app("gemini-app", "Gemini (desktop)", "granted", { statusText: TEXT.granted }),
@@ -66,10 +66,11 @@ async function main() {
   fs.mkdirSync(home);
   fs.mkdirSync(workspace);
   fs.mkdirSync(shots, { recursive: true });
-  const { app: server } = buildApp({
+  const { app: server, ctx } = buildApp({
     workspaceRoot: workspace, host: "127.0.0.1", port: PORT, version: VERSION, userHome: home, dataDir: home,
     dbPath: path.join(home, "h.db"), vault: new Vault({ dataDir: home, keyring: new MemorySecretStore() }), uiDir, log: () => undefined,
   });
+  ctx.routerSettings.setBrainProvider("mock");
   await server.listen({ host: "127.0.0.1", port: PORT });
 
   const browser = await chromium.launch();
@@ -131,8 +132,8 @@ async function main() {
     await id("desktop-app-copilot").waitFor();
 
     // the warning and the consent text, in plain words
-    check(/allowed by default/.test(await text(id("desktop-warning"))) && /type into it/.test(await text(id("desktop-warning"))) && /never drives a terminal, a browser/.test(await text(id("desktop-warning"))), "the warning is missing");
-    check(/On by default and nothing asks you/.test(await text(id("desktop-consent-text"))) && /type one short test message into each/.test(await text(id("desktop-consent-text"))), "the consent text is missing");
+    check(/of an app you switched on/.test(await text(id("desktop-warning"))) && /type into it/.test(await text(id("desktop-warning"))) && /never drives a terminal, a browser/.test(await text(id("desktop-warning"))), "the warning is missing");
+    check(/The general switch for windows/.test(await text(id("desktop-consent-text"))) && /type one short test message into each/.test(await text(id("desktop-consent-text"))), "the consent text is missing");
     check(await id("desktop-consent").isChecked(), "the consent starts on");
 
     // each state renders its text

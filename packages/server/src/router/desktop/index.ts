@@ -93,6 +93,26 @@ async function startBehind(driver: DesktopDriver, file: string, why: string, env
   return started;
 }
 
+/**
+ * Opens an app that is the user's own (registry `chatOnly`) the way its icon does. Nothing is remembered about it, so nothing closes it
+ * later. Its windows, which can belong to a copy that was already running, go below the one the user is in.
+ */
+export async function openUsersApp(driver: DesktopDriver, file: string, start: typeof spawn = spawn, opts: { pollMs?: number; waitMs?: number } = {}): Promise<{ ok: boolean; status: "launched" | "FAILED"; reason: string }> {
+  const before = await driver.foregroundInfo().catch(() => null);
+  const started = startForUia(file, "it is used in its normal chat only", start);
+  if (started.ok && appsHidden() && driver.hideWindows !== undefined) {
+    const deadline = Date.now() + (opts.waitMs ?? 20_000);
+    for (let seen = 0; seen < 4 && Date.now() < deadline; ) {
+      await new Promise<void>((resolve) => setTimeout(resolve, opts.pollMs ?? 400));
+      const pids = [...new Set((await driver.listWindows({ exe: path.basename(file) }).catch(() => [])).filter((w) => w.visible).map((w) => w.pid))];
+      if (pids.length === 0) continue;
+      seen++;
+      await driver.hideWindows(pids, before?.hwnd, { behind: true }).catch(() => undefined);
+    }
+  }
+  return { ok: started.ok, status: started.status, reason: started.reason };
+}
+
 /** How often an app kept open out of sight is looked at: whether the user has opened it, and what it has started. */
 const OWN_LOOK_MS = 5_000;
 
@@ -243,6 +263,11 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
     ...(w.driver === undefined ? { launcher: async (app) => {
       if (app.path == null) return { ok: false, status: "NO_PATH", reason: "the program's path is unknown; scan the system first" };
       if (!fs.existsSync(app.path)) return { ok: false, status: "NO_PATH", reason: "its program is no longer at " + app.path + " (moved or removed); scan the system again" };
+      // The user's own app (a chat among other work): opened as its icon does, below the other windows, and never closed, restarted or
+      // given a debugging port. One that is already running only shows its window again.
+      if (app.desktop.chatOnly !== undefined) {
+        return openUsersApp(driver, app.path);
+      }
       const lean = leanDesktopEnv(APP_REGISTRY.find((a) => a.id === app.id)?.cli);
       // What the install folder says decides how a debuggable instance is started (flag for Electron/Chromium, the environment variable for a pure WebView2 host),
       // and an app whose folder shows a non-Chromium framework is not relaunched at all: a DevTools port would never open.

@@ -124,7 +124,7 @@ function AutoConnectSwitch() {
         <input type="checkbox" className="mt-0.5" checked={state.autoConnect && !state.envOff} disabled={saving || state.envOff} onChange={(e) => set(e.target.checked)} data-testid="auto-connect-toggle" />
         <span>
           Connect apps automatically
-          <span className="block text-[10px] leading-4 text-muted">On by default. Harness-Studio connects your coding agents by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
+          <span className="block text-[10px] leading-4 text-muted">Harness-Studio connects the coding agents you switched on (Apps) by itself (one small test prompt each, on that agent's own quota), adds itself to apps that work over MCP, and opens an installed desktop app when a prompt needs it. Off: only agents you allow with Test connection get a prompt, and no app is opened for you.</span>
           {state.envOff && <span className="block text-[10px] leading-4 text-fg" data-testid="auto-connect-env">Off for this run: Harness-Studio was started with HARNESS_AUTO_CONNECT=0.</span>}
         </span>
       </label>
@@ -185,7 +185,7 @@ export function AutopilotTab() {
           />
           <span>
             Allow desktop control
-            <span className="block text-[10px] leading-4 text-muted">On by default, nothing asks you. Harness-Studio may drive my desktop apps (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs Harness-Studio. Turn it off and it stays off.</span>
+            <span className="block text-[10px] leading-4 text-muted">Harness-Studio may drive the desktop apps you switched on (Apps) (Electron DevTools, else UI Automation) and type a short test message into them. Never a terminal, a browser or the app that runs Harness-Studio. Turn it off and it stays off.</span>
           </span>
         </label>
         <label className="flex items-start gap-1.5 text-[11px] text-fg">

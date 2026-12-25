@@ -335,7 +335,7 @@ async function main(): Promise<void> {
     autopilotFor(ctx)?.schedule(agentsRead);
     // Agents that can only work as MCP workers (Freebuff) get Harness-Studio in their MCP settings,
     // merged in with a backup of the file, so they can pull tasks as soon as they are opened.
-    for (const m of automaticConnections(ctx.routerSettings) ? MCP_APPS.filter((a) => a.present !== undefined && a.present() && !mcpAppConnected(a)) : []) {
+    for (const m of automaticConnections(ctx.routerSettings) ? MCP_APPS.filter((a) => (ctx.routerSettings.mayUse("cli", a.id) || ctx.routerSettings.mayUse("window", a.id)) && a.present !== undefined && a.present() && !mcpAppConnected(a)) : []) {
       try {
         console.log("Harness-Studio added itself to " + m.name + "'s MCP settings: " + connectMcpApp(m, bridgeEntry(options.port)));
       } catch (e) {

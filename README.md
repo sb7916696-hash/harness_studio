@@ -170,6 +170,15 @@ Desktop apps work over MCP: add Harness-Studio to Claude Desktop (one click) or 
 provider to "desktop app (MCP)", and ask the app to work on Harness-Studio's tasks. The app takes
 subagent tasks, does them with the model you picked in the app, and hands back the answer.
 
+**You choose the apps.** Every AI command line and desktop app found on the computer (Claude Code, Claude, ChatGPT, Gemini,
+OpenCode and so on) has its own switch: on, the router may send it prompts on your own account there; off, it is never used.
+Everything starts off on a new installation, and the list opens by itself when apps are found. Later: **Choose apps** in the
+model list, or Settings > Routing > Apps.
+
+The Claude desktop app is used in its normal chat only, never in Code or Cowork. It is left alone while you are in it, and never
+closed or restarted. Anthropic's consumer terms limit automated use of that app; Claude Code's command line or an API key is the
+way they provide for that.
+
 ## Subagents, teams and parallel work
 
 The agent can split work instead of doing everything in one thread:

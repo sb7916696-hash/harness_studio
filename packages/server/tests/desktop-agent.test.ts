@@ -284,14 +284,14 @@ describe("safety rules", () => {
     expect(next.at(-1)).toMatchObject({ type: "finish" });
   }, 60_000);
 
-  it("refuses terminals, the host chain, Claude Desktop, and says unsupported on another platform", async () => {
+  it("refuses terminals, the host chain, a program called Claude that is not the registry's own chat app, and says unsupported on another platform", async () => {
     const fake = new FakeChat();
     const terminal = [{ id: "term", name: "Terminal", exe: "WindowsTerminal.exe", installed: true, running: true, desktop: {} }];
     const t = managerFor(fake, { allowed: new Set(["term"]), apps: terminal });
     expect((await t.manager.connect("term")).reason).toMatch(/terminal, a browser/);
     const claude = [{ id: "claude", name: "Claude Desktop", exe: "claude.exe", installed: true, running: true, desktop: {} }];
     const c = managerFor(fake, { allowed: new Set(["claude"]), apps: claude });
-    expect((await c.manager.connect("claude")).reason).toMatch(/hosts Claude Code/);
+    expect((await c.manager.connect("claude")).reason).toMatch(/^refused: .*claude\.exe/);
     const chain = managerFor(fake, { allowed: new Set(["fakechat"]), hostChain: async () => [{ pid: 9001, exe: "fakechat.exe" }] });
     expect((await chain.manager.connect("fakechat")).reason).toMatch(/process chain that runs Harness-Studio/);
     expect(fake.sent).toEqual([]);

@@ -14,13 +14,13 @@ const ALL: SetupChoices = { findApps: true, connectApps: true, desktopApps: true
 
 const ASKED: Array<{ key: keyof SetupChoices; icon: IconName; title: string; text: string; needs?: "findApps" }> = [
   { key: "findApps", icon: "search", title: "Find AI apps on this computer", text: "Looks through the installed programs for AI apps and coding agents and reads which models they offer. The list stays on this computer." },
-  { key: "connectApps", icon: "plug", title: "Connect the apps it finds", text: "Sends each one a short test prompt, using your own account and quota there, and then uses it for your work.", needs: "findApps" },
+  { key: "connectApps", icon: "plug", title: "Connect the apps it finds", text: "You choose which of them: each one you switch on gets a short test prompt, using your own account and quota there, and is then used for your work.", needs: "findApps" },
   { key: "desktopApps", icon: "square", title: "Use AI desktop apps through their windows", text: "Types prompts into apps such as ChatGPT or Gemini and reads the answers. It never uses terminals, browsers or other programs this way.", needs: "findApps" },
   { key: "agentsEdit", icon: "edit", title: "Let coding agents change files themselves", text: "Some agents (Crush and Freebuff, for example) only work this way and cannot be used without it. Harness-Studio saves a copy of the files first and shows you every change after.", needs: "findApps" },
   { key: "screenControl", icon: "target", title: "Let the agent use the screen, mouse and keyboard", text: "Only when a task needs it, and it asks before each kind of action. Pictures of the screen go to the model you use." },
 ];
 
-function Switch({ on, disabled, label, onChange, testId }: { on: boolean; disabled: boolean; label: string; onChange: (on: boolean) => void; testId: string }) {
+export function Switch({ on, disabled, label, onChange, testId }: { on: boolean; disabled: boolean; label: string; onChange: (on: boolean) => void; testId: string }) {
   return (
     <button
       type="button"

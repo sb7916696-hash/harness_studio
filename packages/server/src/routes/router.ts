@@ -4,6 +4,7 @@
  * thinking level and benchmark file, and the endpoints Harness-Studio's MCP bridge calls for agents
  * that work as MCP workers.
  */
+import { keepWhatWasUsed, registerAppUseRoutes, type ScanSource } from "../router/app-use.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,6 +105,9 @@ function saveScanCache(dataDir: string, apps: DiscoveredApp[], agents: FoundCliA
   }
 }
 
+/** What the last scan found, for the list of apps that may be used. */
+const scanSource: ScanSource = { finished: () => scan.finishedAt !== null && !scan.running, agents: () => scan.agents };
+
 /** Finds the CLI agents on this machine and how each can be reached. Runs at start (reusing a fresh saved scan) and when asked. */
 let scanning: Promise<void> = Promise.resolve();
 export function startScan(ctx: Omit<ServerContext, "app">, opts: { force?: boolean } = {}): Promise<void> {
@@ -170,6 +174,7 @@ export function prepareAgents(ctx: Omit<ServerContext, "app">, onStep: (step: st
   const done = (async () => {
     onStep("finding the CLI agents");
     await startScan(ctx);
+    keepWhatWasUsed(ctx, scanSource);
     onStep("listing each agent's models");
     ctx.modelPool.setBudget({});
     await ctx.modelPool.refresh().catch(() => undefined);
@@ -265,12 +270,13 @@ export function bridgeEntry(port: number): { command: string; args: string[] } {
 
 export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): void {
   setDesktopScanSource(() => scan.apps);
+  registerAppUseRoutes(app, ctx, scanSource);
   // ---- desktop apps: chatbots and desktop agents driven through their windows. Off per app until the user allows it. ----
   // The router decides a model's level from its own tables (benchmarks first, an estimate otherwise): the app only names its models.
   const desktopView = () => ({
     platform: ctx.desktop.driver.supported(),
     consent: ctx.desktop.consent,
-    consentText: "On by default and nothing asks you: Harness-Studio may drive your desktop chatbots (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and it stays off; each app can also be switched off on its own.",
+    consentText: "The general switch for windows. While it is on, Harness-Studio may type into the windows of the apps you switched on (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and none is used, whatever its own switch says.",
     apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) } })),
   });
   const desktopApp = (request: { params: unknown }) => {
@@ -639,6 +645,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.get("/api/router/connections/consent", async (_request, reply) => reply.send(ctx.connections.consentList()));
   app.put("/api/router/connections/consent", async (request, reply) => {
     const { agentId, allowed } = parseBody(z.object({ agentId: z.string().min(1).max(80), allowed: z.boolean() }), request.body);
+    ctx.routerSettings.setAgentUse(agentId, allowed);
     ctx.connections.setConsent(agentId, allowed);
     return reply.send(ctx.connections.consentList());
   });

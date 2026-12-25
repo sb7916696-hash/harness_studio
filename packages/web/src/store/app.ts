@@ -252,6 +252,9 @@ interface AppState {
   routerKeyDialogOpen: boolean;
   /** The first-start page: "first" when it still has to be answered, "review" when opened from Settings. */
   setupOpen: "first" | "review" | null;
+  /** The list of apps the harness may use, opened by the user. */
+  appUseOpen: boolean;
+  setAppUseOpen: (open: boolean) => void;
   setSetupOpen: (open: "first" | "review" | null) => void;
   setRouterKeyDialogOpen: (open: boolean) => void;
   /** The service whose authorization step is open. */
@@ -298,6 +301,7 @@ export const useApp = create<AppState>()((set, get) => ({
   routerKeyDialogOpen: false,
   connecting: null,
   setupOpen: null,
+  appUseOpen: false,
   routerLocked: false,
   workPanel: null,
   toast: null,
@@ -563,6 +567,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setRouterKeyDialogOpen: (open) => set({ routerKeyDialogOpen: open }),
   setConnecting: (target) => set({ connecting: target }),
   setSetupOpen: (open) => set({ setupOpen: open }),
+  setAppUseOpen: (open) => set({ appUseOpen: open }),
   setRouterLocked: (locked) => set({ routerLocked: locked }),
 
   toastNow(text, tone = "info") {

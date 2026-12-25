@@ -71,6 +71,7 @@ export class DesktopOperator {
     if (SYSTEM_PROGRAM.test(program) && !(program.toLowerCase() === "applicationframehost" && !TITLED.test(w.title.trim()))) return program + " changes the computer itself";
     const app = this.appOf(w);
     if (app !== undefined && !this.manager.allowed(app)) return app + " is switched off by the user";
+    if (app !== undefined && this.manager.chatOnly(app) !== undefined) return app + " also holds the user's own work, so only its chat is used: ask it a question instead";
     return this.manager.assertDrivable(app ?? "window:" + w.hwnd, w.exePath, [w]).then(() => null, (e: Error) => e.message.replace(/^refused: /, ""));
   }
 

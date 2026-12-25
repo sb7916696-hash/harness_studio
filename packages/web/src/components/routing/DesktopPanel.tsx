@@ -8,7 +8,6 @@ import { BUTTON } from "./shared";
 
 const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"> = {
   unsupported: "neutral",
-  "off-limits": "neutral",
   "not-installed": "neutral",
   ungranted: "neutral",
   granted: "warn",
@@ -21,7 +20,6 @@ const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"
 };
 const LABEL: Record<DesktopState, string> = {
   unsupported: "unsupported on this platform",
-  "off-limits": "through MCP only",
   "not-installed": "not installed",
   ungranted: "switched off",
   granted: "allowed, not connected",
@@ -50,7 +48,7 @@ export function DesktopPanel() {
     <section className="flex flex-col gap-1" data-testid="desktop-panel">
       <h3 className="text-[12px] text-fg">Chatbots and desktop apps</h3>
       <p className="text-[11px] leading-4 text-muted" data-testid="desktop-warning">
-        Desktop control is allowed by default: Harness-Studio may drive an app's window and type into it, only when you press Connect, when a prompt is routed to that app, or when you press Run now in Autopilot. You can switch one app, or all desktop control, off. It never drives
+        Harness-Studio may drive the window of an app you switched on and type into it, only when you press Connect, when a prompt is routed to that app, or when you press Run now in Autopilot. You can switch one app, or all desktop control, off. It never drives
         a terminal, a browser or the app that runs Harness-Studio. Whatever the app writes is treated as untrusted text: Harness-Studio runs only its own commands, through its own permissions.
       </p>
       {unsupported && <div className="text-[11px] text-fg" data-testid="desktop-unsupported">Unsupported on this platform: {view.platform.reason}</div>}
@@ -81,10 +79,10 @@ function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: bo
         <Badge tone={TONE[app.state]}>{LABEL[app.state]}</Badge>
         {app.running && <Badge tone="ok">running</Badge>}
         <label className="ml-auto flex items-center gap-1 text-[11px] text-muted">
-          <input type="checkbox" checked={app.allowed} disabled={disabled || app.state === "not-installed" || app.state === "off-limits"} onChange={(e) => act(api.setDesktopAllowed(app.id, e.target.checked))} data-testid={"desktop-allow-" + app.id} aria-label={"Allow " + app.name} />
+          <input type="checkbox" checked={app.allowed} disabled={disabled || app.state === "not-installed"} onChange={(e) => act(api.setDesktopAllowed(app.id, e.target.checked))} data-testid={"desktop-allow-" + app.id} aria-label={"Allow " + app.name} />
           Allow
         </label>
-        <button type="button" className={BUTTON} disabled={!app.allowed || working || disabled || app.state === "off-limits"} onClick={() => act(api.connectDesktop(app.id))} data-testid={"desktop-connect-" + app.id} title="Brings the app to the front and sends one harmless test message">
+        <button type="button" className={BUTTON} disabled={!app.allowed || working || disabled} onClick={() => act(api.connectDesktop(app.id))} data-testid={"desktop-connect-" + app.id} title="Brings the app to the front and sends one harmless test message">
           {app.state === "calibrating" ? "Connecting…" : "Connect"}
         </button>
         <button type="button" className={BUTTON} disabled={!working} onClick={() => act(api.stopDesktop(app.id))} data-testid={"desktop-stop-" + app.id}>Stop</button>

@@ -6,10 +6,12 @@
  * Safety, all enforced here and in the driver (docs/engineering/DESKTOP_AGENTS.md):
  *  - desktop control is ALLOWED BY DEFAULT (owner decision: nobody is asked); the user can switch it off (Routing > Autopilot) or switch one app off, and then nothing is driven; it is only driven by Connect, a routed prompt that picked it, or the autopilot's connect step;
  *  - never at start-up, never from the CLI connection ladder (this module has no timers and starts nothing by itself);
- *  - the app that hosts Harness-Studio (its own process ancestors), Claude Desktop, terminals and browsers are refused;
+ *  - the app that hosts Harness-Studio (its own process ancestors), terminals and browsers are refused;
+ *  - an app that holds more than a chat (registry `chatOnly`, Claude Desktop) is used in its normal chat only, and only after the user switched it on;
  *  - one run at a time over the whole screen (there is one foreground window), a stop control, hard timeouts;
  *  - what the app writes is untrusted data.
  */
+import { assertInChat, enterChat, leaveChat, type ChatOnly } from "./chat-only.js";
 import { chooseMode, type Pick } from "./mode-choice.js";
 import { listProcesses } from "./cdp-launch.js";import { isCdpWindow } from "./cdp-driver.js";
 import { appsHidden } from "./hidden-launch.js";
@@ -24,7 +26,7 @@ import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/provide
 import { followUpPrompt, lostItsStart, parseReply, textModePrompt } from "../cli-text.js";
 import type { AppModel } from "../control.js";
 import { calibrate, converse, DesktopRunError, isStartScreen, readyWindow, type CalibrationResult, type Learned, type Stage, type Timing } from "./calibrate.js";
-import { DesktopDriverError, type DesktopDriver, type DesktopWindow } from "./driver.js";
+import { DesktopDriverError, type DesktopDriver, type WindowSnapshot, type DesktopWindow } from "./driver.js";
 import { norm, chooseWindow, contentLines, findInput, withoutEchoedCalls, looksBusy } from "./heuristics.js";
 import { humanLikeAsk, type HumanLikeFailure, type HumanLikeMode, type HumanLikeResult } from "./human-like.js";
 import { makeAltReader } from "./reply-readers.js";
@@ -44,6 +46,10 @@ export interface RegistryDesktop {
   newChatShortcut?: string;
   /** The program's UI framework when a person or a real-install check knows it (cookbook names: electron, webview2, qt, wpf, java, flutter ...). It wins over what the install folder's file names suggest (router/desktop/knowledge.ts). */
   framework?: string;
+  /** The app holds more than a chat: only its normal chat is used, and it is never closed or restarted (router/desktop/chat-only.ts). */
+  chatOnly?: ChatOnly;
+  /** Off until the user switches this app on by itself; the text says what that means. */
+  askFirst?: string;
   /** What the app can do by itself, as data: never assumed. */
   capabilities?: Partial<{ files: boolean; terminal: boolean; web: boolean; images: boolean; structuredTools: boolean; maxInputChars: number | null; persistentChat: boolean }>;
 }
@@ -63,7 +69,7 @@ export interface DesktopAppInfo {
 /** How a desktop app is reached: the ease ranking's two desktop ways (router/connection-ease.ts). */
 export type DesktopWayName = "electron-cdp" | "uia";
 
-export type DesktopState = "unsupported" | "off-limits" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
+export type DesktopState = "unsupported" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
 
 export interface DesktopAppView {
   id: string;
@@ -105,8 +111,7 @@ export function desktopConnectability(state: DesktopState, inspection: DesktopIn
 
 export const GRANT_TEXT = "Types your prompt into the app, out of sight, and reads its answer from the app's window.";
 
-/** Never driven: they host or contain Harness-Studio, or they are where the user types commands and browses. */
-const HOST_APP_IDS = new Set(["claude"]);
+/** Never driven: they are where the user types commands and browses, or they hold code, passwords or mail. */
 const DENIED_EXES = new Set([
   // terminals, shells, remote shells
   "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "wt", "conhost", "openconsole", "bash", "mintty", "wsl", "wslhost", "alacritty", "wezterm-gui", "ssh", "putty", "winscp",
@@ -119,7 +124,7 @@ const DENIED_EXES = new Set([
   // password managers and mail
   "1password", "keepass", "keepassxc", "bitwarden", "lastpass", "dashlane", "outlook", "olk", "hxoutlook", "thunderbird",
 ]);
-/** Claude in any spelling (claude, claude-code, Claude Desktop, AnthropicClaude): it can host Harness-Studio. */
+/** Claude in any spelling (claude, claude-code, Claude Desktop, AnthropicClaude) can host Harness-Studio: only the registry's own entry, switched on by the user, is driven. */
 const DENIED_PATTERN = /^(anthropic)?claude([-_ .]|$)/;
 const baseName = (exe: string) => exe.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
 /** How often a running desktop job looks whether the user has switched desktop control (or the app) off meanwhile. */
@@ -129,14 +134,22 @@ const OFF_SWITCH_POLL_MS = 100;
  * The driver with one more refusal: a window that shows a password field (a sign-in, a password manager, a key form) is left alone, so
  * the snapshot never reaches anything that would type. Programs a test explicitly allows (`unsafeAllowExes`) are exempt.
  */
-function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string>): DesktopDriver {
+function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string>, check: (win: DesktopWindow, snap: WindowSnapshot) => void, heldNow: (win: DesktopWindow) => boolean): DesktopDriver {
   return new Proxy(driver, {
     get(target, prop) {
       if (prop === "snapshot") {
         return async (...args: Parameters<DesktopDriver["snapshot"]>) => {
           const snap = await target.snapshot(...args);
           if (snap.passwordField === true && !exempt.has(baseName(args[0].exePath))) throw new DesktopRunError("REFUSED", "refused: the window of " + args[0].exePath.replace(/^.*[\\/]/, "") + " shows a password field; Harness-Studio does not type into such a window");
+          check(args[0], snap);
           return snap;
+        };
+      }
+      // A key goes to whatever has the focus, so the window is looked at right before it (a control pressed by id needs a fresh look anyway).
+      if (prop === "press") {
+        return async (...args: Parameters<DesktopDriver["press"]>) => {
+          if (heldNow(args[0])) check(args[0], await target.snapshot(args[0]));
+          return target.press(...args);
         };
       }
       const value = Reflect.get(target, prop, target) as unknown;
@@ -300,11 +313,16 @@ export class DesktopManager {
   private readonly ways = new Map<string, NonNullable<DesktopAppView["way"]>>();
 
   private readonly o: DesktopManagerOptions;
+  /** Windows being worked in that are used in their normal chat only: every look checks they still show it. */
+  private readonly held = new Map<number, { rule: ChatOnly; name: string }>();
 
   constructor(options: DesktopManagerOptions) {
     // The real driver (it comes with the app assistant), with apps kept in the background: one that raises itself is put back.
     const driver = options.assist !== undefined && appsHidden() ? keepingBehind(options.driver) : options.driver;
-    this.o = { ...options, driver: refusePasswordWindows(driver, new Set((options.unsafeAllowExes ?? []).map(baseName))) };
+    this.o = { ...options, driver: refusePasswordWindows(driver, new Set((options.unsafeAllowExes ?? []).map(baseName)), (win, snap) => {
+      const held = this.held.get(win.hwnd);
+      if (held !== undefined) assertInChat(snap.nodes, held.rule, held.name);
+    }, (win) => this.held.has(win.hwnd)) };
   }
 
   get driver(): DesktopDriver {
@@ -436,9 +454,8 @@ export class DesktopManager {
     const app = this.app(id);
     if (this.o.onDemand?.() !== true || app === undefined || app.installed !== true || !this.allowed(id) || !this.o.driver.supported().ok) return false;
     if (this.o.profiles.get(id) !== null) return false;
-    if (HOST_APP_IDS.has(id)) return false;
     const exe = baseName(app.exe ?? app.desktop.exe ?? "");
-    if (exe !== "" && (DENIED_EXES.has(exe) || DENIED_PATTERN.test(exe)) && !(this.o.unsafeAllowExes ?? []).map(baseName).includes(exe)) return false;
+    if (exe !== "" && this.deniedProgram(id, exe)) return false;
     // A closed app has to be startable.
     if (!app.running && (this.o.launcher === undefined || app.path == null)) return false;
     // One that just failed (signed out, no message box...) is left alone for a while, so prompts don't keep opening it.
@@ -490,7 +507,7 @@ export class DesktopManager {
       if (!l.ok) throw new DesktopRunError("NOT_RUNNING", e.message + " (starting it failed: " + l.reason + ")");
       const found = await this.waitForWindow(id, signal, wasRunning ? ALREADY_RUNNING_WINDOW_MS : undefined).catch((e2: unknown) => {
         // Started for nothing: it is not left running where nobody sees it.
-        if (!wasRunning && l.pid !== undefined) this.o.closeStarted?.(l.pid);
+        if (!wasRunning && l.pid !== undefined && this.chatOnly(id) === undefined) this.o.closeStarted?.(l.pid);
         throw e2;
       });
       const real = await this.pastStartScreen(id, found, signal);
@@ -512,7 +529,8 @@ export class DesktopManager {
   private readonly warm = new Map<string, NodeJS.Timeout>();
 
   private noteStarted(id: string, win: DesktopWindow): void {
-    if (win.pid <= 0) return;
+    // A chat-only app is the user's own even when a prompt opened it: work may have been started in it meanwhile.
+    if (win.pid <= 0 || this.chatOnly(id) !== undefined) return;
     this.startedForUse.set(id, { pid: win.pid });
     // A starter program hands over to a second one and ends: the one with the window is the one to end with the harness.
     this.o.ownPid?.(win.pid, this.app(id)?.path ?? this.app(id)?.exe ?? "");
@@ -570,7 +588,6 @@ export class DesktopManager {
     let state: DesktopState;
     if (!support.ok) state = "unsupported";
     else if (a.installed === false) state = "not-installed";
-    else if (HOST_APP_IDS.has(a.id)) state = "off-limits";
     else if (!allowed) state = "ungranted";
     else if (this.calibrating.has(a.id)) state = "calibrating";
     else if (this.active?.id === a.id) state = "running";
@@ -582,8 +599,7 @@ export class DesktopManager {
     const text: Record<DesktopState, string> = {
       unsupported: "unsupported on this platform" + (!support.ok ? ": " + support.reason : ""),
       "not-installed": "not installed on this computer",
-      "off-limits": "Harness-Studio never types into this window, because it can be the app you run Harness-Studio from. It works the other way round: add Harness-Studio to it with Connect all (MCP) above, and it can take tasks itself.",
-      ungranted: "switched off by you (Allow desktop control, or this app): Harness-Studio will not touch it",
+      ungranted: a.desktop.askFirst !== undefined ? "switched off. When on: " + a.desktop.askFirst : "switched off by you (Allow desktop control, or this app): Harness-Studio will not touch it",
       granted: "allowed, not connected yet: Connect (or the autopilot) tests it with one harmless message",
       calibrating: "connecting: sending one test message…",
       ready: "ready (desktop): the router can use it" + (a.running ? "" : " (start the app first)"),
@@ -702,11 +718,43 @@ export class DesktopManager {
     return this.chainCache;
   }
 
+  /** Programs that are never driven. The one exception is the registry's own chat-only app, which `allowed` says the user switched on. */
+  private deniedProgram(id: string, base: string): boolean {
+    if ((this.o.unsafeAllowExes ?? []).map(baseName).includes(base)) return false;
+    if (DENIED_EXES.has(base)) return true;
+    return DENIED_PATTERN.test(base) && !(this.chatOnly(id) !== undefined && this.allowed(id));
+  }
+
+  /** The rule of an app that is used in its normal chat only, or undefined. */
+  chatOnly(id: string): ChatOnly | undefined {
+    return this.app(id)?.desktop.chatOnly;
+  }
+
+  /**
+   * Work in the app's window. One that is used in its normal chat only is brought there first, looked at on every step while the work
+   * lasts, and put back where the user had it; while the user is in that window nothing is done.
+   */
+  private async inItsChat<T>(id: string, win: DesktopWindow, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    const rule = this.chatOnly(id);
+    if (rule === undefined) return work();
+    const name = this.app(id)?.name ?? id;
+    const front = await this.guard(this.o.driver.foregroundInfo());
+    if (front.hwnd === win.hwnd || front.pid === win.pid) throw new DesktopRunError("IN_USE", "you are using " + name + " right now, so Harness-Studio leaves it alone; nothing was sent (put another window in front and try again)");
+    const from = await enterChat(this.o.driver, win, rule, name, { signal, ...(this.o.timing?.settleMs !== undefined ? { stepMs: this.o.timing.settleMs } : {}) });
+    this.held.set(win.hwnd, { rule, name });
+    try {
+      return await work();
+    } finally {
+      this.held.delete(win.hwnd);
+      const now = await this.o.driver.foregroundInfo().catch(() => null);
+      if (now !== null && now.pid !== win.pid) await leaveChat(this.o.driver, win, rule, from);
+    }
+  }
+
   /** Throws when this program must not be driven. `windows` are the candidates about to be used. */
   async assertDrivable(id: string, exe: string, windows: DesktopWindow[]): Promise<void> {
     const base = baseName(exe);
-    if (HOST_APP_IDS.has(id)) throw new DesktopRunError("REFUSED", "refused: " + id + " hosts Claude Code sessions (it can be a host of Harness-Studio); use its MCP-worker way instead");
-    if ((DENIED_EXES.has(base) || DENIED_PATTERN.test(base)) && !(this.o.unsafeAllowExes ?? []).map(baseName).includes(base)) throw new DesktopRunError("REFUSED", "refused: " + exe + " is a terminal, a browser or the shell, or another program that holds code, passwords, mail or system settings; Harness-Studio never types into those");
+    if (this.deniedProgram(id, base)) throw new DesktopRunError("REFUSED", "refused: " + exe + " is a terminal, a browser or the shell, or another program that holds code, passwords, mail or system settings; Harness-Studio never types into those");
     const chain = await this.chain();
     const pids = new Set(chain.map((c) => c.pid));
     const names = new Set(chain.map((c) => baseName(c.exe)));
@@ -802,7 +850,7 @@ export class DesktopManager {
         const r = await this.guard(this.o.driver.foreground(win));
         if (!r.ok) throw new DesktopRunError("FOREGROUND", "could not bring the window to the front; nothing was done");
       }
-      return work(win, s);
+      return this.inItsChat(id, win, s, () => work(win, s));
     });
   }
 
@@ -873,7 +921,7 @@ export class DesktopManager {
         if (l.ok) {
           const found = await this.exclusive(id, opts.signal, (s) => this.waitForWindow(id, s)).catch(() => null);
           // A prompt's run closes what it started; the explicit Connect keeps it ready (nothing is tracked there).
-          if (opts.trackStarted === true && l.status === "launched") {
+          if (opts.trackStarted === true && l.status === "launched" && this.chatOnly(id) === undefined) {
             const pid = l.pid ?? found?.win.pid ?? 0;
             if (pid > 0) this.startedForUse.set(id, { pid });
           }
@@ -899,7 +947,9 @@ export class DesktopManager {
     const out: Array<{ id: string; name: string; ok: boolean; note: string }> = [];
     for (const a of this.view()) {
       if (opts.signal?.aborted === true || budget <= 0) break;
-      if (!a.allowed || a.state === "off-limits" || a.profile !== null || a.installed === false) continue;
+      if (!a.allowed || a.profile !== null || a.installed === false) continue;
+      // One used in its normal chat only is connected when a prompt needs it, never at start-up.
+      if (this.chatOnly(a.id) !== undefined) continue;
       // A window of the app's program is what "open" means. The registry scan can be a little behind (an app
       // started a moment ago, or one started by a helper), so a "not running" from it is checked once more,
       // and an app with no window is left for a prompt to open.
@@ -939,6 +989,7 @@ export class DesktopManager {
             const first = await this.windowFor(id);
             const { win, exe } = this.o.onDemand?.() === true ? await this.pastStartScreen(id, first, signal) : first;
             if (opts.trackStarted === true && this.startedForUse.has(id)) this.noteStarted(id, win);
+            return await this.inItsChat(id, win, signal, async () => {
             const assist = this.o.assist;
             if (this.o.onDemand?.() === true && assist !== undefined) {
               await unblockApp(this.o.driver, win, { folder: () => assist.folder(id), ...(assist.choose !== undefined ? { choose: assist.choose } : {}), ...(assist.loadMs !== undefined ? { loadMs: assist.loadMs } : {}), ...(assist.settleMs !== undefined ? { settleMs: assist.settleMs } : {}), native: (this.o.driver as { uia?: DesktopDriver }).uia ?? this.o.driver, signal, onStep: (detail) => opts.onStage?.({ stage: "app assistant", ok: true, detail, ms: 0 }) }).catch(() => false);
@@ -977,6 +1028,7 @@ export class DesktopManager {
             // Which folder the chat was made in, so a chat of another folder is not continued later.
             if (this.worksOnFiles(id) && folder !== null && done.profile?.chat !== undefined) done.profile.chat = { ...done.profile.chat, folder };
             return done;
+            });
           } catch (e) {
             const code = e instanceof DesktopRunError ? e.code : "ERROR";
             return fail(code === "NOT_RUNNING" ? "not-running" : code === "STOPPED" ? "stopped" : "failed", (e as Error).message);
@@ -1021,8 +1073,10 @@ export class DesktopManager {
     try {
       result = await this.exclusive(id, signal, async (s) => {
         const found = await this.openWindow(id, s);
+        return this.inItsChat(id, found.win, s, async () => {
         await this.keepOwnProject(id, found.win, this.o.assist?.folder(id) ?? null, s, () => undefined);
         return humanLikeAsk(this.o.driver, found.win, prompt, { signal: s, unseen: this.keptBehind(found.win), assertDrivable: (w) => this.assertDrivable(id, found.exe, [w]), ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}) });
+        });
       });
     } catch (e) {
       const code = e instanceof DesktopRunError ? e.code : "ERROR";
@@ -1131,6 +1185,7 @@ export class DesktopManager {
       const work = this.exclusive(id, signal, async (s) => {
         // A connected app the user has closed is started again.
         const { win } = this.o.onDemand?.() === true ? await this.openWindow(id, s) : await this.windowFor(id);
+        return this.inItsChat(id, win, s, async () => {
         const ownChat = this.o.onDemand?.() === true;
         const shortcut = profile.newChatShortcut ?? this.app(id)?.desktop.newChatShortcut ?? null;
         let marker = profile.chat?.marker ?? null;
@@ -1205,7 +1260,7 @@ export class DesktopManager {
         }
         // An app with a mode switch by its message box: the local model picks the mode for this request.
         const pick = this.o.assist?.pick;
-        if (pick !== undefined) {
+        if (pick !== undefined && this.chatOnly(id) === undefined) {
           const mode = await chooseMode(this.o.driver, win, asked, pick).catch(() => null);
           if (mode !== null) progress.push("mode " + mode);
         }
@@ -1321,6 +1376,7 @@ export class DesktopManager {
         // What worked this time is kept (a send way that changed, a new quiet period, the chat to come back to).
         this.o.profiles.update(id, { insert: learned.insert, send: learned.send, quietMs: learned.quietMs, verifiedAt: Date.now(), ...(win.version !== "" ? { appVersion: win.version } : {}), ...(ownChat && marker !== null ? { chat: { ...chatMemory(marker), ...(this.worksOnFiles(id) && folder !== null ? { folder } : {}) } } : {}) });
         return answeredModel !== null ? withoutSwitchNotice(learned.reply) : learned.reply;
+        });
       }, (line) => progress.push(line));
       const started = Date.now();
       yield* relay(work, progress, name, () => "working (" + Math.round((Date.now() - started) / 1000) + " s)");

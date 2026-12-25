@@ -46,7 +46,7 @@ import { runHeadless, type Runner } from "./transports.js";
 import { findWslCli, profileKey, realDeps, targetKey, validateUserCommand, type Target } from "../connectors/index.js";
 import { discoverUnknown, explainPlan, notRunnable, recordProof, registerAgentDef, type UnknownCliHooks, type UnknownCliResult } from "./connector-bridge.js";
 import type { LocalRelay } from "./local-relay.js";
-import { describeTestSpend, notTestedNote, type ProbeConsent } from "./probe-consent.js";
+import { describeTestSpend, notTestedNote, type ProbeConsent, type ProbeVerdict } from "./probe-consent.js";
 
 /**
  * Whether an agent reached this way could edit files with its own tools: it has no read-only
@@ -369,6 +369,8 @@ export interface ConnectHooks {
    * other agent stays read-only (help, listings, handshakes) and ends in the state "not tested". Absent: every agent is tried (tests only).
    */
   consent?: ProbeConsent;
+  /** The user's switch per app (app-use.ts); an agent that is off has no way in. */
+  mayUse?: (agentId: string) => boolean;
 }
 
 /** What a connect call knows about an agent. `command` names a program to probe when the table has no definition for it. */
@@ -488,6 +490,11 @@ export class Connections {
     return this.data.agents[agentId]?.state;
   }
 
+  /** Whether a prompt may be sent to this agent, and why (null: nothing decides that here). */
+  promptVerdict(agentId: string): ProbeVerdict | null {
+    return this.hooks.consent?.verdict(agentId) ?? null;
+  }
+
   /** Which agents the user allowed or refused real test prompts for. */
   consentList(): { allowed: string[]; denied: string[] } {
     return this.hooks.consent?.list() ?? { allowed: [], denied: [] };
@@ -527,6 +534,7 @@ export class Connections {
 
   /** The way Harness-Studio proved for an agent in this session, or null while it has none. */
   wayFor(agentId: string): WayOption | null {
+    if (this.hooks.mayUse?.(agentId) === false) return null;
     const c = this.data.agents[agentId];
     return c?.state === "connected" && c.hasUsableQuota ? c.way : null;
   }

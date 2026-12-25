@@ -74,7 +74,12 @@
       ],
       "mcpApp": "claude",
       "cli": "claude-code",
-      "desktop": { "capabilities": { "files": false }, "newChatShortcut": "ctrl+shift+o" }
+      "desktop": {
+        "capabilities": { "files": false },
+        "newChatShortcut": "ctrl+shift+o",
+        "chatOnly": { "chat": ["Claude", "Chat"], "others": ["Code", "Cowork"] },
+        "askFirst": "Works in its normal chat only, never in Code or Cowork, and never closes the app. Uses your Claude account's allowance. Anthropic's consumer terms limit automated use of this app; Claude Code's command line or an API key is the way they provide for that."
+      }
     },
     {
       "id": "chatgpt",

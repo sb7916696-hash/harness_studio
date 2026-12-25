@@ -195,6 +195,23 @@ import type {
 } from "./routing-types";
 
 /** What Harness-Studio may do on this computer (server setup.ts). */
+/** One AI app on this computer and whether the harness may use it (server: router/app-use.ts). */
+export interface AppUseRow {
+  kind: "cli" | "window";
+  id: string;
+  name: string;
+  on: boolean;
+  decided: boolean;
+  running: boolean;
+  note: string;
+}
+export interface AppUseView {
+  scanned: boolean;
+  /** Some apps have not been answered for. */
+  ask: boolean;
+  apps: AppUseRow[];
+}
+
 export interface SetupChoices {
   findApps: boolean;
   connectApps: boolean;
@@ -223,6 +240,8 @@ export const api = {
   workspaceRecent: () => call<WorkspaceRecentResponse>("GET", "/api/workspace/recent"),
   globalHome: () => call<GlobalHomeResponse>("GET", "/api/global-home"),
   router: () => call<RouterView>("GET", "/api/router"),
+  appUse: () => call<AppUseView>("GET", "/api/router/apps"),
+  saveAppUse: (body: { apps?: Array<{ kind: AppUseRow["kind"]; id: string; on: boolean }>; done?: boolean }) => call<AppUseView>("PUT", "/api/router/apps", body),
   saveRouter: (body: RouterPutBody) => call<RouterView>("PUT", "/api/router", body),
   /** Tries a key against the providers it could belong to before anything is saved. Changes nothing. */
   testBrainKey: (key: string, provider?: string) =>

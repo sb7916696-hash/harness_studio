@@ -141,13 +141,15 @@ export function automaticConnections(settings: { readonly autoConnect: boolean }
  * agent, the user's own "yes" and the free-local rule are ProbeConsent's, unchanged.
  */
 export class SwitchedConsent extends ProbeConsent {
-  constructor(file: string | null, private readonly automaticNow: () => boolean, private readonly blocked: RegExp | null | (() => RegExp | null) = null) {
+  constructor(file: string | null, private readonly automaticNow: () => boolean, private readonly blocked: RegExp | null | (() => RegExp | null) = null, private readonly use: Pick<RouterSettings, "mayUse" | "useChoice" | "chosenOverDefaultBlock"> | null = null) {
     super(file, false);
   }
 
   override verdict(agentId: string, opts: { freeLocal?: boolean } = {}): ProbeVerdict {
     // A blocked app (Claude Code) gets no prompt at all, whatever else says.
-    if (isBlocked(typeof this.blocked === "function" ? this.blocked() : this.blocked, agentId)) return { allowed: false, basis: "blocked" };
+    if (this.use?.mayUse("cli", agentId) === false) return { allowed: false, basis: "denied" };
+    if (this.use?.chosenOverDefaultBlock("cli", agentId) !== true && isBlocked(typeof this.blocked === "function" ? this.blocked() : this.blocked, agentId)) return { allowed: false, basis: "blocked" };
+    if (this.use?.useChoice("cli", agentId) === true) return { allowed: true, basis: "user-allowed" };
     const own = super.verdict(agentId, opts);
     return !own.allowed && own.basis === "not-allowed" && this.automaticNow() ? { allowed: true, basis: "automatic" } : own;
   }
@@ -387,12 +389,16 @@ export function createContext(opts: ContextOptions): Omit<ServerContext, "app"> 
     modelPool.blocked = blocked();
   };
   applyBlocked();
+  modelRouter.mayUseAgent = (agentId) => routerSettings.mayUse("cli", agentId);
+  modelRouter.chosenApp = (kind, id) => routerSettings.chosenOverDefaultBlock(kind, id);
+  modelPool.chosenApp = (agentId) => routerSettings.chosenOverDefaultBlock("cli", agentId);
   routerSettings.onBlockedChange = applyBlocked;
-  const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect, blocked);
+  const consent = new SwitchedConsent(testing ? null : path.join(userHome, ".harness", "agent-consent.json"), autoConnect, blocked, routerSettings);
   // The pool's own automatic model tests follow the same permission.
   modelPool.mayAutoTest = (agentId) => consent.mayPrompt(agentId);
   const connections = new Connections(process.env.VITEST !== undefined ? null : path.join(userHome, ".harness", "cli-connections.json"), {
     consent,
+    mayUse: (agentId) => routerSettings.mayUse("cli", agentId),
     // Each agent is proved with its cheapest free model (OpenCode: its own Zen models only).
     probeModel: (agentId) => {
       const models = modelPool.usableModels(agentId, 60).filter((m) => m.access === "free" || m.access === "login");

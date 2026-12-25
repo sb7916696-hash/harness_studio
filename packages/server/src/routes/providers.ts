@@ -257,7 +257,7 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ServerContext)
         const way = ctx.connections.wayFor(id);
         return way !== null && wayMayAct(way) && !ctx.routerSettings.mayActDirectly(id);
       };
-      const agents = ctx.connections.view().filter((c) => c.state === "connected").map((c) => ({ id: c.agentId, name: c.name, ...(mustAsk(c.agentId) ? { note: "Edits files itself: asks for your permission first", needsDirectAccess: c.agentId } : {}) }))
+      const agents = ctx.connections.view().filter((c) => c.state === "connected" && ctx.routerSettings.mayUse("cli", c.agentId)).map((c) => ({ id: c.agentId, name: c.name, ...(mustAsk(c.agentId) ? { note: "Edits files itself: asks for your permission first", needsDirectAccess: c.agentId } : {}) }))
         // The same product's window needs no such permission.
         .filter((a) => a.needsDirectAccess === undefined || !windows.some((w) => w.id === a.id));
       const taken = new Set(agents.map((a) => a.id));

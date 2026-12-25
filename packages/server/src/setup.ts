@@ -74,6 +74,8 @@ export class FirstStart {
     this.router.setHarnessOwnedWrites(!(choices.findApps && choices.agentsEdit));
     // A new user starts with nothing on the never-use list; it is theirs to fill.
     if (first) this.router.setBlockedModels([]);
+    // Nor is any app used before the user says yes to it (router/app-use.ts).
+    if (first) this.router.setAppsAsk(true);
     this.settings.replace("user", { ...this.settings.read("user"), desktopControl: choices.screenControl, setup: { done: true, at: Date.now(), findApps: choices.findApps } });
     for (const tell of this.listeners) tell(this.view().choices);
     return this.view();

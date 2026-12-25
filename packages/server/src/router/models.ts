@@ -495,6 +495,18 @@ export class ModelRouter {
 
   /** Models never to be used (blocked-models.ts); null: none. */
   blocked: RegExp | null = null;
+  /** The user's switch per command line (settings.ts mayUse): one that is off is never used. The desktop manager keeps the one for windows. */
+  mayUseAgent: (agentId: string) => boolean = () => true;
+  /** Apps the user switched on by name although the built-in never-use words cover them (settings.ts chosenOverDefaultBlock). */
+  chosenApp: (kind: "cli" | "window", id: string) => boolean = () => false;
+
+  private isLeftOut(c: ModelCandidate): boolean {
+    if (c.kind === "direct") return isBlocked(this.blocked, c.key, c.label);
+    const kind = c.kind === "desktop-text" ? "window" : "cli";
+    const id = identityOf(c).appId;
+    if (kind === "cli" ? !this.mayUseAgent(id) : this.desktop?.allowed?.(id) === false) return true;
+    return isBlocked(this.blocked, c.key, c.label) && !this.chosenApp(kind, id);
+  }
 
   /** How long a model may give nothing before the next one takes the step (0 switches the limit off). */
   stall: StallLimits = { ...DEFAULT_STALL_LIMITS };
@@ -779,6 +791,10 @@ export class ModelRouter {
     for (const agent of cliAgents) {
       // Only agents Harness-Studio has connected itself: it found a way their help allows and saw it work.
       const way = this.connections?.wayFor(agent.agentId) ?? null;
+      if (!this.mayUseAgent(agent.agentId)) {
+        reject("switched off (Settings > Routing > Apps)", agent.name);
+        continue;
+      }
       if (limits.localOnly) {
         reject("local-only mode is on", agent.name);
         continue;
@@ -867,7 +883,7 @@ export class ModelRouter {
         out.flatMap((c) => {
           if (c.kind !== "cli-text" || c.agentId === undefined) return [];
           if (this.router.restOf(c.key) !== undefined) return [];
-          if (isBlocked(this.blocked, c.key, c.label)) return [];
+          if (this.isLeftOut(c)) return [];
           if (c.meta?.cost === "paid" && !limits.allowPaid) return [];
           return [c.agentId];
         }),
@@ -899,7 +915,7 @@ export class ModelRouter {
     }
     const live = this.withWindows(ordered, level, opts.estimatedTaskMinutes);
     // Models the owner does not want used are never offered, whoever serves them.
-    return [...live, ...rested.sort((a, b) => b.score - a.score)].filter((c) => !isBlocked(this.blocked, c.key, c.label) && (opts.onlyApp === undefined || identityOf(c).appId === opts.onlyApp));
+    return [...live, ...rested.sort((a, b) => b.score - a.score)].filter((c) => !this.isLeftOut(c) && (opts.onlyApp === undefined || identityOf(c).appId === opts.onlyApp));
   }
 
   /**
@@ -1148,7 +1164,7 @@ export class ModelRouter {
         if (state.onlyApp !== undefined) {
           const app = state.onlyApp;
           const rest = this.router.resting().find((r) => r.key.split("/")[0] === app);
-          const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : isBlocked(this.blocked, app) ? "it is on your never-use list" : (this.rejectionOf(app) ?? this.desktop?.view().find((a) => a.id === app)?.lastConnect?.reason ?? "it is not connected right now, or it gave no usable answer");
+          const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : !this.mayUseAgent(app) && this.desktop?.allowed?.(app) !== true ? "it is switched off (Settings > Routing > Apps)" : isBlocked(this.blocked, app) && !this.chosenApp("cli", app) && !this.chosenApp("window", app) ? "it is on your never-use list" : (this.rejectionOf(app) ?? this.desktop?.view().find((a) => a.id === app)?.lastConnect?.reason ?? "it is not connected right now, or it gave no usable answer");
           yield { type: "error", error: { kind: "invalid_request", detail: (this.nameOfApp(app) ?? app) + " can't take this: " + why + ".\n\nYou picked this app yourself, so no other one was asked. Choose Auto to let the router move on, or look at the app under Settings > Routing > Apps." } };
           return;
         }
