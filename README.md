@@ -45,7 +45,7 @@ antivirus or other Windows security setting: Harness-Studio can only be reached 
 | `harness-studio stop` | Ends it. |
 | `harness-studio status` | Says whether it is running, and where. |
 | `harness-studio logs` | Shows the last lines of its log. |
-| `harness-studio update` | Installs the newest version. Your settings and chats stay. |
+| `harness-studio update` | Installs the newest version and opens it. Your settings and chats stay. |
 | `harness-studio uninstall` | Removes it. It asks before it deletes any of your data. |
 
 ### Where things are

@@ -61,9 +61,12 @@ try {
   Check ($LASTEXITCODE -eq 1) 'and it is off'
 
   & $hs --port $Port | Out-Host
+  $env:HARNESS_PORT = "$Port"
   & $hs update | Out-Host
+  $env:HARNESS_PORT = $null
   Check ((& $hs --version) -eq $version -and -not (Test-Path "$app.old") -and -not (Test-Path "$app.new")) 'an update replaces the program'
-  & $hs --port $Port | Out-Host
+  & $hs status | Out-Host
+  Check ($LASTEXITCODE -eq 0) 'and opens the new version by itself'
   $token = @{ Authorization = 'Bearer ' + (Get-Content -Raw "$box\home\.harness\data\api-token").Trim() }
   Check (-not (Invoke-RestMethod "$base/api/setup" -Headers $token).pending) 'and keeps the settings'
 

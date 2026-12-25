@@ -114,7 +114,7 @@ async function update() {
     execFileSync(system("tar.exe"), ["-xf", zip, "-C", work]);
     const fresh = markOf(path.join(work, "Harness-Studio"));
     if (fresh === null) leave("The download is not a Harness-Studio package. Nothing was changed.");
-    if (fresh.version === now && process.env.HARNESS_PACKAGE === undefined) leave(`Version ${now} is the newest.`);
+    if (fresh.version === now && process.env.HARNESS_PACKAGE === undefined) leave(`You already have the newest version, ${now}. Type harness-studio to open it.`);
     for (const left of [next, target + ".old"]) if (fs.existsSync(left)) { if (markOf(left) === null) leave(`${left} is in the way. Nothing was changed.`); fs.rmSync(left, { recursive: true, force: true }); }
     fs.cpSync(path.join(work, "Harness-Studio"), next, { recursive: true });
     stopRunning();
