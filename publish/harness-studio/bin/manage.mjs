@@ -15,7 +15,8 @@ import readline from "node:readline/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-const RELEASES = "https://github.com/sb7916696-hash/harness_studio/releases/latest/download/";
+const LATEST = "https://github.com/sb7916696-hash/harness_studio/releases/latest";
+const RELEASES = LATEST + "/download/";
 const FILE = "harness-studio-win-x64.zip";
 const [action, folder] = process.argv.slice(2);
 const target = path.resolve(folder ?? "");
@@ -24,6 +25,9 @@ const system = (name) => path.join(process.env.SystemRoot ?? "C:\\Windows", "Sys
 const say = (line) => console.log("  " + line);
 /** Any code but 0: the .cmd file then leaves the installation as it is. */
 const leave = (line) => { say(line); process.exit(1); };
+/** The download's folder; removed however this ends. */
+let work = null;
+process.on("exit", () => { if (work !== null) try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* the system clears its temporary folder */ } });
 
 function markOf(dir) {
   try {
@@ -90,9 +94,26 @@ async function uninstall() {
   }
 }
 
+/** The version of the newest release, from the address its page leads to; null when that cannot be read. */
+async function newest() {
+  if (process.env.HARNESS_PACKAGE !== undefined) return null;
+  try {
+    const res = await fetch(LATEST, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+    return /\/tag\/v(\d+\.\d+\.\d+)$/.exec(res.headers.get("location") ?? "")?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A release file, or the one named for a test. */
 async function fetchTo(name, file) {
   if (process.env.HARNESS_PACKAGE !== undefined) return fs.copyFileSync(process.env.HARNESS_PACKAGE + name.slice(FILE.length), file);
+  // Windows' own downloader shows how far it is, gives up on a connection that stands still, and tries again.
+  if (name === FILE && fs.existsSync(system("curl.exe"))) {
+    const curl = spawnSync(system("curl.exe"), ["--fail", "--location", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30", "--retry", "4", "--retry-delay", "2", "--progress-bar", "--output", file, RELEASES + name], { stdio: "inherit" });
+    if (curl.status !== 0) throw new Error(`the download stopped (curl error ${curl.status}); check your internet connection`);
+    return undefined;
+  }
   const res = await fetch(RELEASES + name);
   if (!res.ok || res.body === null) throw new Error("the download answered " + res.status);
   await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
@@ -101,16 +122,24 @@ async function fetchTo(name, file) {
 
 async function update() {
   const now = markOf(target).version;
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "harness-studio-"));
   const next = target + ".new";
+  say(`Installed: ${now}. Looking for a newer version…`);
+  const latest = await newest();
+  if (latest === now) {
+    say(`You already have the newest version, ${now}. Opening it…`);
+    spawnSync(process.execPath, [path.join(target, "app", "bin", "harness-studio.mjs")], { stdio: "inherit" });
+    process.exit(1); // nothing to replace
+  }
+  work = fs.mkdtempSync(path.join(os.tmpdir(), "harness-studio-"));
   try {
-    say(`Installed: ${now}. Downloading the newest version…`);
+    say(`Downloading ${latest ?? "the newest version"} (about 60 MB)…`);
     const zip = path.join(work, FILE);
     await fetchTo(FILE, zip);
     await fetchTo(FILE + ".sha256", zip + ".sha256");
     const expected = fs.readFileSync(zip + ".sha256", "utf8").trim().split(/\s+/)[0].toLowerCase();
     const actual = crypto.createHash("sha256").update(fs.readFileSync(zip)).digest("hex");
     if (!/^[0-9a-f]{64}$/.test(expected) || expected !== actual) leave("The download does not match its published checksum, so it was not installed. Nothing was changed.");
+    say("Unpacking…");
     execFileSync(system("tar.exe"), ["-xf", zip, "-C", work]);
     const fresh = markOf(path.join(work, "Harness-Studio"));
     if (fresh === null) leave("The download is not a Harness-Studio package. Nothing was changed.");
@@ -122,8 +151,6 @@ async function update() {
   } catch (e) {
     fs.rmSync(next, { recursive: true, force: true });
     leave(`The update did not work: ${e.message}. Nothing was changed.`);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
   }
 }
 

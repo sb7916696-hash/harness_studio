@@ -96,7 +96,9 @@
         if (-not (Test-Ours $old)) { throw "$old is in the way. Nothing was changed." }
         Remove-Item -Recurse -Force -LiteralPath $old
       }
-      try { Move-Item -LiteralPath $target -Destination $old } catch { throw "Some program still uses $target. Close the AI apps that Harness-Studio is connected to and run this again. Nothing was changed." }
+      # Windows can hold the folder for a moment after the program stopped.
+      for ($i = 0; $i -lt 20; $i++) { try { Move-Item -LiteralPath $target -Destination $old -ErrorAction Stop; break } catch { Start-Sleep 1 } }
+      if (Test-Path -LiteralPath $target) { throw "Some program still uses $target. Close the AI apps that Harness-Studio is connected to and run this again. Nothing was changed." }
     } elseif (Test-Path -LiteralPath $target) { Remove-Item -Force -LiteralPath $target }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
     try { Copy-Item -Recurse -LiteralPath $new -Destination $target }

@@ -283,11 +283,13 @@ if (argv.includes("--supervise")) {
     const folder = folderFor();
     const isNew = !fs.existsSync(path.join(os.homedir(), ".harness", "settings.json"));
     if (isNew) say(`Harness-Studio: first start. Your settings and chats will be in ${path.join(os.homedir(), ".harness")}`);
-    say(`Harness-Studio ${pkg.version}: starting (folder ${folder}) …`);
+    say(`Harness-Studio ${pkg.version}: starting (folder ${folder}). The first start can take a minute…`);
     if (argv.includes("--foreground")) await supervise(port, folder, say);
     else startHidden(port, folder);
     let up = false;
-    for (let i = 0; i < 240 && !up; i += 1) { up = await answers(port); if (!up) await wait(250); }
+    // A dot now and then shows that it is still at it.
+    for (let i = 0; i < 240 && !up; i += 1) { up = await answers(port); if (!up) { if (i % 8 === 7) process.stdout.write("."); await wait(250); } }
+    process.stdout.write("\n");
     if (!up) fail(`it did not start within a minute. See: harness-studio logs`);
     openPage(port);
     if (!argv.includes("--foreground")) say("It keeps running after you close this window. To end it: harness-studio stop");

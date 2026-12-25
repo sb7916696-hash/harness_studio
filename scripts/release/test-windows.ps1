@@ -8,7 +8,7 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $box = Join-Path ([IO.Path]::GetTempPath()) ('harness studio test ' + [Guid]::NewGuid().ToString('N').Substring(0, 6))
 $saved = @{}
 $set = @{
-  USERPROFILE = "$box\home"; APPDATA = "$box\home\AppData\Roaming"; HARNESS_YES = '1'; HARNESS_NO_BROWSER = '1'; HARNESS_NO_OPEN = '1'
+  USERPROFILE = "$box\home"; APPDATA = "$box\home\AppData\Roaming"; HARNESS_YES = '1'; HARNESS_NO_BROWSER = '1'; HARNESS_NO_OPEN = '1'; HARNESS_PORT = "$Port"
   HARNESS_INSTALL_DIR = "$box\Programs\Harness-Studio"; HARNESS_PACKAGE = "$root\release\harness-studio-win-x64.zip"
 }
 if (-not $System) { $set.HARNESS_NO_PATH = '1' }
@@ -61,9 +61,7 @@ try {
   Check ($LASTEXITCODE -eq 1) 'and it is off'
 
   & $hs --port $Port | Out-Host
-  $env:HARNESS_PORT = "$Port"
   & $hs update | Out-Host
-  $env:HARNESS_PORT = $null
   Check ((& $hs --version) -eq $version -and -not (Test-Path "$app.old") -and -not (Test-Path "$app.new")) 'an update replaces the program'
   & $hs status | Out-Host
   Check ($LASTEXITCODE -eq 0) 'and opens the new version by itself'
