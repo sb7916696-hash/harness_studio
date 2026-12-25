@@ -22,6 +22,8 @@ class TwoPlaces implements DesktopDriver {
   row = true;
   /** Whether there is a Send button. */
   button = true;
+  /** What the app adds to the name of the Code switch while the chat shows. */
+  state = "";
   /** What pressing the chat's switch does. */
   switches = true;
   front = { hwnd: 5, pid: 50, exe: "browser" };
@@ -45,7 +47,7 @@ class TwoPlaces implements DesktopDriver {
     this.seq++;
     const base = { automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1 };
     const nodes: UiaNode[] = [];
-    if (this.row) for (const [i, name] of ["Claude", "Code"].entries()) nodes.push({ ...base, id: name, type: "RadioButton", name, selected: this.place === name, rect: [300 + i * 50, 10, 350 + i * 50, 40] });
+    if (this.row) for (const [i, name] of ["Claude", "Code"].entries()) nodes.push({ ...base, id: name, type: "RadioButton", name: name === "Code" && this.place === "Claude" ? name + this.state : name, selected: this.place === name, rect: [300 + i * 50, 10, 350 + i * 50, 40] });
     if (this.place === "Code") {
       nodes.push({ ...base, id: "allow", type: "Button", name: "Allow once", rect: [10, 500, 90, 530] }, { ...base, id: "t", type: "Text", name: "Claude wants to run: rm -r build", rect: [10, 450, 900, 470] });
     } else this.chat.forEach((l, i) => nodes.push({ ...base, id: "t" + i, type: "Text", name: l, rect: [10, 100 + i * 20, 900, 118 + i * 20] }));
@@ -97,6 +99,23 @@ const testApps: TestApp[] = [];
 afterAll(async () => { for (const a of testApps) await a.app.close(); });
 
 describe("an app with a chat and coding sessions", () => {
+  it("knows the switch when the app adds its state to the name", async () => {
+    for (const state of [", awaiting your input", " (2)", ", running"]) {
+      const fake = new TwoPlaces();
+      fake.state = state;
+      const r = await ask(setup(fake));
+      expect(r.error).toBeUndefined();
+      expect(r.text).toContain("Forty-two");
+      expect(new Set(fake.typedIn)).toEqual(new Set(["Claude"]));
+      expect(fake.place).toBe("Code");
+    }
+    // Another word after the name is another control: nothing is typed then.
+    const other = new TwoPlaces();
+    other.state = " review";
+    expect((await ask(setup(other))).error).toMatch(/could not be found or opened/);
+    expect(other.typedIn).toEqual([]);
+  }, 60_000);
+
   it("answers in the normal chat, presses nothing in Code, and puts Code back", async () => {
     const fake = new TwoPlaces();
     const closed: number[] = [];
