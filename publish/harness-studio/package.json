@@ -1,6 +1,6 @@
 {
   "name": "harness-studio",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Harness-Studio: a local, provider-neutral coding-agent harness. Run `harness-studio` to start the local server and open the web studio in your browser.",
   "type": "module",
   "bin": {

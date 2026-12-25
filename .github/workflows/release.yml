@@ -40,7 +40,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: harness-studio-win-x64
-          path: release/harness-studio-win-x64.zip*
+          path: release/harness-studio-win-x64*.zip*
           if-no-files-found: error
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/')
@@ -48,5 +48,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME release/harness-studio-win-x64.zip release/harness-studio-win-x64.zip.sha256 --title "Harness-Studio $env:GITHUB_REF_NAME" --notes-file scripts/release/NOTES.md --verify-tag
+          gh release create $env:GITHUB_REF_NAME release/harness-studio-win-x64.zip release/harness-studio-win-x64.zip.sha256 release/harness-studio-win-x64-update.zip release/harness-studio-win-x64-update.zip.sha256 --title "Harness-Studio $env:GITHUB_REF_NAME" --notes-file scripts/release/NOTES.md --verify-tag
           if ($LASTEXITCODE -ne 0) { throw "gh failed" }

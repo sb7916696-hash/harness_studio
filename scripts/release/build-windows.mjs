@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Builds the Windows download: release/harness-studio-win-x64.zip and its .sha256.
+ * Builds the Windows download: release/harness-studio-win-x64.zip and its .sha256, and harness-studio-win-x64-update.zip: the same
+ * without Node.js and the libraries, for an update of an installation that has the very same ones ("base" in its mark says which).
  *
  *   Harness-Studio\
  *     app\        the program (publish/harness-studio, assembled from the workspace builds) with the libraries it needs
@@ -114,7 +115,20 @@ else fs.writeFileSync(path.join(runtime, "LICENSE.txt"), "Node.js " + process.ve
 fs.mkdirSync(path.join(stage, "bin"));
 const crlf = (text) => text.replace(/\r?\n/g, "\r\n");
 for (const name of ["harness-studio.cmd", "harness.cmd"]) fs.writeFileSync(path.join(stage, "bin", name), crlf(fs.readFileSync(path.join(root, "scripts", "release", name), "utf8")));
-fs.writeFileSync(path.join(stage, "harness-studio.install.json"), JSON.stringify({ app: "harness-studio", version: pkg.version, node: process.version }, null, 2) + "\n");
+/** What rarely changes: a fingerprint of every file in it, and how much there is. */
+const BASE = ["runtime", "app/node_modules"];
+const base = { sha256: crypto.createHash("sha256"), files: 0, bytes: 0 };
+for (const part of BASE) (function each(dir) {
+  for (const name of fs.readdirSync(dir).sort()) {
+    const file = path.join(dir, name);
+    if (fs.statSync(file).isDirectory()) { each(file); continue; }
+    const data = fs.readFileSync(file);
+    base.files += 1;
+    base.bytes += data.length;
+    base.sha256.update(path.relative(stage, file).replaceAll("\\", "/") + "\0" + crypto.createHash("sha256").update(data).digest("hex") + "\n");
+  }
+})(path.join(stage, part));
+fs.writeFileSync(path.join(stage, "harness-studio.install.json"), JSON.stringify({ app: "harness-studio", version: pkg.version, node: process.version, base: { sha256: base.sha256.digest("hex"), files: base.files, bytes: base.bytes } }, null, 2) + "\n");
 fs.writeFileSync(path.join(app, "LIBRARIES.txt"), crlf([...copied.values()].map((c) => `${c.name} ${c.version}: ${c.license}`).sort().join("\n") + "\n"));
 
 // 5. Nothing personal: no data folder, no key, no name or folder of whoever built it.
@@ -142,9 +156,16 @@ let files = 0;
 })(stage);
 if (found.length > 0) stop("these must not be shipped:\n  " + found.slice(0, 20).join("\n  "));
 
-// 6. The zip and its checksum. Windows' own tar writes zip files, and quickly.
-fs.rmSync(zip, { force: true });
-execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-a", "-c", "-f", zip, "-C", path.dirname(stage), "Harness-Studio"], { stdio: "inherit" });
-const hash = crypto.createHash("sha256").update(fs.readFileSync(zip)).digest("hex");
-fs.writeFileSync(zip + ".sha256", hash + "  " + path.basename(zip) + "\n");
+// 6. The zips and their checksums. Windows' own tar writes zip files, and quickly.
+function pack(file, parts) {
+  fs.rmSync(file, { force: true });
+  execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-a", "-c", "-f", file, "-C", path.dirname(stage), ...parts], { stdio: "inherit" });
+  const sum = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  fs.writeFileSync(file + ".sha256", sum + "  " + path.basename(file) + "\n");
+  return sum;
+}
+const hash = pack(zip, ["Harness-Studio"]);
+const small = zip.replace(/\.zip$/, "-update.zip");
+pack(small, ["bin", "harness-studio.install.json", ...fs.readdirSync(app).filter((name) => name !== "node_modules").map((name) => "app/" + name)].map((part) => "Harness-Studio/" + part));
+console.log(`build-windows: the update alone is ${(fs.statSync(small).size / 1e6).toFixed(1)} MB`);
 console.log(`build-windows: ${pkg.version}, ${files} files, ${copied.size} libraries, ${(fs.statSync(zip).size / 1e6).toFixed(0)} MB\n${zip}\nsha256 ${hash}`);

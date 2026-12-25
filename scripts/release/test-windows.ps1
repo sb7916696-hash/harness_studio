@@ -61,7 +61,8 @@ try {
   Check ($LASTEXITCODE -eq 1) 'and it is off'
 
   & $hs --port $Port | Out-Host
-  & $hs update | Out-Host
+  $said = & $hs update; $said | Out-Host
+  Check (($said -join ' ') -notmatch 'whole package|everything') 'an update takes only the small download'
   Check ((& $hs --version) -eq $version -and -not (Test-Path "$app.old") -and -not (Test-Path "$app.new")) 'an update replaces the program'
   & $hs status | Out-Host
   Check ($LASTEXITCODE -eq 0) 'and opens the new version by itself'
@@ -75,6 +76,17 @@ try {
   $env:HARNESS_PACKAGE = $bad
   $said = (& $hs update) -join ' '
   Check ($said -match 'checksum' -and (& $hs --version) -eq $version) 'a damaged download is refused'
+  # Without the small download, or with a damaged library, the whole package is taken.
+  $whole = "$box\whole.zip"
+  Copy-Item $set.HARNESS_PACKAGE $whole
+  Copy-Item "$($set.HARNESS_PACKAGE).sha256" "$whole.sha256"
+  Remove-Item "$app\app\node_modules\zod\package.json"
+  $env:HARNESS_PACKAGE = $set.HARNESS_PACKAGE
+  $said = (& $hs update) -join ' '
+  Check ($said -match 'whole package' -and $said -match 'up to date' -and (Test-Path "$app\app\node_modules\zod\package.json")) 'a damaged installation is repaired by the whole package'
+  $env:HARNESS_PACKAGE = $whole
+  $said = (& $hs update) -join ' '
+  Check ($said -match 'whole package' -and $said -match 'up to date') 'the whole package is taken when there is no small one'
   $env:HARNESS_PACKAGE = $set.HARNESS_PACKAGE
 
   $ErrorActionPreference = 'Continue' # Windows PowerShell makes an error of every line a program writes to its error output
