@@ -114,15 +114,22 @@ async function newest() {
 async function fetchTo(name, file) {
   if (process.env.HARNESS_PACKAGE !== undefined) return fs.copyFileSync(process.env.HARNESS_PACKAGE.replace(/\.zip$/, "") + name.slice(FILE.length - ".zip".length), file);
   // Windows' own downloader shows how far it is, gives up on a connection that stands still, and tries again.
-  if (name.endsWith(".zip") && fs.existsSync(system("curl.exe"))) {
-    const curl = spawnSync(system("curl.exe"), ["--fail", "--location", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30", "--retry", "4", "--retry-delay", "2", "--progress-bar", "--output", file, RELEASES + name], { stdio: "inherit" });
+  // The small checksum file goes the same way: one lost connection must not end an update.
+  if (fs.existsSync(system("curl.exe"))) {
+    const curl = spawnSync(system("curl.exe"), ["--fail", "--location", "--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "30", "--retry", "5", "--retry-delay", "2", "--retry-connrefused", ...(name.endsWith(".zip") ? ["--progress-bar"] : ["--silent", "--show-error"]), "--output", file, RELEASES + name], { stdio: "inherit" });
     if (curl.status !== 0) throw new Error(`the download stopped (curl error ${curl.status}); check your internet connection`);
     return undefined;
   }
-  const res = await fetch(RELEASES + name);
-  if (!res.ok || res.body === null) throw new Error("the download answered " + res.status);
-  await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
-  return undefined;
+  for (let tries = 1; ; tries++) {
+    try {
+      const res = await fetch(RELEASES + name);
+      if (!res.ok || res.body === null) throw new Error("the download answered " + res.status);
+      return await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
+    } catch (e) {
+      if (tries === 5) throw new Error(`the download failed ${tries} times (${e.cause?.code ?? e.message}); check your internet connection`);
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+  }
 }
 
 /** Downloads one of the release's zips, checks it against its checksum and unpacks it; the folder with the program in it. */

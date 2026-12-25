@@ -70,10 +70,14 @@
       Say $from
       $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
       if (Test-Path -LiteralPath $curl) {
-        & $curl --fail --location --retry 5 --retry-delay 3 --progress-bar --output $zip $from
+        & $curl --fail --location --connect-timeout 15 --speed-limit 1000 --speed-time 30 --retry 5 --retry-delay 3 --retry-connrefused --progress-bar --output $zip $from
         if ($LASTEXITCODE -ne 0) { throw "The download failed (curl error $LASTEXITCODE). Check your internet connection and run the same command again." }
-      } else { Invoke-WebRequest -UseBasicParsing -Uri $from -OutFile $zip }
-      Invoke-WebRequest -UseBasicParsing -Uri "$from.sha256" -OutFile ($zip + '.sha256')
+        & $curl --fail --location --connect-timeout 15 --retry 5 --retry-delay 3 --retry-connrefused --silent --show-error --output ($zip + '.sha256') "$from.sha256"
+        if ($LASTEXITCODE -ne 0) { throw "The download failed (curl error $LASTEXITCODE). Check your internet connection and run the same command again." }
+      } else {
+        Invoke-WebRequest -UseBasicParsing -Uri $from -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -Uri "$from.sha256" -OutFile ($zip + '.sha256')
+      }
     }
     $expected = ((Get-Content -Raw -LiteralPath ($zip + '.sha256')).Trim() -split '\s+')[0]
     $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
