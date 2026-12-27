@@ -4,7 +4,7 @@
  */
 import { afterAll, describe, expect, it } from "vitest";
 import type { HarnessModelRequest } from "@harness-studio/providers";
-import { DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
+import { DesktopDriverError, DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
 import { openUsersApp } from "../src/router/desktop/index.js";
 import { DesktopOperator } from "../src/router/desktop/operate.js";
 import { placeOf } from "../src/router/desktop/chat-only.js";
@@ -20,6 +20,8 @@ class TwoPlaces implements DesktopDriver {
   place: "Claude" | "Code" = "Code";
   /** Whether the row with the switch shows. */
   row = true;
+  /** The row is in a side bar, hidden in a small window. */
+  bar: "none" | "hidden" | "shown" = "none";
   /** Whether there is a Send button. */
   button = true;
   /** What the app adds to the name of the Code switch while the chat shows. */
@@ -47,7 +49,8 @@ class TwoPlaces implements DesktopDriver {
     this.seq++;
     const base = { automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1 };
     const nodes: UiaNode[] = [];
-    if (this.row) for (const [i, name] of ["Claude", "Code"].entries()) nodes.push({ ...base, id: name, type: "RadioButton", name: name === "Code" && this.place === "Claude" ? name + this.state : name, selected: this.place === name, rect: [300 + i * 50, 10, 350 + i * 50, 40] });
+    if (this.bar !== "none") nodes.push({ ...base, id: "bar", type: "Button", name: this.bar === "hidden" ? "Show sidebar" : "Hide sidebar", rect: [66, 12, 108, 54] });
+    if (this.row && this.bar !== "hidden") for (const [i, name] of ["Claude", "Code"].entries()) nodes.push({ ...base, id: name, type: "RadioButton", name: name === "Code" && this.place === "Claude" ? name + this.state : name, selected: this.place === name, rect: [300 + i * 50, 10, 350 + i * 50, 40] });
     if (this.place === "Code") {
       nodes.push({ ...base, id: "allow", type: "Button", name: "Allow once", rect: [10, 500, 90, 530] }, { ...base, id: "t", type: "Text", name: "Claude wants to run: rm -r build", rect: [10, 450, 900, 470] });
     } else this.chat.forEach((l, i) => nodes.push({ ...base, id: "t" + i, type: "Text", name: l, rect: [10, 100 + i * 20, 900, 118 + i * 20] }));
@@ -58,11 +61,16 @@ class TwoPlaces implements DesktopDriver {
   async readValue() { return this.box; }
   async insert(_w: DesktopWindow, _s: number, _i: string, text: string) { this.typedIn.push(this.place); this.box = text; this.onType(); return { method: "value" as const, clipboardRestored: true }; }
   async clear() { this.box = ""; return true; }
-  async press(_w: DesktopWindow, keys: string) { this.pressed.push(this.place + ":" + keys); if (keys === "ENTER") this.submit(); }
+  async press(_w: DesktopWindow, keys: string, focus?: { snapshot: number; id: string }) {
+    // As the real driver: a control of an earlier look is refused.
+    if (focus !== undefined && focus.snapshot !== this.seq) throw new DesktopDriverError("STALE", "the window was read again since; take a new snapshot first");
+    this.pressed.push(this.place + ":" + keys); if (keys === "ENTER") this.submit();
+  }
   async invoke(_w: DesktopWindow, _s: number, id: string) {
     this.pressed.push(this.place + ":" + id);
     if (id === "Claude" && this.switches) this.place = "Claude";
     if (id === "Code") this.place = "Code";
+    if (id === "bar") this.bar = this.bar === "hidden" ? "shown" : "hidden";
     if (id === "send") this.submit();
     return id;
   }
@@ -99,6 +107,15 @@ const testApps: TestApp[] = [];
 afterAll(async () => { for (const a of testApps) await a.app.close(); });
 
 describe("an app with a chat and coding sessions", () => {
+  it("opens a hidden side bar to find the switch, and hides it again", async () => {
+    const fake = new TwoPlaces();
+    fake.bar = "hidden";
+    const r = await ask(setup(fake));
+    expect(r.error).toBeUndefined();
+    expect(r.text).toContain("Forty-two");
+    expect([fake.bar, fake.place]).toEqual(["hidden", "Code"]);
+  }, 30_000);
+
   it("knows the switch when the app adds its state to the name", async () => {
     for (const state of [", awaiting your input", " (2)", ", running"]) {
       const fake = new TwoPlaces();

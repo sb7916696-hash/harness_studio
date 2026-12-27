@@ -209,6 +209,18 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.uia.veilWindows?.(pids, restore, ms) ?? Promise.resolve({ hidden: 0 });
   }
 
+  stayBehind(window: DesktopWindow, user: number, ms: number): Promise<{ returned: number }> {
+    return isCdpWindow(window) ? Promise.resolve({ returned: 0 }) : this.uia.stayBehind?.(window, user, ms) ?? Promise.resolve({ returned: 0 });
+  }
+
+  lift(window: DesktopWindow, user: number): Promise<{ ok: boolean }> {
+    return isCdpWindow(window) ? Promise.resolve({ ok: false }) : this.uia.lift?.(window, user) ?? Promise.resolve({ ok: false });
+  }
+
+  lower(window: DesktopWindow): Promise<{ ok: boolean }> {
+    return isCdpWindow(window) ? Promise.resolve({ ok: false }) : this.uia.lower?.(window) ?? Promise.resolve({ ok: false });
+  }
+
   holdUnseen(window: DesktopWindow): Promise<{ ok: boolean }> {
     return isCdpWindow(window) ? Promise.resolve({ ok: false }) : this.uia.holdUnseen?.(window) ?? Promise.resolve({ ok: false });
   }

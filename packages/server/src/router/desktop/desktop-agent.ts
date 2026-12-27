@@ -135,6 +135,9 @@ const OFF_SWITCH_POLL_MS = 100;
  * the snapshot never reaches anything that would type. Programs a test explicitly allows (`unsafeAllowExes`) are exempt.
  */
 function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string>, check: (win: DesktopWindow, snap: WindowSnapshot) => void, heldNow: (win: DesktopWindow) => boolean): DesktopDriver {
+  // The last few looks: a key meant for a control of an earlier one goes to the same control of the look taken right before it.
+  const looks: WindowSnapshot[] = [];
+  const keep = (snap: WindowSnapshot): void => { looks.push(snap); if (looks.length > 6) looks.shift(); };
   return new Proxy(driver, {
     get(target, prop) {
       if (prop === "snapshot") {
@@ -142,14 +145,24 @@ function refusePasswordWindows(driver: DesktopDriver, exempt: ReadonlySet<string
           const snap = await target.snapshot(...args);
           if (snap.passwordField === true && !exempt.has(baseName(args[0].exePath))) throw new DesktopRunError("REFUSED", "refused: the window of " + args[0].exePath.replace(/^.*[\\/]/, "") + " shows a password field; Harness-Studio does not type into such a window");
           check(args[0], snap);
+          if (heldNow(args[0])) keep(snap);
           return snap;
         };
       }
       // A key goes to whatever has the focus, so the window is looked at right before it (a control pressed by id needs a fresh look anyway).
       if (prop === "press") {
         return async (...args: Parameters<DesktopDriver["press"]>) => {
-          if (heldNow(args[0])) check(args[0], await target.snapshot(args[0]));
-          return target.press(...args);
+          const [win, keys, focus] = args;
+          if (!heldNow(win)) return target.press(...args);
+          const now = await target.snapshot(win);
+          check(win, now);
+          const was = focus === undefined ? undefined : looks.find((l) => l.seq === focus.snapshot)?.nodes.find((n) => n.id === focus.id);
+          keep(now);
+          if (focus === undefined) return target.press(win, keys);
+          // The new look makes the old one's controls unusable. The control must be there once, or nothing is pressed.
+          const same = was === undefined ? [] : now.nodes.filter((n) => n.type === was.type && n.automationId === was.automationId && n.name === was.name && n.className === was.className);
+          if (same.length !== 1) throw new DesktopRunError("NO_INPUT", "the message box changed right before a key was pressed; nothing was pressed");
+          return target.press(win, keys, { snapshot: now.seq, id: same[0]!.id });
         };
       }
       const value = Reflect.get(target, prop, target) as unknown;
@@ -769,6 +782,15 @@ export class DesktopManager {
     const name = this.app(id)?.name ?? id;
     const front = await this.guard(this.o.driver.foregroundInfo());
     if (front.hwnd === win.hwnd || front.pid === win.pid) throw new DesktopRunError("IN_USE", "you are using " + name + " right now, so Harness-Studio leaves it alone; nothing was sent (put another window in front and try again)");
+    const lifted = this.keptBehind(win) && (await (this.o.driver.lift?.(win, front.hwnd) ?? Promise.resolve({ ok: false })).then((r) => r.ok, () => false));
+    try {
+      return await this.inOpenedChat(win, rule, name, signal, work);
+    } finally {
+      if (lifted) await this.o.driver.lower?.(win).catch(() => undefined);
+    }
+  }
+
+  private async inOpenedChat<T>(win: DesktopWindow, rule: ChatOnly, name: string, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
     const from = await enterChat(this.o.driver, win, rule, name, { signal, ...(this.o.timing?.settleMs !== undefined ? { stepMs: this.o.timing.settleMs } : {}) });
     this.held.set(win.hwnd, { rule, name });
     try {

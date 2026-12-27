@@ -25,6 +25,12 @@ const placeName = (n: UiaNode, names: string[]): string | null => {
   const text = norm(n.name);
   return names.find((name) => text === name || (text.startsWith(name) && /^\s*[^\p{L}\p{N}\s]/u.test(text.slice(name.length)))) ?? null;
 };
+/** The switch can be in a side bar that a small window hides. */
+const SHOW_BAR = /^(show|open|expand) (the )?side ?bar$/i;
+const HIDE_BAR = /^(hide|close|collapse) (the )?side ?bar$/i;
+/** What was changed to get to the chat, to be put back afterwards. */
+export interface CameFrom { place: string | null; bar: boolean }
+
 /** The other places' names are common words ("Code"): only a switch in the same row as the chat's is one of them. */
 const sameRow = (a: UiaNode, b: UiaNode): boolean => a.rect[1] < b.rect[3] && b.rect[1] < a.rect[3];
 
@@ -46,14 +52,13 @@ export function assertInChat(nodes: UiaNode[], rule: ChatOnly, name: string): vo
 }
 
 /**
- * Brings the app to its normal chat. Returns the name of the place it was in when it had to be switched (to be put back afterwards),
- * else null. Throws, with nothing typed, when the chat cannot be seen to be selected.
+ * Brings the app to its normal chat. Returns what had to be changed for that (to be put back afterwards). Throws, with nothing typed, when the chat cannot be seen to be selected.
  */
-export async function enterChat(driver: DesktopDriver, win: DesktopWindow, rule: ChatOnly, name: string, opts: { signal?: AbortSignal; stepMs?: number; looks?: number } = {}): Promise<string | null> {
+export async function enterChat(driver: DesktopDriver, win: DesktopWindow, rule: ChatOnly, name: string, opts: { signal?: AbortSignal; stepMs?: number; looks?: number } = {}): Promise<CameFrom> {
   const wait = () => new Promise<void>((resolve) => setTimeout(resolve, opts.stepMs ?? 700));
-  let from: string | null = null;
+  const from: CameFrom = { place: null, bar: false };
   let pressed = false;
-  for (let i = 0; i < (opts.looks ?? 14); i++) {
+  for (let i = 0; i < (opts.looks ?? 20); i++) {
     if (opts.signal?.aborted === true) throw new DesktopRunError("STOPPED", "stopped");
     const snap = await driver.snapshot(win);
     const place = placeOf(snap.nodes, rule);
@@ -61,26 +66,42 @@ export async function enterChat(driver: DesktopDriver, win: DesktopWindow, rule:
     if (place === null) {
       // A window that is still loading, or one that builds its tree only when it is asked for it.
       if (i === 1) await driver.wakeAccessibility?.(win).catch(() => undefined);
+      const bar = i > 0 && !from.bar ? snap.nodes.find((n) => n.type === "Button" && n.enabled && !n.offscreen && SHOW_BAR.test(norm(n.name))) : undefined;
+      if (bar !== undefined && (await driver.invoke(win, snap.seq, bar.id, { background: true }).then(() => true, () => false))) from.bar = true;
     } else if (!pressed) {
       pressed = true;
       const open = place.others.find(isOn);
-      from = open !== undefined ? placeName(open, rule.others) : null;
+      from.place = open !== undefined ? placeName(open, rule.others) : null;
       await driver.invoke(win, snap.seq, place.chat.id, { background: true });
     }
     await wait();
   }
   // Given up after switching: the user finds the app as it was, unless they are in it by now.
-  if (pressed && (await driver.foregroundInfo().catch(() => null))?.pid !== win.pid) await leaveChat(driver, win, rule, from);
+  if ((pressed || from.bar) && (await driver.foregroundInfo().catch(() => null))?.pid !== win.pid) await leaveChat(driver, win, rule, from);
   throw new DesktopRunError("REFUSED", "refused: " + name + "'s normal chat could not be found or opened (is it signed in, with its side bar and top row showing?); nothing was typed");
 }
 
+/** How long the app gets to show the user's place again. */
+const BACK_MS = 4000;
+
 /** Puts the app back to the place the user had open. Never fatal. */
-export async function leaveChat(driver: DesktopDriver, win: DesktopWindow, rule: ChatOnly, from: string | null): Promise<void> {
-  if (from === null) return;
+export async function leaveChat(driver: DesktopDriver, win: DesktopWindow, rule: ChatOnly, from: CameFrom): Promise<void> {
   try {
-    const snap = await driver.snapshot(win);
+    if (from.place === null && !from.bar) return;
+    let snap = await driver.snapshot(win);
     const place = placeOf(snap.nodes, rule);
-    const back = place !== null && !place.others.some(isOn) ? place.others.find((o) => placeName(o, rule.others) === from) : undefined;
-    if (back !== undefined) await driver.invoke(win, snap.seq, back.id, { background: true });
+    const back = place !== null && !place.others.some(isOn) ? place.others.find((o) => placeName(o, rule.others) === from.place) : undefined;
+    if (back !== undefined) {
+      await driver.invoke(win, snap.seq, back.id, { background: true });
+      // Until it shows: a prompt that comes right after would still find the chat, and lose it a moment later.
+      for (const until = Date.now() + BACK_MS; Date.now() < until; ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 150));
+        if (placeOf((await driver.snapshot(win)).nodes, rule)?.others.some(isOn) === true) break;
+      }
+    }
+    if (!from.bar) return;
+    snap = await driver.snapshot(win);
+    const bar = snap.nodes.find((n) => n.type === "Button" && n.enabled && !n.offscreen && HIDE_BAR.test(norm(n.name)));
+    if (bar !== undefined) await driver.invoke(win, snap.seq, bar.id, { background: true });
   } catch { /* the chat stays open */ }
 }

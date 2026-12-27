@@ -248,6 +248,18 @@ export class UiaDriver implements DesktopDriver {
     return this.call<{ hidden: number }>("veil", { pids, ms, ...(restore !== undefined && restore !== 0 ? { restore } : {}) });
   }
 
+  stayBehind(window: DesktopWindow, user: number, ms: number): Promise<{ returned: number }> {
+    return this.call<{ returned: number }>("stayBehind", { pid: window.pid, restore: user, ms });
+  }
+
+  lift(window: DesktopWindow, user: number): Promise<{ ok: boolean }> {
+    return this.call<{ ok: boolean }>("lift", { pid: window.pid, hwnd: window.hwnd, restore: user });
+  }
+
+  lower(window: DesktopWindow): Promise<{ ok: boolean }> {
+    return this.call<{ ok: boolean }>("lower", { hwnd: window.hwnd });
+  }
+
   holdUnseen(window: DesktopWindow): Promise<{ ok: boolean }> {
     return this.call<{ ok: boolean }>("hold", { hwnd: window.hwnd });
   }

@@ -471,6 +471,9 @@ function Handle($req) {
       $restore = 0; if ($req.restore) { $restore = [int64]$req.restore }
       return @{ ok = [Veil]::Let([int64]$req.hwnd, $restore) }
     }
+    'stayBehind' { [Behind]::Watch([int]$req.pid, [int64]$req.restore, [int]$req.ms); return @{ returned = [Behind]::Returned() } }
+    'lift' { return @{ ok = [Behind]::Lift([int]$req.pid, [int64]$req.hwnd, [int64]$req.restore) } }
+    'lower' { return @{ ok = [Behind]::Lower([int64]$req.hwnd, 5000) } }
     'unveil' { return @{ released = [Veil]::Release([bool]$req.all) } }
     'foreground' {
       $ok = Set-Foreground $req.hwnd $true
@@ -503,15 +506,24 @@ function Handle($req) {
         $script:hints[$nameNorm + '|' + $curNorm] = $true
       }
       $norm = { param($s) (([string]$s -replace "`r`n", "`n") -replace "`r", "`n").Trim() }
+      # What an editor reports has the same words on the same lines; blank lines and the spaces around a line are its own (Claude Desktop drops one).
+      $words = { param($s) ((& $norm $s) -replace '[^\S\n]+', ' ') -replace ' ?\n[\s]*', "`n" }
       if ($req.mode -ne 'paste') {
         $vp = $null
         if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) {
+          $lift = [Behind]::IsLifted([int64]$req.guard.hwnd)
+          if ($lift) {
+            $calm = [Diagnostics.Stopwatch]::StartNew()
+            while ([Behind]::KeyIdle() -lt 500 -and $calm.ElapsedMilliseconds -lt 6000) { Start-Sleep -Milliseconds 40 }
+            [void][Behind]::Leave(1500)
+          }
           $vp.SetValue($text)
-          # An app behind other windows can take a moment to report what it now holds.
-          foreach ($look in 1..6) {
+          # An app behind other windows can take a moment to report what it now holds; one that is covered whole draws its page rarely.
+          $looks = 6; if ([int64][Win]::GetForegroundWindow() -ne [int64]$req.guard.hwnd) { $looks = 16 }
+          foreach ($look in 1..$looks) {
             Start-Sleep -Milliseconds 250
             $back = Read-Value $e
-            if ($null -ne $back -and (& $norm $back) -eq (& $norm $text)) { return @{ method = 'value'; clipboardRestored = $true } }
+            if ($null -ne $back -and (& $words $back) -eq (& $words $text)) { if ($lift) { [Behind]::Resume() }; return @{ method = 'value'; clipboardRestored = $true } }
           }
           try { $vp.SetValue('') } catch { }
           Start-Sleep -Milliseconds 150

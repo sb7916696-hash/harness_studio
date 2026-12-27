@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessModelRequest } from "@harness-studio/providers";
 import { DesktopManager, ProfileStore, type DesktopDriver, type DesktopWindow, type UiaNode } from "../src/router/desktop/index.js";
+import { contentLines } from "../src/router/desktop/heuristics.js";
 
 interface Tab { id: string; name: string; lines: string[] }
 
@@ -21,6 +22,8 @@ class Tabs implements DesktopDriver {
   /** What an empty chat shows. */
   greeting = ["What would you like to do?"];
   title: string | null = null;
+  /** The page's own title, where the app shows one. */
+  page: (() => string) | null = null;
   window = { hwnd: 77, pid: 70, title: "App", className: "X", rect: [0, 0, 1000, 800], visible: true, exePath: "C:\\apps\\app.exe", version: "1.0" } as DesktopWindow;
   supported() { return { ok: true } as const; }
   async listWindows() { return [this.window]; }
@@ -33,6 +36,7 @@ class Tabs implements DesktopDriver {
     const base = { automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1 };
     const tab = this.tabs[this.open]!;
     const nodes: UiaNode[] = this.tabs.map((t, i) => ({ ...base, id: "tab" + i, automationId: t.id, type: "TabItem", name: t.name, selected: i === this.open, rect: [i * 40, 10, i * 40 + 35, 40] }));
+    if (this.page !== null) nodes.push({ ...base, id: "doc", type: "Document", name: this.page(), depth: 0, rect: [0, 0, 1000, 800] });
     nodes.push({ ...base, id: "plus", automationId: "new", type: "Button", name: "New session", rect: [950, 10, 980, 40] });
     (tab.lines.length > 0 ? tab.lines : this.greeting).forEach((l, i) => nodes.push({ ...base, id: "l" + i, type: "Text", name: l, rect: [10, 60 + i * 15, 900, 74 + i * 15] }));
     nodes.push({ ...base, id: "in", type: "Edit", name: "Prompt", focusable: true, value: this.box, readOnly: false, rect: [10, 700, 800, 760] });
@@ -139,4 +143,33 @@ describe("one chat per project in an app", () => {
     expect(fake.made).toBe(1);
     expect(fake.tabs[0]!.lines).toHaveLength(3);
   }, 60_000);
+
+  it("knows a new chat by the page's title when its start page is full of other text", async () => {
+    const fake = new Tabs();
+    fake.greeting = ["Pinned", "Recents", "19 runs, 17 unread", "Back at it", "Project or folder", "Model", "Recent artifacts", "Docs", "Docs", "Dec 23", "Slides", "Dec 21", "Beta", "Updates"];
+    fake.page = () => (fake.tabs[fake.open]!.lines.length === 0 ? "New session - App" : "Taxes - App");
+    const r = await ask(manager(fake, new ProfileStore(null)), "C:\\a");
+    expect(r.error).toBeUndefined();
+    expect(r.text).toContain("Forty-two");
+    // The same text with no such title is taken for a chat of the user's, and nothing is typed.
+    const other = new Tabs();
+    other.greeting = fake.greeting;
+    expect((await ask(manager(other, new ProfileStore(null)), "C:\\a")).error).toMatch(/own conversation/);
+    expect(other.sent).toEqual([]);
+  }, 60_000);
+});
+
+describe("the text of a chat", () => {
+  it("holds an answer so short that it ends before the message box begins", () => {
+    // Claude Desktop in a window of 1281 x 798: the attach button is left of the box, the list of chats in its own column.
+    const base = { automationId: "", className: "", focusable: false, enabled: true, offscreen: false, depth: 1 };
+    const node = (type: string, name: string, rect: [number, number, number, number]): UiaNode => ({ ...base, id: name, type, name, rect });
+    const nodes = [
+      node("Button", "Minimize", [1076, 0, 1144, 66]), node("Text", "Pinned", [27, 411, 409, 441]),
+      node("Text", "What is six times seven?", [677, 169, 1200, 200]), node("Text", "Message collapsed", [493, 240, 700, 262]), node("Text", "42", [493, 279, 518, 309]),
+      { ...node("Edit", "Write your prompt to Claude", [529, 689, 1128, 721]), focusable: true, readOnly: false, value: "" },
+      node("Button", "Add files", [475, 684, 518, 726]), node("Button", "Dictate", [1140, 684, 1182, 726]), node("Button", "Mode", [1170, 750, 1236, 798]),
+    ];
+    expect(contentLines(nodes)).toEqual(["What is six times seven?", "42"]);
+  });
 });

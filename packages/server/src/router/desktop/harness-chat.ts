@@ -37,6 +37,10 @@ export function entryOf(nodes: UiaNode[], earlier?: ChatMemory | null): Pick<Cha
   return { ...(entry !== undefined ? { entry } : earlier?.entry !== undefined ? { entry: earlier.entry } : {}), ...(titles.length > 0 ? { titles } : {}) };
 }
 
+/** The page calls itself a new chat ("New session - Claude"): its start page can hold any amount of other text (recent chats, tips). */
+const NEW_PAGE = /^new (?:chat|conversation|session|thread|task)$/i;
+const titledNew = (nodes: UiaNode[]): boolean => nodes.some((n) => n.type === "Document" && NEW_PAGE.test(norm(n.name).split(/ [-|\u2013\u2014] /)[0]!));
+
 /** An empty chat is on screen: a message box, and at most a greeting. A window that shows no text at all is no proof of that. */
 export function emptyChat(nodes: UiaNode[]): boolean {
   const box = findInput(nodes)?.node;
@@ -220,7 +224,8 @@ export async function ensureHarnessChat(
   const opened = (): { state: ChatState; occupied?: boolean } | null => {
     if (findInput(snap.nodes) === null) return null;
     const lines = contentLines(snap.nodes);
-    return lines.length <= OCCUPIED_LINES ? { state: "new" } : { state: "current", occupied: true };
+    // Only asked after a new-chat control or key: a chat of the user's can keep such a title until the app has named it.
+    return lines.length <= OCCUPIED_LINES || titledNew(snap.nodes) ? { state: "new" } : { state: "current", occupied: true };
   };
 
   /**

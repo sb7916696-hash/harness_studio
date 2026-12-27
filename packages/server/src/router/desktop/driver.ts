@@ -156,6 +156,11 @@ export interface DesktopDriver {
   veilWindows?(pids: number[], restore: number | undefined, ms: number): Promise<{ hidden: number }>;
   /** Before a step that only works in front: the window is made invisible, so that coming forward covers nothing. */
   startedPrograms?(pid: number): Promise<{ taken: boolean; programs: Array<{ pid: number; name: string }> }>;
+  /** For `ms` from now, an app that raises itself is put behind the window the user is in; one the user goes to is left in front. */
+  stayBehind?(window: DesktopWindow, user: number, ms: number): Promise<{ returned: number }>;
+  /** While a window is worked in: above the others but unseen and letting clicks through, so its page keeps drawing where another window covers it. */
+  lift?(window: DesktopWindow, user: number): Promise<{ ok: boolean }>;
+  lower?(window: DesktopWindow): Promise<{ ok: boolean }>;
   holdUnseen?(window: DesktopWindow): Promise<{ ok: boolean }>;
   /** After it: `restore` is in front again and the window lies below the others, looking as it did. */
   letBack?(window: DesktopWindow, restore?: number): Promise<{ ok: boolean }>;

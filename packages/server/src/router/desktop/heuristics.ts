@@ -42,6 +42,9 @@ const AGE = /^(?:just now|(?:\d+|an?)\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|h
 /** An age in its shortest form ("2m"): only a stamp where a button of the message stands right beside it; it could be an answer. */
 const SHORT_AGE = /^\d+\s?(?:s|m|min|h|d|w|mo|y)$/i;
 
+/** Said to a screen reader when a long message is folded (Claude Desktop does it to the prompt), not part of any message. */
+const FOLDED = /^message (collapsed|expanded)$/i;
+
 /** What a chat's text is: the Text controls. Buttons, links, tabs, menus and the message box are chrome. */
 export function contentLines(all: UiaNode[]): string[] {
   return contentNodes(all).map((n) => n.name.replace(/\r\n?/g, "\n").trim());
@@ -56,6 +59,8 @@ export function under(nodes: UiaNode[], parent: UiaNode): UiaNode[] {
   return nodes.slice(i + 1, end);
 }
 
+/** The most an icon button measures, and stands away from the box it belongs to. */
+const BESIDE_BOX_PX = 60;
 /**
  * What is beside a chat's messages and never one of them: what is written in the message box (a draft, its grey hint), and, in a window
  * whose box is at the bottom, what is below it or in another column (a download's percentage, a status bar, the list of chats).
@@ -66,8 +71,13 @@ function besideMessages(nodes: UiaNode[]): (n: UiaNode) => boolean {
   const inside = new Set(under(nodes, box).map((n) => n.id));
   // Messages come before the box in reading order, even where they are scrolled past it.
   const after = new Set(nodes.slice(nodes.findIndex((n) => n.id === box.id) + 1).map((n) => n.id));
-  const [left, top, right, bottom] = box.rect;
+  const [, top, , bottom] = box.rect;
   const shown = nodes.filter((n) => !n.offscreen);
+  // The small buttons on its row (attach, voice) belong to the box: a message starts where they do, and a short answer ("42") can end
+  // before the box's own text begins.
+  const icons = shown.filter((n) => n.type === "Button" && n.rect[2] - n.rect[0] <= BESIDE_BOX_PX && n.rect[1] < bottom && n.rect[3] > top);
+  const left = Math.min(box.rect[0], ...icons.filter((n) => n.rect[2] <= box.rect[0] + 2 && box.rect[0] - n.rect[2] <= BESIDE_BOX_PX).map((n) => n.rect[0]));
+  const right = Math.max(box.rect[2], ...icons.filter((n) => n.rect[0] >= box.rect[2] - 2 && n.rect[0] - box.rect[2] <= BESIDE_BOX_PX).map((n) => n.rect[2]));
   const low = Math.max(...shown.map((n) => n.rect[3])), high = Math.min(...shown.map((n) => n.rect[1]));
   const atBottom = right - left > 100 && low > high && bottom - high > (low - high) * 0.7 && top > high;
   return (n) => inside.has(n.id) || (atBottom && n.rect[2] > n.rect[0] && ((n.rect[1] >= bottom - 2 && after.has(n.id)) || n.rect[2] <= left || n.rect[0] >= right));
@@ -84,7 +94,7 @@ export function contentNodes(all: UiaNode[]): UiaNode[] {
     // Text that is not shown (a screen-reader label such as "You said:" is 2 px wide, a line break has no size) is not conversation.
     if (n.rect[2] - n.rect[0] <= 4 || n.rect[3] - n.rect[1] <= 4) continue;
     const name = n.name.replace(/\r\n?/g, "\n").trim();
-    if (name === "" || CLOCK.test(name) || AGE.test(name) || (SHORT_AGE.test(name) && nodes.some((b) => b.type === "Button" && !b.offscreen && b.rect[0] >= n.rect[2] - 2 && b.rect[0] - n.rect[2] <= 40 && b.rect[1] < n.rect[3] && b.rect[3] > n.rect[1])) || (name.length <= 160 && SMALL_PRINT.test(name))) continue;
+    if (name === "" || FOLDED.test(name) || CLOCK.test(name) || AGE.test(name) || (SHORT_AGE.test(name) && nodes.some((b) => b.type === "Button" && !b.offscreen && b.rect[0] >= n.rect[2] - 2 && b.rect[0] - n.rect[2] <= 40 && b.rect[1] < n.rect[3] && b.rect[3] > n.rect[1])) || (name.length <= 160 && SMALL_PRINT.test(name))) continue;
     // A frame that carries the words of the text inside it: the same words, once.
     const last = out[out.length - 1];
     if (last !== undefined && last.name === n.name && n.depth > last.depth && within(n.rect, last.rect)) continue;

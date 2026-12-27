@@ -10,6 +10,8 @@ import type { DesktopDriver, DesktopWindow, ForegroundInfo } from "./driver.js";
 const ACTS = new Set<string | symbol>(["insert", "invoke", "expand"]);
 /** An app takes a moment to raise itself. */
 const LOOK_AFTER_MS = [60, 400];
+/** How long after an action the driver itself watches for it (Claude Desktop raises itself again seconds after its page changed). */
+const WATCH_MS = 10_000;
 
 export function keepingBehind(driver: DesktopDriver, opts: { waits?: number[] } = {}): DesktopDriver {
   const giveBack = async (win: DesktopWindow, user: ForegroundInfo): Promise<void> => {
@@ -28,11 +30,13 @@ export function keepingBehind(driver: DesktopDriver, opts: { waits?: number[] } 
       return async (...args: unknown[]) => {
         const win = args[0] as DesktopWindow;
         const user = isCdpWindow(win) || target.hideWindows === undefined ? undefined : await target.foregroundInfo().catch(() => undefined);
+        // Only when the user was somewhere else: someone working in that app keeps it.
+        const elsewhere = user !== undefined && user.hwnd !== 0 && user.pid !== win.pid;
+        const watched = elsewhere && opts.waits === undefined && target.stayBehind !== undefined && (await target.stayBehind(win, user.hwnd, WATCH_MS).then(() => true, () => false));
         try {
           return await call(...args);
         } finally {
-          // Only when the user was somewhere else: someone working in that app keeps it.
-          if (user !== undefined && user.hwnd !== 0 && user.pid !== win.pid) await giveBack(win, user);
+          if (elsewhere && !watched) await giveBack(win, user);
         }
       };
     },

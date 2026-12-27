@@ -227,14 +227,14 @@ public static class Veil {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr s, ref PROCESSENTRY32 e);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
-  const int EXSTYLE = -20, LAYERED = 0x80000, TRANSPARENT = 0x20, TOOLWINDOW = 0x80, APPWINDOW = 0x40000;
+  const int EXSTYLE = -20, LAYERED = 0x80000, TRANSPARENT = 0x20, TOOLWINDOW = 0x80, APPWINDOW = 0x40000, TOPMOST = 8;
   /// How long a veiled window has to stay in front before it counts as opened by the user (an app can raise itself for a moment).
   const int USER_OPENED_MS = 1500;
   /// Not 0: Windows draws nothing of a window that is fully transparent, and an app that waits for its first picture then waits for ever
   /// (Freebuff stayed on "Loading", lists did not open). 1 of 255 cannot be seen.
   const byte UNSEEN = 1;
 
-  class Entry { public int Style; public int Pid; public bool WasMinimized; public DateTime? FrontSince; /* in front on purpose, for a send */ public bool Held; /* the user's own window, veiled only for that send */ public bool Borrowed; }
+  class Entry { public int Style; public int Pid; public bool WasMinimized; public DateTime? FrontSince; /* in front on purpose, for a send */ public bool Held; /* the user's own window, veiled only for that send */ public bool Borrowed; /* above the others, unseen, so that its page keeps drawing */ public bool Lifted; }
   static readonly Dictionary<IntPtr, Entry> veiled = new Dictionary<IntPtr, Entry>();
   /// One started program and every process it started since (a launcher that has ended keeps its children here).
   class Launch { public HashSet<int> Pids = new HashSet<int>(); /* the names of its programs, and when one of them last got a console */ public HashSet<int> Named = new HashSet<int>(); public HashSet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); public DateTime ConsoleAt = DateTime.MinValue; public DateTime From, To; /* the user opened its window: it is theirs now */ public bool Taken; }
@@ -272,7 +272,7 @@ public static class Veil {
             // Still in use by another driver that is running.
             if (Alive(owner)) continue;
             IntPtr w = new IntPtr(h);
-            if (IsWindow(w) && PidOf(w) == pid) { Entry e = new Entry(); e.Style = style; Uncover(w, e, true); }
+            if (IsWindow(w) && PidOf(w) == pid) { Entry e = new Entry(); e.Style = style; e.Lifted = (GetStyle(w, EXSTYLE) & TOPMOST) != 0 && (style & TOPMOST) == 0; Uncover(w, e, true); }
           }
         }
       } catch { }
@@ -383,6 +383,7 @@ public static class Veil {
   }
   static void Uncover(IntPtr h, Entry e, bool minimize) {
     if (!IsWindow(h)) return;
+    if (e.Lifted) SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x0013);
     if (minimize) ShowWindow(h, 7);
     SetLayeredWindowAttributes(h, 0, 255, 2);
     SetStyle(h, EXSTYLE, e.Style);
@@ -532,6 +533,29 @@ public static class Veil {
       return true;
     }
   }
+  /// A page that other windows cover whole stops drawing (Chromium), so nothing done in it shows. While it is worked in, the window lies above
+  /// the others: unseen, letting every click through, and without the focus.
+  public static bool Lift(long hwnd) {
+    IntPtr h = new IntPtr(hwnd);
+    lock (gate) {
+      if (!IsWindow(h) || IsIconic(h) || veiled.ContainsKey(h)) return false;
+      Cover(h, PidOf(h), false);
+      Entry e = veiled[h]; e.Borrowed = true; e.Held = true; e.Lifted = (e.Style & TOPMOST) == 0;
+      SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0013);
+      return true;
+    }
+  }
+  /// After it. `shown`: the user has gone to the window, which is theirs to see at once; otherwise it lies below the others again.
+  public static bool Lower(long hwnd, bool shown) {
+    IntPtr h = new IntPtr(hwnd);
+    lock (gate) {
+      Entry e;
+      if (!veiled.TryGetValue(h, out e) || !e.Held || !e.Borrowed) return false;
+      if (shown && e.Lifted) { SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0013); e.Lifted = false; }
+      Uncover(h, e, false); veiled.Remove(h); Save();
+      return true;
+    }
+  }
   /// Minimises the borrowed windows again and takes their veil off. `all`: also the veil of started programs, which are left minimised.
   public static int Release(bool all) {
     lock (gate) {
@@ -547,6 +571,98 @@ public static class Veil {
 }
 
 /// Plain user32 calls the script uses.
+/// An app of the user's that is worked in behind other windows can bring itself forward, also seconds later: the window the user was in gets
+/// the front back at once. An app the user goes to (a click on it or on the taskbar, Alt+Tab, the Windows key) is left in front.
+public static class Behind {
+  [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
+  /// How long after a click or key of the user's an app can take to come forward because of it.
+  const int CHOSEN_MS = 1500;
+  static readonly object gate = new object();
+  static int target;
+  static IntPtr user = IntPtr.Zero;
+  static DateTime until = DateTime.MinValue, chosenAt = DateTime.MinValue;
+  static Thread watcher;
+  static int returned;
+  /// The window that lies unseen above the others while it is worked in.
+  static long lifted;
+  /// An editor takes a text only while it has the focus: for that moment the lifted window (unseen) may keep it, once the user has paused.
+  static DateTime leaveUntil = DateTime.MinValue;
+  public static bool Leave(int ms) { lock (gate) { if (lifted == 0) return false; leaveUntil = DateTime.UtcNow.AddMilliseconds(ms); return true; } }
+  static DateTime keyAt = DateTime.MinValue;
+  /// How long the user has pressed no key and no mouse button (moving the mouse disturbs nothing). Known while a window is watched.
+  public static double KeyIdle() { return (DateTime.UtcNow - keyAt).TotalMilliseconds; }
+  public static void Resume() { lock (gate) { leaveUntil = DateTime.MinValue; } }
+  public static bool IsLifted(long hwnd) { lock (gate) { return lifted != 0 && lifted == hwnd; } }
+  public static bool Lift(int pid, long hwnd, long userWindow) {
+    if (!Veil.Lift(hwnd)) return false;
+    Watch(pid, userWindow, 0);
+    lock (gate) { lifted = hwnd; }
+    return true;
+  }
+  public static bool Lower(long hwnd, int ms) {
+    lock (gate) { if (lifted == hwnd) lifted = 0; DateTime t = DateTime.UtcNow.AddMilliseconds(ms); if (t > until && watcher != null) until = t; }
+    return Veil.Lower(hwnd, false);
+  }
+  static int PidOf(IntPtr h) { uint p; Win.GetWindowThreadProcessId(h, out p); return (int)p; }
+  static bool Down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+  static bool Choosing(int pid) {
+    if (Down(0x12) || Down(0x5B) || Down(0x5C)) return true;
+    if (!Down(1) && !Down(2)) return false;
+    PT p; if (!GetCursorPos(out p)) return false;
+    IntPtr top = GetAncestor(WindowFromPoint(p), 2);
+    if (PidOf(top) == pid) return true;
+    StringBuilder c = new StringBuilder(128); GetClassName(top, c, 128);
+    string name = c.ToString();
+    return name.IndexOf("TrayWnd") >= 0 || name.IndexOf("TaskList") >= 0 || name.IndexOf("Xaml") >= 0 || name.IndexOf("CoreWindow") >= 0 || name.IndexOf("NotifyIcon") >= 0;
+  }
+  public static void Watch(int pid, long userWindow, int ms) {
+    lock (gate) {
+      if (pid != target) { target = pid; chosenAt = DateTime.MinValue; }
+      user = new IntPtr(userWindow);
+      until = DateTime.UtcNow.AddMilliseconds(Math.Max(ms, 3000));
+      if (watcher != null && watcher.IsAlive) return;
+      watcher = new Thread(Run); watcher.IsBackground = true; watcher.Start();
+    }
+  }
+  /// How often a window was given the front back.
+  public static int Returned() { lock (gate) { return returned; } }
+  static void Run() {
+    while (true) {
+      try {
+        lock (gate) {
+          if (DateTime.UtcNow > until && lifted == 0) { watcher = null; return; }
+          if (Choosing(target)) chosenAt = DateTime.UtcNow;
+          for (int k = 1; k < 255; k++) if (Down(k)) { keyAt = DateTime.UtcNow; break; }
+          IntPtr front = Win.GetForegroundWindow();
+          int pid = front == IntPtr.Zero ? 0 : PidOf(front);
+          if (pid != 0 && pid != target) user = front;
+          else if (pid == target) {
+            if ((DateTime.UtcNow - chosenAt).TotalMilliseconds < CHOSEN_MS) { if (lifted != 0) Veil.Lower(lifted, true); lifted = 0; until = DateTime.MinValue; watcher = null; return; }
+            // The user goes on typing or clicking: their window has the focus again at once.
+            bool leave = DateTime.UtcNow < leaveUntil && KeyIdle() > 60;
+            if (!leave && IsWindow(user) && !Win.IsIconic(user)) {
+              Front(user, front);
+              if (Win.GetForegroundWindow() == user) { returned++; if (lifted == 0) Win.SetWindowPos(front, new IntPtr(1), 0, 0, 0, 0, 0x0013); }
+            }
+          }
+        }
+      } catch { }
+      Thread.Sleep(25);
+    }
+  }
+  static void Front(IntPtr h, IntPtr now) {
+    uint p; uint thread = Win.GetWindowThreadProcessId(now, out p), me = Win.GetCurrentThreadId();
+    bool joined = thread != 0 && thread != me && Win.AttachThreadInput(me, thread, true);
+    try { Win.BringWindowToTop(h); Win.SetForegroundWindow(h); } finally { if (joined) Win.AttachThreadInput(me, thread, false); }
+  }
+}
+
 public static class Win {
   [StructLayout(LayoutKind.Sequential)] struct LASTINPUT { public uint cbSize, dwTime; }
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
