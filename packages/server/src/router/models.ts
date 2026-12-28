@@ -857,8 +857,28 @@ export class ModelRouter {
     // Desktop chat apps: allowed by the user and connected (a profile that round-tripped). Their model is whatever the app is set to.
     // An app the user chose by name is used whatever happened to it a moment ago.
     const chosen = opts.onlyApp === undefined ? undefined : this.desktop?.choosableApps?.().find((a) => a.id === opts.onlyApp);
+    // One app with a command line and a window: the command line is the easier way, so its window (connected or not) stays out while the
+    // command line can really take this step: connected, signed in, not resting, not blocked and allowed to run. In every other case
+    // (missing, not set up, signed out, failing, out of allowance) the window is offered.
+    const overCli = new Set(
+      out.flatMap((c) => {
+        if (c.kind !== "cli-text" || c.agentId === undefined) return [];
+        if (this.router.restOf(c.key) !== undefined) return [];
+        if (this.isLeftOut(c)) return [];
+        if (c.meta?.cost === "paid" && !limits.allowPaid) return [];
+        return [c.agentId];
+      }),
+    );
+    const cliInstead = (id: string): string | undefined => {
+      const cli = APP_REGISTRY.find((a) => a.id === id)?.cli;
+      return chosen === undefined && cli !== undefined && overCli.has(cli) ? cli : undefined;
+    };
     if (this.desktop !== null) {
       for (const d of chosen?.connected === true ? [chosen] : this.desktop.readyApps()) {
+        if (cliInstead(d.id) !== undefined) {
+          reject("its command line works and is easier", d.name);
+          continue;
+        }
         if (limits.localOnly) {
           reject("local-only mode is on", d.name);
           continue;
@@ -876,21 +896,8 @@ export class ModelRouter {
     // Installed desktop apps that are closed or not connected yet: opened and connected when picked. Never for small talk, and not
     // while the same product answers over its command line; a command line that needs a sign-in falls back to the app here.
     if (this.desktop !== null && opts.conversation !== true && !limits.localOnly) {
-      // Only a command line that can really take this step keeps its app out: connected, not resting, not
-      // blocked and allowed to run. A CLI that ran out of allowance (or that the user turned paid use off for)
-      // used to hide the app as well, so Freebuff and ChatGPT desktop never appeared.
-      const overCli = new Set(
-        out.flatMap((c) => {
-          if (c.kind !== "cli-text" || c.agentId === undefined) return [];
-          if (this.router.restOf(c.key) !== undefined) return [];
-          if (this.isLeftOut(c)) return [];
-          if (c.meta?.cost === "paid" && !limits.allowPaid) return [];
-          return [c.agentId];
-        }),
-      );
       for (const d of chosen?.connected === false ? [chosen] : this.desktop.openableApps?.() ?? []) {
-        const cli = APP_REGISTRY.find((a) => a.id === d.id)?.cli;
-        if (cli !== undefined && overCli.has(cli) && chosen === undefined) continue;
+        if (cliInstead(d.id) !== undefined) continue;
         const key = d.id + "/chat";
         if (this.router.restOf(key) !== undefined) continue;
         const lv = levelResolver.resolve({ key, modelId: d.id + "-desktop", legacyTier: "balanced" });
@@ -1363,6 +1370,17 @@ export class ModelRouter {
       const restKey = restKeyFor(scoped, { appId: who.appId, modelKey: c.key });
       if (failure.failed !== true && restKey !== null && restKey.endsWith("/*") && scoped.rests === "provider" && this.router.restOf(restKey) === undefined && failure.state !== "CONTEXT_LIMIT") this.router.rest(restKey, Math.max(60_000, failure.until - Date.now()), failure.state + ": " + failure.reason + " (" + scoped.scope + " scope)", failure.state);
       (state.triedKeys ??= new Set()).add(c.key);
+      // A command line that just failed kept its app's window out of the queue: that window is the next way to the same app. After a used-up
+      // allowance it waits behind the others, as the app may count both against one account.
+      if (c.kind === "cli-text" && state.conversation !== true) {
+        const queued = new Set(state.queue.map((q) => q.key));
+        const windows = (await this.rank(state.rating?.level ?? "medium", { onlyApp: state.onlyApp }))
+          .filter((q) => q.kind === "desktop-text" && !queued.has(q.key) && state.triedKeys?.has(q.key) !== true && APP_REGISTRY.find((a) => a.id === identityOf(q).appId)?.cli === c.agentId);
+        if (windows.length > 0) {
+          state.queue = exhausted ? [...state.queue, ...windows] : [...windows, ...state.queue];
+          yield { type: "thinking-delta", text: c.label + " did not work, so " + windows.map((q) => q.label).join(", ") + " can take over through its window.\n" };
+        }
+      }
       // The next candidate, by the downgrade policy (fallback.ts planFallback): same level first, a lower one only when it is allowed, and never a significant drop without the user's approval.
       const plan = this.planNext(state, c, who, scope, reason);
       // Approval is for a real loss of quality. When nothing available is lower than the app that stopped (the task's minimum level is a

@@ -4,6 +4,7 @@
  * the app: ChatGPT, Codex and Freebuff desktop were never offered this way. Stand-in agents: nothing runs.
  */
 import { describe, expect, it } from "vitest";
+import type { HarnessModelRequest, ProviderEvent } from "@harness-studio/providers";
 import type { FoundCliAgent } from "../src/agents.js";
 import { ModelPool, tierOf, type Listed } from "../src/model-pool.js";
 import { ModelRouter } from "../src/router/models.js";
@@ -66,6 +67,50 @@ describe("a desktop app whose command line is also a candidate", () => {
     const keys = (await mr.rank("medium")).map((c) => c.key);
     expect(keys).not.toContain("codex/default");
     expect(keys).toContain("chatgpt/chat");
+  });
+});
+
+describe("the window as the way when the command line is not one", () => {
+  const connected = { readyApps: () => [{ id: "chatgpt", name: "ChatGPT Desktop" }], openableApps: () => [] };
+  const keysOf = async (mr: ModelRouter) => (await mr.rank("medium")).map((c) => c.key);
+
+  it("a window that is already connected stays out too while the command line works", async () => {
+    const { mr } = await setup();
+    mr.setDesktop(connected as never);
+    const keys = await keysOf(mr);
+    expect(keys).toContain("codex/default");
+    expect(keys).not.toContain("chatgpt/chat");
+  });
+
+  it.each([["connected", connected], ["not connected yet", { readyApps: () => [], openableApps: connected.readyApps }]])("is offered when the command line has no working way in: not signed in, not set up or not tested (window %s)", async (_state, desktop) => {
+    const { mr } = await setup();
+    mr.setDesktop(desktop as never);
+    mr.setConnections({ wayFor: () => null, markUnavailable: () => undefined } as never);
+    expect(await keysOf(mr)).toEqual(["chatgpt/chat"]);
+  });
+
+  it.each([["is not installed", [] as FoundCliAgent[]], ["does not run here", [{ ...AGENTS[0]!, ready: false }]]])("is offered when the command line %s", async (_why, agents) => {
+    const pool = new ModelPool(null, { locate: async () => null, version: async () => "1", list: async () => [] });
+    pool.setBudget({ autoVerify: false });
+    const mr = new ModelRouter(new Router(pool, { agents: async () => agents }));
+    mr.setConnections({ wayFor: () => null, markUnavailable: () => undefined } as never);
+    mr.setDesktop({ readyApps: () => [], openableApps: () => [{ id: "chatgpt", name: "ChatGPT Desktop" }] } as never);
+    expect(await keysOf(mr)).toEqual(["chatgpt/chat"]);
+  });
+
+  it("takes over in the same step when the command line fails", async () => {
+    const { mr } = await setup();
+    const asked: string[] = [];
+    mr.setCliRunner(async function* () { asked.push("codex"); yield { type: "exit" as const, code: 1, stderr: "it broke" }; });
+    mr.setDesktop({
+      ...connected, setNextTitle: () => undefined, view: () => [],
+      stream: async function* (id: string) { asked.push(id); yield* [{ type: "text-delta", text: "from the window" }, { type: "finish", reason: "stop" }] as ProviderEvent[]; },
+    } as never);
+    const req = { model: "auto", messages: [{ id: "u", role: "user", blocks: [{ kind: "text", text: "Explain what a binary search does in this project" }] }], tools: [] } as unknown as HarnessModelRequest;
+    let text = "";
+    for await (const e of mr.stream({ key: "s", queue: [], current: null, rating: null, resolve: async () => { throw new Error("none"); } } as never, req, process.cwd(), new AbortController().signal)) if (e.type === "text-delta") text += e.text;
+    expect(asked).toEqual(["codex", "chatgpt"]);
+    expect(text).toContain("from the window");
   });
 });
 

@@ -18,16 +18,23 @@ export interface BrainKeyFormProps {
   onSaved: () => void;
   /** Compact spacing for the Settings page. */
   compact?: boolean;
+  /** False when the user has just picked some permissions by hand: "Turn everything on" then starts unticked. */
+  offerEverything?: boolean;
 }
 
+/** What "Turn everything on" does, next to every control that does it (server: router/everything-on.ts). */
+export const EVERYTHING_TEXT =
+  "Finds the AI apps on this computer, connects them with a short test prompt on your own accounts, uses their windows, lets coding agents change files, and switches on OpenClaw and screen control (it still asks before using mouse or keyboard). Claude is included, although Anthropic's terms restrict automated use of its app. Apps you switched off by hand stay off, and you can switch off any of it later.";
+
 /** The form: one key, Test key, and Activate brain (which only succeeds after a provider answers). */
-export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
+export function BrainKeyForm({ onSaved, compact = false, offerEverything = true }: BrainKeyFormProps) {
   const toastNow = useApp((s) => s.toastNow);
   const refreshProviders = useApp((s) => s.refreshProviders);
   const setRouterLocked = useApp((s) => s.setRouterLocked);
   const [key, setKey] = useState("");
   const [provider, setProvider] = useState("");
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  const [everything, setEverything] = useState(offerEverything);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; provider?: string; error?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -70,12 +77,12 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
     setResult(null);
     try {
       // The server tries the key first; a refused key changes nothing and stays locked.
-      const view = await api.saveBrainKey(secret, chosen);
+      const view = await api.saveBrainKey(secret, chosen, everything);
       setRouterLocked(false);
       localStorage.setItem(LOCALSTORAGE_KEY, "1");
       void refreshProviders();
       toastNow(
-        "Brain active" + (view.brainProvider !== null ? " (" + labelOf(view.brainProvider) + ")" : "") + ". Routing is unlocked.",
+        "Brain active" + (view.brainProvider !== null ? " (" + labelOf(view.brainProvider) + ")" : "") + ". Routing is unlocked." + (everything ? " Everything is on; your AI apps are being found and connected." : ""),
         "info",
       );
       onSaved();
@@ -138,6 +145,14 @@ export function BrainKeyForm({ onSaved, compact = false }: BrainKeyFormProps) {
             </option>
           ))}
         </select>
+      </label>
+
+      <label className="flex items-start gap-2 text-[11px] text-muted">
+        <input type="checkbox" className="mt-0.5" checked={everything} disabled={busy} onChange={(event) => setEverything(event.target.checked)} data-testid="router-key-everything" />
+        <span>
+          <span className="text-fg">Turn everything on</span>
+          <span className="mt-0.5 block text-[10.5px] leading-4 text-faint">{EVERYTHING_TEXT}</span>
+        </span>
       </label>
 
       {result && (

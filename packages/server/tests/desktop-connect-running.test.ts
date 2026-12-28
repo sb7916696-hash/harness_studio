@@ -110,3 +110,36 @@ describe("apps already open are connected at start-up", () => {
     expect(fake.launches).toBe(0);
   }, 20_000);
 });
+
+/** Microsoft Copilot's way: text goes in from behind, but nothing is sent unless its window has the focus. */
+class NeedsFocus extends OpenChat {
+  focused = false;
+  held: string[] = [];
+  override async foregroundInfo() { return this.focused ? { hwnd: 4, pid: 4242, exe: "openchat" } : { hwnd: 99, pid: 7, exe: "video" }; }
+  override async foreground() { return { ok: this.focused, foreground: await this.foregroundInfo() }; }
+  override async press(w: DesktopWindow, keys: string) { if (this.focused) await super.press(w, keys); }
+  override async invoke() { return this.focused ? super.invoke() : "Send"; }
+  async holdUnseen() { this.focused = true; this.held.push("held"); return { ok: true }; }
+  async letBack(_w: DesktopWindow, to?: number) { this.focused = false; this.held.push("back to " + to); return { ok: true }; }
+}
+
+describe("Connect, on an app that sends only with the focus", () => {
+  it("gives it the focus out of sight for the send, and the user's window back", async () => {
+    const fake = new NeedsFocus();
+    const manager = new DesktopManager({
+      driver: fake,
+      profiles: new ProfileStore(null),
+      grants: { allowed: () => true, set: () => undefined },
+      apps: () => [{ id: "openchat", name: "Open Chat", exe: "openchat.exe", installed: true, running: true, desktop: {}, path: "C:\\fake\\openchat.exe" }],
+      timing: { pollMs: 20, quietMs: 100, replyTimeoutMs: 4000, settleMs: 0 },
+      assist: { folder: () => "C:\\fake", loadMs: 50, settleMs: 0 },
+    });
+    const r = await manager.connect("openchat");
+    expect(r.reason).toMatch(/round-tripped/);
+    expect(r.ok).toBe(true);
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.held[0]).toBe("held");
+    expect(fake.held.at(-1)).toBe("back to 99");
+    expect(fake.focused).toBe(false);
+  }, 60_000);
+});

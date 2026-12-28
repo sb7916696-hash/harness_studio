@@ -499,6 +499,16 @@ let autoDone: Promise<void> | null = null;
  * Adds every agent-like program on PATH that the table doesn't know, from its own --help, so
  * a machine with any number of CLI agents works without code changes. Runs once per process.
  */
+/** The folders under the user's own profile that installers of command lines use. */
+export function commandDirs(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+  return [
+    env.APPDATA !== undefined ? path.join(env.APPDATA, "npm") : "",
+    env.LOCALAPPDATA !== undefined ? path.join(env.LOCALAPPDATA, "pnpm") : "",
+    env.LOCALAPPDATA !== undefined ? path.join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links") : "",
+    ...[".local/bin", ".cargo/bin", ".bun/bin", ".deno/bin", ".volta/bin", "go/bin", "scoop/shims", ".opencode/bin"].map((d) => path.join(home, ...d.split("/"))),
+  ].filter((d) => d !== "");
+}
+
 /** Folders where a real install puts a program (per-user and system installers, package managers). A program elsewhere on PATH is never run to read its help. */
 export function trustedInstallDirs(home = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs = [

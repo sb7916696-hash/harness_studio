@@ -103,7 +103,8 @@
       ],
       "exclude": [
         "native-host",
-        "command-runner"
+        "command-runner",
+        "codexprimaryruntime"
       ],
       "cli": "codex",
       "notes": "OpenAI's Codex desktop app (Microsoft Store). The Codex CLI uses the same login.",

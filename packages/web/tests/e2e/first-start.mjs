@@ -143,10 +143,29 @@ async function main() {
     await page.keyboard.press("Escape");
     await T("router-lock-float").click();
     await T("router-key-input").fill(GROQ_KEY);
+    // It also turns on what the first page left off, and says what that means, unless the user unticks it.
+    const everything = async () => (await app.inject({ method: "GET", url: "/api/router/everything" })).json().on;
+    check(await T("router-key-everything").isChecked(), "turning everything on is offered with the key");
+    check((await everything()) === false && (await view()).choices.connectApps === false, "it was off until now");
+    if (process.env.SHOT_KEY) await page.screenshot({ path: process.env.SHOT_KEY });
     await T("router-key-save").click();
     await T("router-lock-float").waitFor({ state: "detached" });
+    check((await everything()) === true, "everything is on");
+    check(Object.values((await view()).choices).every(Boolean), "with every permission of the first page");
+    const claw = (await app.inject({ method: "GET", url: "/api/openclaw" })).json().settings;
+    check(claw.enabled === true && claw.useBrain === true, "OpenClaw too");
     const router = (await app.inject({ method: "GET", url: "/api/router" })).json();
     check(router.brainProvider === "groq" && router.brainLocked === false, "the key unlocks routing");
+    // A computer that already has its key gets a button for the same in Settings > Routing.
+    const off = { findApps: true, connectApps: false, desktopApps: false, agentsEdit: false, screenControl: false };
+    await app.inject({ method: "PUT", url: "/api/setup", payload: off });
+    await page.reload();
+    await T("composer-input").waitFor();
+    await page.keyboard.press("Control+,");
+    await T("settings-tab-router").click();
+    await T("everything-on-button").click();
+    await T("everything-on").waitFor({ state: "detached" });
+    check((await everything()) === true && (await view()).choices.desktopApps === true, "the button turns everything on");
     check(pageErrors.length === 0, "page errors: " + pageErrors.join(" | "));
     console.log("E2E first start PASS: " + assertions + " assertions");
   } catch (error) {

@@ -65,6 +65,10 @@ export class RouterSettings {
   /** Command-line agents the user switched on or off (app-use.ts). */
   private agentUseValue: Record<string, boolean>;
   private appsAskValue: boolean;
+  /** "Turn everything on": every app of the built-in list may be used without its own yes, also one installed later. */
+  private everyAppValue: boolean;
+  /** Apps the user switched off by hand ("cli:id", "window:id"): turning everything on leaves these off. Any other "off" only means nobody answered. */
+  private readonly offByHand: Set<string>;
   /**
    * "Allow desktop control" (owner decision: ON by default, nothing asks the user). While it is on Harness-Studio may bring registry desktop apps
    * to the front and type into them; the user can turn it off and then it stays off (a saved `false` is never overridden).
@@ -103,6 +107,8 @@ export class RouterSettings {
     this.directValue = isRecord(saved.directAccess) ? Object.fromEntries(Object.entries(saved.directAccess).filter(([, v]) => v === true).map(([k]) => [k, true])) : {};
     this.agentUseValue = isRecord(saved.agentUse) ? Object.fromEntries(Object.entries(saved.agentUse).filter(([, v]) => typeof v === "boolean") as Array<[string, boolean]>) : {};
     this.appsAskValue = saved.appsAsk === true;
+    this.everyAppValue = saved.everyApp === true;
+    this.offByHand = new Set(Array.isArray(saved.appsOff) ? saved.appsOff.filter((x): x is string => typeof x === "string") : []);
     this.desktopValue = isRecord(saved.desktopAllowed) ? Object.fromEntries(Object.entries(saved.desktopAllowed).filter(([, v]) => typeof v === "boolean") as Array<[string, boolean]>) : {};
     // Before the first-start page is answered nothing on this computer is connected or driven (setup.ts).
     const asked = !setupPending(settings.read("user"));
@@ -171,7 +177,7 @@ export class RouterSettings {
   desktopAllowed(appId: string): boolean {
     if (!this.desktopConsentValue) return false;
     const own = this.desktopValue[appId];
-    if (this.appsAskValue) return own === true;
+    if (this.appsAskValue) return own ?? (this.everyAppValue && REGISTRY_DESKTOP_IDS.has(appId));
     return REGISTRY_DESKTOP_IDS.has(appId) && !ASK_FIRST_IDS.has(appId) ? own !== false : own === true;
   }
 
@@ -182,6 +188,32 @@ export class RouterSettings {
 
   setAppsAsk(on: boolean): void {
     this.appsAskValue = on;
+    this.save();
+  }
+
+  get everyApp(): boolean {
+    return this.everyAppValue;
+  }
+
+  /** Every app may be used from now on, except the ones the user switched off by hand. */
+  useEveryApp(): void {
+    this.everyAppValue = true;
+    this.appsAskValue = true;
+    for (const id of Object.keys(this.agentUseValue)) if (this.agentUseValue[id] === false && !this.offByHand.has("cli:" + id)) delete this.agentUseValue[id];
+    for (const id of Object.keys(this.desktopValue)) if (this.desktopValue[id] === false && !this.offByHand.has("window:" + id)) delete this.desktopValue[id];
+    this.save();
+    this.onBlockedChange?.();
+  }
+
+  /** Whether the user switched this app off by hand. */
+  switchedOff(kind: "cli" | "window", id: string): boolean {
+    return this.offByHand.has(kind + ":" + id);
+  }
+
+  /** Notes that the user set this switch by hand (the switch itself is set by the caller). */
+  setByHand(kind: "cli" | "window", id: string, on: boolean): void {
+    if (on) this.offByHand.delete(kind + ":" + id);
+    else this.offByHand.add(kind + ":" + id);
     this.save();
   }
 
@@ -198,12 +230,12 @@ export class RouterSettings {
 
   /** Whether Harness-Studio may use this app at all. */
   mayUse(kind: "cli" | "window", id: string): boolean {
-    return kind === "window" ? this.desktopAllowed(id) : (this.agentUseValue[id] ?? !this.appsAskValue);
+    return kind === "window" ? this.desktopAllowed(id) : (this.agentUseValue[id] ?? (!this.appsAskValue || this.everyAppValue));
   }
 
   /** Whether the user switched this app on by itself: then the built-in never-use words do not count for it. The user's own list always does. */
   chosenOverDefaultBlock(kind: "cli" | "window", id: string): boolean {
-    return this.mayUse(kind, id) && this.useChoice(kind, id) === true && this.blockedValue === null && process.env["HARNESS_BLOCKED_MODELS"] === undefined;
+    return this.mayUse(kind, id) && (this.everyAppValue || this.useChoice(kind, id) === true) && this.blockedValue === null && process.env["HARNESS_BLOCKED_MODELS"] === undefined;
   }
 
   /** The user's own per-app choice, or undefined when there is none. */
@@ -321,7 +353,7 @@ export class RouterSettings {
   private save(): void {
     const doc = this.settings.read("user");
     // Only the router's own keys are kept; the old role settings are dropped on the next save.
-    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, brainProvider: this.brainProviderValue, desktopOnly: this.desktopOnlyValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, agentUse: this.agentUseValue, appsAsk: this.appsAskValue, desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue, ...(this.blockedValue !== null ? { blockedModels: this.blockedValue } : {}) } });
+    this.settings.replace("user", { ...doc, router: { thinking: this.thinkingValue, brainProvider: this.brainProviderValue, desktopOnly: this.desktopOnlyValue, harnessOwnedWrites: this.ownedWritesValue, directAccess: this.directValue, desktopAllowed: this.desktopValue, agentUse: this.agentUseValue, appsAsk: this.appsAskValue, everyApp: this.everyAppValue, appsOff: [...this.offByHand], desktopConsent: this.desktopConsentValue, desktopRestart: this.desktopRestartValue, autoConnect: this.autoConnectValue, consentHighRiskApproval: this.highRiskApprovalValue, limits: this.limitsValue, levelOverrides: this.levelOverridesValue, ...(this.blockedValue !== null ? { blockedModels: this.blockedValue } : {}) } });
   }
 
   importBenchmarks(doc: unknown): BenchmarkFile {

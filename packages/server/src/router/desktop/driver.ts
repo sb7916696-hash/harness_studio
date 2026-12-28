@@ -142,7 +142,8 @@ export class DesktopDriverError extends Error {
 export interface DesktopDriver {
   supported(): DriverSupport;
   /** The top-level windows of a program (by executable name and/or process ids). */
-  listWindows(target: { exe?: string; pids?: number[] }): Promise<DesktopWindow[]>;
+  /** `path`: another installed app has the same file name, so only windows of the program at this path count. */
+  listWindows(target: { exe?: string; pids?: number[]; path?: string }): Promise<DesktopWindow[]>;
   /** Every program's shown windows, front to back (operate.ts decides which may be touched). */
   listAll?(): Promise<DesktopWindow[]>;
   /** Scrolls the control (or the window's largest scrolling part) by a page, without mouse or key; false at the end or when nothing scrolls. */

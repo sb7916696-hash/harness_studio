@@ -280,6 +280,8 @@ async function main(): Promise<void> {
   ctx.scheduler.start();
   let warm: WarmKeeper | null = null;
   let looking = false;
+  /** Connects what was found with the switches as they are now; set once the first look has begun. */
+  let connectAgain: (() => void) | null = null;
   // New coding agents join the Universal Router without the user having to scan. On a first start this waits for the user's answer.
   const lookForAgents = (): void => {
     if (looking) return;
@@ -329,6 +331,7 @@ async function main(): Promise<void> {
           return warm?.update();
         });
       setInterval(() => void connect(), 60 * 60_000).unref();
+      connectAgain = () => void connect();
       return connect();
     });
     // The autopilot (new apps and models, public benchmark scores, model levels) runs as soon as the agents are read, then on its
@@ -348,7 +351,12 @@ async function main(): Promise<void> {
   if (process.env.HARNESS_NO_SCAN !== "1") {
     if (ctx.firstStart.pending) console.log("Harness-Studio: waiting for the first-start page; nothing on this computer is scanned or connected before it is answered.");
     else if (ctx.firstStart.view().choices.findApps) lookForAgents();
-    ctx.firstStart.onAnswer((choices) => { if (choices.findApps) lookForAgents(); });
+    ctx.firstStart.onAnswer((choices) => {
+      if (!choices.findApps) return;
+      // Already looked: only what may be used has changed.
+      if (looking) connectAgain?.();
+      else lookForAgents();
+    });
   }
   if (options.open) openBrowser(`http://localhost:${options.port}`);
 

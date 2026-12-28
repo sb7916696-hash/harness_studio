@@ -19,7 +19,8 @@ import { promisify } from "node:util";
 import registryJson from "./app-registry.json" with { type: "json" };
 import type { RegistryDesktop } from "./router/desktop/desktop-agent.js";
 import { isWindowProgram } from "./router/desktop/program-kind.js";
-import { CLI_AGENTS, findCliAgents, type FoundCliAgent } from "./agents.js";
+import { installsOf, isProgramOf, packageOf, plainName, type Install } from "./same-name.js";
+import { CLI_AGENTS, commandDirs, findCliAgents, type FoundCliAgent } from "./agents.js";
 
 const run = promisify(execFile);
 
@@ -111,6 +112,8 @@ export interface DiscoveredApp {
   connectability?: Connectability;
   /** One plain sentence behind `connectability`. */
   connectabilityNote?: string;
+  /** The known app whose name this one shares, though it is another program (a second app beside ChatGPT, say). */
+  alike?: string;
 }
 
 export interface Handshake {
@@ -150,12 +153,11 @@ function listDir(dir: string): string[] {
   }
 }
 
-async function powershellJson<T>(script: string): Promise<T[]> {
-  if (process.platform !== "win32") return [];
+/** What a PowerShell list printed, as rows; nothing usable gives none. */
+export function rowsOf<T>(stdout: string): T[] {
+  const text = stdout.trim();
+  if (text === "") return [];
   try {
-    const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script + " | ConvertTo-Json -Depth 3 -Compress"], { encoding: "utf-8", windowsHide: true, timeout: 30_000, maxBuffer: 16_000_000 });
-    const text = stdout.trim();
-    if (text === "") return [];
     const parsed = JSON.parse(text) as T | T[];
     return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
@@ -163,7 +165,23 @@ async function powershellJson<T>(script: string): Promise<T[]> {
   }
 }
 
-interface Found {
+/**
+ * Runs a PowerShell list and reads its rows. PowerShell ends with code 1 when any one place it was given does not exist (a registry key
+ * most computers have and this one lacks), although it printed everything else: the rows count, not the code.
+ */
+export async function powershellJson<T>(script: string): Promise<T[]> {
+  if (process.platform !== "win32") return [];
+  // UTF-8, or a user folder with a letter outside the console's old code page comes back as another path.
+  const utf8 = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}; ";
+  try {
+    const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", utf8 + script + " | ConvertTo-Json -Depth 3 -Compress"], { encoding: "utf-8", windowsHide: true, timeout: 60_000, maxBuffer: 16_000_000 });
+    return rowsOf<T>(stdout);
+  } catch (e) {
+    return rowsOf<T>((e as { stdout?: string }).stdout ?? "");
+  }
+}
+
+export interface Found {
   where: string;
   /** What is matched against keywords: a name, folder or path. */
   text: string;
@@ -190,10 +208,45 @@ async function fromRegistry(): Promise<Found[]> {
 async function fromShortcuts(env: NodeJS.ProcessEnv): Promise<Found[]> {
   const roaming = env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
   const roots = [path.join(roaming, "Microsoft", "Windows", "Start Menu", "Programs"), path.join(env.ProgramData ?? "C:\\ProgramData", "Microsoft", "Windows", "Start Menu", "Programs")];
+  // Only folders that exist: given a missing one, Get-ChildItem -Recurse searches the whole folder above it instead.
+  const there = roots.filter((r) => fs.existsSync(r));
+  if (there.length === 0) return [];
   const rows = await powershellJson<{ Name: string | null; Target: string | null }>(
-    "$s = New-Object -ComObject WScript.Shell; Get-ChildItem " + roots.map((r) => "'" + r.replace(/'/g, "''") + "'").join(",") + " -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Name = $_.FullName; Target = $s.CreateShortcut($_.FullName).TargetPath } }",
+    "$s = New-Object -ComObject WScript.Shell; Get-ChildItem " + there.map((r) => "'" + r.replace(/'/g, "''") + "'").join(",") + " -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Name = $_.FullName; Target = $s.CreateShortcut($_.FullName).TargetPath } }",
   );
   return rows.filter((r) => typeof r.Name === "string").map((r) => ({ where: "Start Menu", text: r.Name + " | " + (r.Target ?? ""), file: r.Target || null }));
+}
+
+/** Apps from the Microsoft Store (ChatGPT, Claude, Copilot, …): no uninstall entry, and a shortcut that names no program. Their own manifest does. */
+async function fromStore(): Promise<Found[]> {
+  const rows = await powershellJson<{ Name: string | null; File: string | null }>(
+    "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' -and $_.InstallLocation } | ForEach-Object { $p = $_; $m = $null; try { $m = [xml](Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Raw -ErrorAction Stop) } catch {}; foreach ($a in @($m.Package.Applications.Application)) { if ($a.Executable) { [pscustomobject]@{ Name = $p.Name; File = (Join-Path $p.InstallLocation $a.Executable) } } } }",
+  );
+  return rows.filter((r) => typeof r.Name === "string" && typeof r.File === "string" && /\.exe$/i.test(r.File)).map((r) => ({ where: "Microsoft Store", text: r.Name + " | " + r.File, file: r.File }));
+}
+
+/** PATH with every folder of `more` it lacks added at the end, so what was found before is still found first. */
+export function widerPath(current: string, more: string[], sep: string = path.delimiter): string {
+  const key = (d: string) => d.trim().replace(/[\\/]+$/, "").toLowerCase();
+  const have = new Set(current.split(sep).map(key));
+  const extra: string[] = [];
+  for (const d of more) {
+    if (key(d) === "" || have.has(key(d))) continue;
+    have.add(key(d));
+    extra.push(d.trim());
+  }
+  return [current, ...extra].filter((d) => d !== "").join(sep);
+}
+
+/**
+ * A program keeps the PATH it was started with: a command line installed since then is invisible to it. The PATH a new terminal would
+ * get is read again before each scan, with the usual folders of installers that ask for a new sign-in first.
+ */
+export async function refreshPath(home = os.homedir()): Promise<void> {
+  if (process.platform !== "win32" || process.env.VITEST !== undefined) return;
+  const rows = await powershellJson<string | null>("@([Environment]::GetEnvironmentVariable('Path','Machine'), [Environment]::GetEnvironmentVariable('Path','User'))");
+  const saved = rows.filter((r): r is string => typeof r === "string").flatMap((r) => r.split(path.delimiter));
+  process.env.PATH = widerPath(process.env.PATH ?? "", [...saved, ...commandDirs(home).filter((d) => fs.existsSync(d))]);
 }
 
 /** The programs of the Start Menu by the name shown there. */
@@ -252,7 +305,30 @@ const lower = (s: string) => s.toLowerCase();
 export function matchApp(text: string, apps: RegistryApp[] = APP_REGISTRY): RegistryApp | undefined {
   // A folder path ends in a separator for matching, so "\programs\antigravity\\" finds the folder itself.
   const t = lower(text) + "\\";
-  return apps.find((app) => !(app.exclude ?? []).some((piece) => t.includes(piece)) && app.match.some((piece) => t.includes(piece)));
+  // The most exact piece decides: a program shown as "ChatGPT" from the package OpenAI.Codex is that package's app, not the one named ChatGPT.
+  let best: RegistryApp | undefined;
+  let length = 0;
+  for (const app of apps) {
+    if ((app.exclude ?? []).some((piece) => t.includes(piece))) continue;
+    for (const piece of app.match) if (piece.length > length && t.includes(piece)) { best = app; length = piece.length; }
+  }
+  return best;
+}
+
+/** The name an app was installed under, for the places that name it (a Start Menu shortcut's text is its file). */
+const titleOf = (f: Found): string => path.win32.basename(f.text.split(" | ")[0]!.trim()).replace(/\.(lnk|exe)$/i, "");
+
+/**
+ * The different programs among everything that matched one known window app: the known app first, then others that only share its name.
+ * A helper, an updater or an installer's icon is no app.
+ */
+function programsOf(app: RegistryApp, hits: Found[]): Array<Install<Found>> {
+  const named = hits.filter((h) => (h.where === "Microsoft Store" || h.where === "uninstall entry" || h.where === "Start Menu") && h.file !== null && /\.exe$/i.test(h.file)
+    && !/\\windows\\installer\\/i.test(h.file) && !IGNORE.some((piece) => lower(titleOf(h) + " " + path.win32.basename(h.file!)).includes(piece)) && isWindowProgram(h.file));
+  const installs = installsOf(named.map((h) => ({ name: titleOf(h), file: h.file!, from: h })));
+  const want = plainName(app.name);
+  const distance = (i: Install<Found>): number => { const n = plainName(i.name); return n === want ? 0 : 1 + Math.abs(n.length - want.length); };
+  return installs.sort((a, b) => distance(a) - distance(b) || a.key.localeCompare(b.key));
 }
 
 /** True for something that looks like an AI app though no registry entry claims it. */
@@ -303,6 +379,7 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
       : ([
           ["the uninstall registry", fromRegistry],
           ["Start Menu shortcuts", () => fromShortcuts(env)],
+          ["Microsoft Store apps", fromStore],
           ["npm global packages", fromNpm],
           ["running programs", fromProcesses],
         ] as Array<[string, () => Promise<Found[]>]>)),
@@ -349,11 +426,11 @@ export async function scanDesktopApps(onProgress: (p: ScanProgress) => void = ()
   }
 
   const results: DiscoveredApp[] = [];
-  for (const { app, hits } of byId.values()) results.push(diagnose(app, hits, agents, options.handshakes));
+  for (const { app, hits } of byId.values()) results.push(...appsFrom(app, hits, agents, options.handshakes));
   // Every command-line agent is its own entry, next to any desktop app of the same vendor.
   for (const agent of agents) results.push(diagnoseCli(agent, options.handshakes?.get(agent.id)));
   for (const [key, hits] of candidates) {
-    if (results.some((r) => lower(r.name).includes(key) || key.includes(r.id))) continue;
+    if (results.some((r) => r.alike === undefined && (lower(r.name).includes(key) || key.includes(r.id)))) continue;
     const first = hits[0]!;
     // A program the user pointed at is offered whatever its name says; a folder is looked into for its program.
     const addedByUser = hits.some((h) => h.where === "added by you");
@@ -448,7 +525,7 @@ function bestFile(hits: Found[]): string | null {
   const real = hits.filter((h) => !isConfigOnly(h) && h.file !== null);
   // The uninstall entry's icon is the app's main program; a helper in its folder is not.
   const exe = (h: Found) => /\.exe$/i.test(h.file!);
-  return (real.find((h) => h.where === "uninstall entry" && exe(h)) ?? real.find((h) => h.where === "Start Menu" && exe(h)) ?? real.find(exe) ?? real[0])?.file ?? null;
+  return (real.find((h) => h.where === "uninstall entry" && exe(h)) ?? real.find((h) => h.where === "Start Menu" && exe(h)) ?? real.find((h) => h.where !== "running" && exe(h)) ?? real.find(exe) ?? real[0])?.file ?? null;
 }
 
 function cliWays(agent: FoundCliAgent, shake: Handshake | undefined): WayResult[] {
@@ -498,6 +575,40 @@ function diagnoseCli(agent: FoundCliAgent, shake: Handshake | undefined, base?: 
   };
 }
 
+/** Everything found under one known app, as that app and any other program that only shares its name. */
+export function appsFrom(app: RegistryApp, hits: Found[], agents: FoundCliAgent[] = [], handshakes?: Map<string, Handshake>): DiscoveredApp[] {
+  const programs = app.kind === "gui" && app.desktop !== undefined ? programsOf(app, hits) : [];
+  const others = programs.slice(1);
+  const belongs = (h: Found, i: Install<Found>): boolean => i.members.includes(h) || (h.file !== null && isProgramOf(h.file, i.file) && /[\\/]/.test(h.file)) || (h.file !== null && packageOf(h.file) !== null && packageOf(h.file) === packageOf(i.file));
+  const results = [diagnose(app, others.length === 0 ? hits : hits.filter((h) => !others.some((o) => belongs(h, o))), agents, handshakes)];
+  // Another program that only shares the name is an app of its own, never folded into the known one.
+  const taken = new Set<string>();
+  for (const o of others) {
+    const own = hits.filter((h) => belongs(h, o));
+    // The very same name too (two Store packages): its package tells them apart.
+    const twin = programs.some((p) => p !== o && plainName(p.name) === plainName(o.name));
+    const name = twin ? o.name + " (" + (packageOf(o.file) ?? path.win32.basename(path.win32.dirname(o.file))) + ")" : o.name;
+    const id = "candidate:" + lower(name);
+    if (taken.has(id)) continue;
+    taken.add(id);
+    results.push({
+      id, name, kind: "gui", path: o.file, running: own.some((h) => h.running === true), alike: app.id,
+      sources: [...new Set(own.map((h) => h.where))], evidence: evidenceOf(own), transport: null, status: "candidate", reasonCode: "UNRECOGNIZED_CANDIDATE",
+      humanReason: "Its name is like " + app.name + "'s, but it is a different program, so it is listed and used on its own.",
+      fixHint: "Switch it on under Routing > Apps; Harness-Studio will inspect its window and learn how to type into it.", ways: [],
+    });
+  }
+  return results;
+}
+
+/** The name the user sees in the Start Menu when a Store app goes by another one than the registry's (the Codex app became "ChatGPT"). */
+function installedName(app: RegistryApp, hits: Found[]): string {
+  const store = app.kind === "gui" ? hits.find((h) => h.where === "Microsoft Store") : undefined;
+  if (store === undefined) return app.name;
+  const shown = plainName(titleOf(store));
+  return shown === "" || (" " + plainName(app.name) + " ").includes(" " + shown + " ") ? app.name : titleOf(store);
+}
+
 function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], handshakes?: Map<string, Handshake>): DiscoveredApp {
   // A window app has to have a program: a folder of its name alone (another tool's cache) is not an install.
   const installed = hits.some((h) => !isConfigOnly(h) && !(app.kind === "gui" && isEmptyShell(h)));
@@ -505,7 +616,7 @@ function diagnose(app: RegistryApp, hits: Found[], agents: FoundCliAgent[], hand
   const base = {
 
     id: app.id,
-    name: app.name,
+    name: installedName(app, hits),
     kind: app.kind,
     path: file === null ? null : programIn(file, app.name),
     running: hits.some((h) => h.running === true),

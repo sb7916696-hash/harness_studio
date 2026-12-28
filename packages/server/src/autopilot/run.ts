@@ -196,9 +196,12 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
     const cliState = new Map(deps.connections.view().map((c) => [c.agentId, c.state]));
     const easier = (id: string): string | null => { const cli = APP_REGISTRY.find((x) => x.id === id)?.cli; return cli !== undefined && cliState.get(cli) === "connected" ? cli : null; };
     const skippedEasier = eligible.filter((r) => easier(r.id) !== null).map((r) => r.name + " (via " + easier(r.id) + ")");
-    const todo = eligible.filter((r) => easier(r.id) === null && r.running && !r.ready && startedAt - (state.desktopAttempts[r.id] ?? 0) >= DESKTOP_RETRY_MS);
+    // Run now tries every app that is switched on, also one that is closed (it is opened out of sight) or failed a moment ago.
+    const byHand = opts.trigger === "manual";
+    const todo = eligible.filter((r) => easier(r.id) === null && !r.ready && (byHand || (r.running && startedAt - (state.desktopAttempts[r.id] ?? 0) >= DESKTOP_RETRY_MS)));
     if (deps.dryRun === true) return { status: "skipped", summary: "dry run: would connect " + (todo.length > 0 ? todo.map((r) => r.name).join(", ") : "nothing") + " (each after a read-only inspection; " + eligible.length + " switched on, " + off + " switched off)", details: { wouldConnect: todo.map((r) => r.id) } };
     if (todo.length === 0) return { status: "skipped", summary: eligible.length === 0 ? "desktop control is on but every desktop app is switched off" + (off > 0 ? " (" + off + " switched off)" : "") : "nothing to connect: " + (skippedEasier.length > 0 ? skippedEasier.length + " reached by an easier way already (" + skippedEasier.join(", ") + "), " : "") + eligible.filter((r) => r.ready).length + " ready, " + eligible.filter((r) => !r.running && !r.ready).length + " not open", details: {} };
+    const APP_LIMIT_MS = Math.max(60_000, Math.floor(240_000 / todo.length));
     const out: Array<{ id: string; ok: boolean; reason: string }> = [];
     // One at a time: each connect brings a window to the front.
     for (const r of todo) {
@@ -214,11 +217,12 @@ export async function reconcile(deps: AutopilotDeps, state: AutopilotState, cach
         continue;
       }
       if (seen != null && seen.authState === "sign-in-required" && !facts.signInNeeded.some((x) => x.id === r.id)) facts.signInNeeded.push({ id: r.id, name: r.name });
-      const c = await deps.desktop.connect(r.id, opts.signal).catch((e: unknown) => ({ ok: false, reason: (e as Error).message }));
+      // One app that never answers must not use up the time of the others.
+      const c = await deps.desktop.connect(r.id, AbortSignal.any([opts.signal, AbortSignal.timeout(APP_LIMIT_MS)])).catch((e: unknown) => ({ ok: false, reason: (e as Error).message }));
       out.push({ id: r.id, ok: c.ok, reason: c.reason });
     }
     const ok = out.filter((x) => x.ok).length;
-    return { status: ok === 0 && out.length > 0 ? "failed" : "ok", summary: ok + " of " + out.length + " desktop app(s) connected" + (ok < out.length ? " (" + out.filter((x) => !x.ok).map((x) => x.id + ": " + x.reason).join("; ").slice(0, 160) + ")" : ""), details: { results: out } };
+    return { status: ok === 0 && out.length > 0 ? "failed" : "ok", summary: ok + " of " + out.length + " desktop app(s) connected" + (ok < out.length ? " (" + out.filter((x) => !x.ok).map((x) => (rows.find((r) => r.id === x.id)?.name ?? x.id) + ": " + x.reason.slice(0, 200)).join("; ") + ")" : "") + (off > 0 ? "; " + off + " switched off in Routing > Apps" : ""), details: { results: out } };
   });
 
   // 7. OpenClaw brain: check and warm; never configures secrets.

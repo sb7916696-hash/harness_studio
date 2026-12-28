@@ -14,8 +14,9 @@ import { CliRouterViewSchema, ModelPoolViewSchema, OkResponseSchema, RouterPutBo
 import { automaticConnections, loadCustomProfiles, rememberUserCommand, type ServerContext } from "../context.js";
 import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliAgent } from "../agents.js";
 import { verdictOf } from "../router/app-state.js";
-import { APP_REGISTRY, lastAgents, scanDesktopApps, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
+import { APP_REGISTRY, lastAgents, refreshPath, scanDesktopApps, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource, VERDICTS_FILE } from "../router/desktop/index.js";
+import { registerEverythingOnRoutes, turnEverythingOn } from "../router/everything-on.js";
 import { brainPick } from "../router/desktop/brain-choice.js";
 import { mirageEyes } from "../router/desktop/vlm-eyes.js";
 import { DesktopCalls, runDesktopCall, type DesktopCall } from "../router/desktop/desktop-tool.js";
@@ -79,11 +80,13 @@ const scan = { running: false, step: "Not scanned yet", done: 0, total: 0, finis
  */
 const SCAN_CACHE_FILE = "scan-cache.json";
 const SCAN_CACHE_TTL_MS = 3 * 60 * 60_000;
+/** Raised when the scan learns to find more: a list saved by an older version is not used again. */
+const SCAN_VERSION = 2;
 function loadScanCache(dataDir: string): { at: number; apps: DiscoveredApp[]; agents: FoundCliAgent[] } | null {
   if (process.env.VITEST !== undefined) return null;
   try {
-    const doc = JSON.parse(fs.readFileSync(path.join(dataDir, SCAN_CACHE_FILE), "utf8")) as { at?: unknown; apps?: unknown; agents?: unknown };
-    if (typeof doc.at !== "number" || !Array.isArray(doc.apps) || !Array.isArray(doc.agents)) return null;
+    const doc = JSON.parse(fs.readFileSync(path.join(dataDir, SCAN_CACHE_FILE), "utf8")) as { v?: unknown; at?: unknown; apps?: unknown; agents?: unknown };
+    if (doc.v !== SCAN_VERSION || typeof doc.at !== "number" || !Array.isArray(doc.apps) || !Array.isArray(doc.agents)) return null;
     if (Date.now() - doc.at > SCAN_CACHE_TTL_MS) return null;
     // A program that was moved or removed since (an update can change its folder): looked for again.
     if ((doc.apps as DiscoveredApp[]).some((a) => a.path != null && path.isAbsolute(a.path) && !fs.existsSync(a.path))) return null;
@@ -98,7 +101,7 @@ function saveScanCache(dataDir: string, apps: DiscoveredApp[], agents: FoundCliA
     fs.mkdirSync(dataDir, { recursive: true });
     const file = path.join(dataDir, SCAN_CACHE_FILE);
     const tmp = file + "." + process.pid + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify({ at: Date.now(), apps, agents }));
+    fs.writeFileSync(tmp, JSON.stringify({ v: SCAN_VERSION, at: Date.now(), apps, agents }));
     fs.renameSync(tmp, file);
   } catch {
     // The scan stays usable for this run even when the cache cannot be written.
@@ -121,12 +124,13 @@ export function startScan(ctx: Omit<ServerContext, "app">, opts: { force?: boole
       scan.step = "Done";
       scan.done = scan.total;
       scan.finishedAt = cached.at;
-      return Promise.resolve();
+      return refreshPath().catch(() => undefined);
     }
   }
   scan.running = true;
   scanning = (async () => {
     try {
+      await refreshPath().catch(() => undefined);
       scan.apps = await scanDesktopApps((p) => {
         scan.step = p.step;
         scan.done = p.done;
@@ -294,6 +298,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     const id = desktopApp(request);
     const { allowed } = parseBody(z.object({ allowed: z.boolean() }), request.body);
     ctx.desktop.setAllowed(id, allowed);
+    ctx.routerSettings.setByHand("window", id, allowed);
     return reply.send(desktopView());
   });
   app.post("/api/router/desktop/:id/connect", async (request, reply) => {
@@ -382,11 +387,13 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     return reply.send(autoConnectView());
   });
 
+  registerEverythingOnRoutes(app, ctx);
+
   // ---- the router's brain key: one key, any provider ----
   // The user pastes one key; its shape (or the provider they chose) says whom to ask. The first
   // provider that accepts it is the one the key is stored under and the one the brain uses. A key
   // no provider accepts changes nothing, so every Routing setting stays locked.
-  const BrainKeyBody = z.object({ key: z.string().trim().min(8).max(500), provider: z.string().min(1).max(60).optional() });
+  const BrainKeyBody = z.object({ key: z.string().trim().min(8).max(500), provider: z.string().min(1).max(60).optional(), /** Also turn everything on (router/everything-on.ts). */ everything: z.boolean().optional() });
   const brainAdapter = (provider: string): ProviderAdapter | null => {
     const custom = loadCustomProfiles(ctx.settings)[provider];
     if (custom !== undefined) return new OpenAICompatAdapter({ profile: custom });
@@ -441,6 +448,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     await ctx.vault.write("provider:" + result.provider, body.key);
     invalidateProviderState("provider:" + result.provider);
     ctx.routerSettings.setBrainProvider(result.provider);
+    if (body.everything === true) turnEverythingOn(ctx);
     return sendParsed(reply, RouterViewSchema, view(ctx));
   });
   // Remove the brain key (the router locks again until another is given).

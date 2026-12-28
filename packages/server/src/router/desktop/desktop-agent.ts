@@ -34,6 +34,7 @@ import { inspectSnapshot, notRunningInspection, type DesktopInspection } from ".
 import { checkAccessibilityWake } from "./a11y-wake.js";
 import type { DesktopProfile, ProfileStore } from "./profiles.js";
 import { APP_REGISTRY } from "../../desktop-scan.js";
+import { isProgramOf, ownWindows } from "../../same-name.js";
 
 /** What an app that refuses to answer is out of: only its pace ("too many requests"), or its allowance. */
 export const limitKind = (said: string): "rate_limit" | "payment_required" => (/too many requests|rate[- ]?limit/i.test(said) ? "rate_limit" : "payment_required");
@@ -482,10 +483,12 @@ export class DesktopManager {
     if (this.openCache !== null && Date.now() - this.openCache.at < OPEN_CACHE_MS) return this.openCache.ids;
     const procs = await listProcesses().catch(() => []);
     const running = new Set(procs.map((p) => baseName(p.path ?? p.name)));
+    const paths = procs.flatMap((p) => (p.path !== undefined ? [p.path] : []));
     const out = new Set<string>();
     for (const a of this.o.apps()) {
       const exe = baseName(a.exe ?? a.desktop.exe ?? "");
-      if (exe !== "" && running.has(exe)) out.add(a.id);
+      const own = this.pathIfShared(a.id);
+      if (exe !== "" && running.has(exe) && (own === undefined || paths.some((p) => isProgramOf(p, own)))) out.add(a.id);
     }
     this.openCache = { at: Date.now(), ids: out };
     return out;
@@ -591,6 +594,11 @@ export class DesktopManager {
     timer.unref();
     this.warm.set(id, timer);
     return null;
+  }
+
+  /** Run now is done with this app: one it opened for the test message closes after a while, unless a prompt uses it first. */
+  release(id: string): void {
+    this.closeWhenIdle(id);
   }
 
   /** Closes an app this run started (never one the user had open) and says its name when it did. */
@@ -820,12 +828,26 @@ export class DesktopManager {
     return exe.replace(/^.*[\\/]/, "");
   }
 
+  /** The app's path when another installed app has the same file name (ChatGPT and ChatGPT Classic are both ChatGPT.exe): only it tells their windows apart. */
+  private pathIfShared(id: string): string | undefined {
+    const app = this.app(id);
+    if (app?.path == null) return undefined;
+    const exe = baseName(app.path);
+    return this.o.apps().some((a) => a.id !== id && a.path != null && baseName(a.path) === exe && !isProgramOf(a.path, app.path!)) ? app.path : undefined;
+  }
+
+  /** The windows of this app's program, never those of another app with the same file name. */
+  private async windowsOf(id: string, exe: string): Promise<DesktopWindow[]> {
+    const path = this.pathIfShared(id);
+    return ownWindows(await this.o.driver.listWindows({ exe, ...(path !== undefined ? { path } : {}) }), path);
+  }
+
   /** The window to use, after every refusal. */
   async windowFor(id: string): Promise<{ win: DesktopWindow; exe: string }> {
     const exe = this.exeOf(id);
     // Refused before any look: listing windows over DevTools already attaches to the program's debugging port.
     await this.assertDrivable(id, exe, []);
-    const windows = await this.guard(this.o.driver.listWindows({ exe }));
+    const windows = await this.guard(this.windowsOf(id, exe));
     await this.assertDrivable(id, exe, windows);
     const win = (this.o.pickWindow ?? chooseWindow)(windows);
     if (win === null) throw new DesktopRunError("NOT_RUNNING", "not running: no visible window of " + exe + " (start the app and sign in)");
@@ -1006,7 +1028,7 @@ export class DesktopManager {
       // and an app with no window is left for a prompt to open.
       if (!a.running) {
         if (a.exe === null) continue;
-        const open = await this.o.driver.listWindows({ exe: a.exe }).catch(() => []);
+        const open = await this.windowsOf(a.id, a.exe).catch(() => []);
         if (open.length === 0) continue;
       }
       const started = Date.now();
@@ -1075,7 +1097,23 @@ export class DesktopManager {
               if (!emptyChat((await this.o.driver.snapshot(win)).nodes)) await ensureHarnessChat(this.o.driver, win, null, { newChatShortcut: app.desktop.newChatShortcut ?? null, settleMs: this.o.timing?.settleMs ?? 1200, ...(folder !== null ? { folder } : {}), fresh: true }).catch(() => null);
               marker ??= newMarker();
             }
-            const done = await calibrate(this.o.driver, { id, exe, newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, keepBehind: this.keptBehind(win), ...(marker !== null ? { marker } : {}), ...(opts.quick === true ? { quick: true } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
+            const tryIt = (over: { keepBehind: boolean; onSent?: () => Promise<void> }) => calibrate(this.o.driver, { id, exe, ...(this.pathIfShared(id) !== undefined ? { path: this.pathIfShared(id)! } : {}), newChatShortcut: app.desktop.newChatShortcut ?? null }, { signal, ...(this.o.timing !== undefined ? { timing: this.o.timing } : {}), pickWindow: () => win, ...over, ...(marker !== null ? { marker } : {}), ...(opts.quick === true ? { quick: true } : {}), ...(opts.onStage !== undefined ? { onStage: opts.onStage } : {}), ...(opts.onProgress !== undefined ? { onProgress: opts.onProgress } : {}) });
+            let done = await tryIt({ keepBehind: this.keptBehind(win) });
+            // Its controls take no message from behind (Microsoft Copilot): as for a prompt, it gets the focus for the send only, unseen.
+            if (!done.ok && (done.code === "NEEDS_FRONT" || done.code === "NO_SEND") && this.keptBehind(win) && this.o.driver.holdUnseen !== undefined && !signal.aborted) {
+              const before = await this.o.driver.foregroundInfo().catch(() => null);
+              if (before?.hwnd !== win.hwnd && (await this.o.driver.holdUnseen(win).catch(() => ({ ok: false }))).ok) {
+                let back = false;
+                const handBack = async (): Promise<void> => {
+                  if (back) return;
+                  back = true;
+                  await this.o.driver.letBack?.(win, before?.hwnd).catch(() => undefined);
+                };
+                const first = done.stages;
+                done = await tryIt({ keepBehind: false, onSent: handBack }).finally(handBack);
+                done.stages = [...first, ...done.stages];
+              }
+            }
             // Which folder the chat was made in, so a chat of another folder is not continued later.
             if (this.worksOnFiles(id) && folder !== null && done.profile?.chat !== undefined) done.profile.chat = { ...done.profile.chat, folder };
             return done;

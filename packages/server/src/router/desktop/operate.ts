@@ -6,6 +6,7 @@
  * The manager's lock, consent switch and refusals hold for every call. A step that would send, buy, delete, sign in, accept or close is
  * left to the user, whatever the agent was told by something it read on the screen.
  */
+import { isProgramOf } from "../../same-name.js";
 import path from "node:path";
 import { isCdpWindow } from "./cdp-driver.js";
 import { DesktopRunError } from "./calibrate.js";
@@ -61,6 +62,9 @@ export class DesktopOperator {
 
   private appOf(w: DesktopWindow): string | undefined {
     const name = path.win32.basename(w.exePath).toLowerCase();
+    // Two apps can share a file name: the one at this very path first.
+    const all = this.manager.view().filter((a) => a.exe !== null && path.win32.basename(a.exe).toLowerCase() === name);
+    if (all.length > 1) return all.find((a) => { const p = this.manager.app(a.id)?.path; return p != null && isProgramOf(w.exePath, p); })?.id;
     return this.manager.view().find((a) => a.exe !== null && path.win32.basename(a.exe).toLowerCase() === name)?.id;
   }
 

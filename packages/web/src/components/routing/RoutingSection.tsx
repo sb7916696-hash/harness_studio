@@ -3,10 +3,10 @@
  * CLI and desktop AI apps on this computer are the workers. This replaces the old single-page "Universal Router" screen; every
  * control it had is still here, split by purpose.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { Skeleton } from "../primitives";
-import { BrainKeyForm } from "../RouterKeyDialog";
+import { BrainKeyForm, EVERYTHING_TEXT } from "../RouterKeyDialog";
 import { Icon } from "../icons";
 import { errorText, useApp } from "../../store/app";
 import { AppsTab, ModelsTab } from "./AppsTab";
@@ -39,6 +39,40 @@ const REPORTS = [
 ] as const;
 type TabId = (typeof TABS)[number]["id"] | (typeof REPORTS)[number]["id"];
 
+/** For a computer that has its key already, but where things are still off. Gone once everything is on. */
+function EverythingOn({ onChanged }: { onChanged: () => void }) {
+  const toastNow = useApp((s) => s.toastNow);
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.everythingOn().then((v) => setOn(v.on), () => undefined);
+  }, []);
+  if (on !== false) return null;
+  const turnOn = (): void => {
+    setBusy(true);
+    api
+      .turnEverythingOn()
+      .then((v) => {
+        setOn(v.on);
+        toastNow("Everything is on; your AI apps are being found and connected.", "info");
+        onChanged();
+      })
+      .catch((e: unknown) => toastNow(errorText(e), "error"))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex items-start gap-3 rounded-md border border-line px-3 py-2" data-testid="everything-on">
+      <div className="min-w-0 flex-1">
+        <div className="text-[12px] text-fg">Some things are switched off</div>
+        <p className="mt-0.5 text-[10.5px] leading-4 text-muted">{EVERYTHING_TEXT}</p>
+      </div>
+      <button type="button" disabled={busy} onClick={turnOn} className="h-7 shrink-0 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-40" data-testid="everything-on-button">
+        {busy ? "Turning on…" : "Turn everything on"}
+      </button>
+    </div>
+  );
+}
+
 export function RoutingSection() {
   const toastNow = useApp((s) => s.toastNow);
   const routerLocked = useApp((s) => s.routerLocked);
@@ -67,6 +101,7 @@ export function RoutingSection() {
 
   return (
     <div className="flex flex-col gap-3" data-testid="routing-section">
+      <EverythingOn onChanged={() => void load()} />
       <div role="tablist" aria-label="Routing" className="flex flex-col gap-1 border-b border-line pb-1">
        {[TABS, REPORTS].map((row, i) => (
         <div key={i} className="flex flex-wrap items-center gap-1">

@@ -7,6 +7,7 @@
  * DevTools driver uses a range no real window handle or UI-Automation snapshot uses), so DesktopManager, calibrate.ts and
  * desktop-control.ts work unchanged over either. `wayOf(window)` says which one a window came from, for the record of the choice.
  */
+import { ownWindows } from "../../same-name.js";
 import { CDP_HWND_BASE, isCdpSeq, isCdpWindow, LOADING_PAGE, type CdpDriver } from "./cdp-driver.js";
 import { checkAccessibilityWake, type WakeCheck } from "./a11y-wake.js";
 import { DesktopDriverError, type CopyResult, type DesktopDriver, type OcrResult, type WindowCapture, type DesktopWindow, type DriverSupport, type ForegroundInfo, type InsertMode, type InsertResult, type SnapshotLimits, type WindowSnapshot } from "./driver.js";
@@ -103,18 +104,18 @@ export class HybridDesktopDriver implements DesktopDriver {
     return this.forWindow(window).scroll?.(window, snapshot, id, direction) ?? Promise.resolve(false);
   }
 
-  async listWindows(target: { exe?: string; pids?: number[] }): Promise<DesktopWindow[]> {
+  async listWindows(target: { exe?: string; pids?: number[]; path?: string }): Promise<DesktopWindow[]> {
     await this.ensurePlan(target.exe);
     const order = this.orderFor(target);
     let fallback: DesktopWindow[] = [];
     for (const way of order) {
       let found: DesktopWindow[] = [];
       if (way === "electron-cdp") {
-        if (this.cdp.supported().ok) found = await this.cdp.listWindows(target).catch(() => [] as DesktopWindow[]);
+        if (this.cdp.supported().ok) found = ownWindows(await this.cdp.listWindows(target).catch(() => [] as DesktopWindow[]), target.path);
         // Its port answers but only its loading picture is there: it has no window to work with yet.
         if (found.length > 0 && found.every((w) => w.className === LOADING_PAGE)) return [];
       } else if (this.uia.supported().ok) {
-        found = await this.uia.listWindows(target).catch(() => [] as DesktopWindow[]);
+        found = ownWindows(await this.uia.listWindows(target).catch(() => [] as DesktopWindow[]), target.path);
       }
       if (found.some((w) => w.visible)) {
         if (target.exe !== undefined) this.chosen.set(orderKey(target.exe), { way, order, at: Date.now() });

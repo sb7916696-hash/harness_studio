@@ -9,6 +9,7 @@ import { appsHidden, BACKGROUND_ARGS, hideStarted } from "./hidden-launch.js";
 import fs from "node:fs";
 import { leanDesktopEnv } from "../../agents.js";
 import path from "node:path";
+import { ownWindows, programKey } from "../../same-name.js";
 import { APP_REGISTRY, startMenuPrograms, type DiscoveredApp } from "../../desktop-scan.js";
 import { DesktopOperator } from "./operate.js";
 import { DesktopManager, type DesktopAppInfo, type DesktopManagerOptions } from "./desktop-agent.js";
@@ -104,7 +105,7 @@ export async function openUsersApp(driver: DesktopDriver, file: string, start: t
     const deadline = Date.now() + (opts.waitMs ?? 20_000);
     for (let seen = 0; seen < 4 && Date.now() < deadline; ) {
       await new Promise<void>((resolve) => setTimeout(resolve, opts.pollMs ?? 400));
-      const pids = [...new Set((await driver.listWindows({ exe: path.basename(file) }).catch(() => [])).filter((w) => w.visible).map((w) => w.pid))];
+      const pids = [...new Set((await driver.listWindows({ exe: path.basename(file) }).catch(() => [])).filter((w) => w.visible && (w.exePath === "" || ownWindows([w], file).length > 0)).map((w) => w.pid))];
       if (pids.length === 0) continue;
       seen++;
       await driver.hideWindows(pids, before?.hwnd, { behind: true }).catch(() => undefined);
@@ -150,6 +151,14 @@ async function closeOwn(driver: DesktopDriver, pid: number): Promise<void> {
   closeStartedInstance(pid, { rest: s?.programs ?? [] });
 }
 
+const isFolder = (p: string): boolean => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 /** The registry's desktop-capable apps joined with what the last scan found (nothing is driven to find out). */
 export function desktopAppsFrom(scan: () => DiscoveredApp[], verdicts: () => Verdicts = () => ({})): () => DesktopAppInfo[] {
   return () => {
@@ -157,11 +166,11 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[], verdicts: () => Ver
     // Programs the registry does not know that the local model judged to be AI chat apps (discovered.ts), plus the
     // ones the user pointed at with "Add app by path": both are off until switched on.
     const judged = verdicts();
-    const discovered: DesktopAppInfo[] = judgeable(found).filter((a) => isWindowProgram(a.path!)).filter((a) => judged[a.path!.toLowerCase()]?.aiChat === true || a.sources.includes("added by you")).map((a) => {
+    const discovered: DesktopAppInfo[] = judgeable(found).filter((a) => isWindowProgram(a.path!)).filter((a) => a.alike !== undefined || judged[a.path!.toLowerCase()]?.aiChat === true || a.sources.includes("added by you")).map((a) => {
       const program = resolveStarter(resolveAlias(a.path!));
       return { id: foundId(a.id), name: a.name, exe: path.basename(program), installed: true, running: a.running, desktop: { capabilities: { files: false } }, path: program };
     });
-    return [...APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a): DesktopAppInfo => {
+    const known = APP_REGISTRY.filter((a) => a.desktop !== undefined).map((a): DesktopAppInfo => {
       // A product with a command line too is found twice under one id: the window's program is the one to start and drive.
       const hits = found.filter((f) => f.id === a.id);
       // Never its command-line tool or its installer: started as an app, those open a terminal or change the computer.
@@ -169,9 +178,17 @@ export function desktopAppsFrom(scan: () => DiscoveredApp[], verdicts: () => Ver
       const hit = hits.find((f) => f.kind !== "cli" && isExe(f)) ?? hits.find(isExe) ?? hits[0];
       const program = hit !== undefined && isExe(hit) ? resolveStarter(resolveAlias(hit.path!)) : null;
       const exe = a.desktop!.exe ?? (program !== null ? path.basename(program) : null);
-      const installed = found.length === 0 ? null : hit !== undefined && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
-      return { id: a.id, name: a.name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: program };
-    }), ...discovered];
+      // On Windows a folder with the app's name but without its program is a leftover, not the app.
+      const leftover = process.platform === "win32" && program === null && hit?.path != null && path.isAbsolute(hit.path) && isFolder(hit.path) && !hits.some((f) => f.running);
+      const installed = found.length === 0 ? null : hit !== undefined && !leftover && hit.reasonCode !== "NOT_INSTALLED_BUT_REFERENCED";
+      // The name it is installed under, unless only its command line was found.
+      const name = hit !== undefined && hit.kind !== "cli" ? hit.name : a.name;
+      return { id: a.id, name, exe, installed, running: hits.some((f) => f.running), desktop: a.desktop!, path: program };
+    });
+    // One program is one app: a Store app's command (chatgpt.exe) can match by name what its package already matched exactly.
+    const exactness = (a: DesktopAppInfo): number => Math.max(0, ...APP_REGISTRY.find((r) => r.id === a.id)!.match.map((m) => (a.path!.toLowerCase().includes(m) ? m.length : 0)));
+    const single = known.map((a) => (a.path != null && known.some((b) => b !== a && b.path != null && programKey(b.path) === programKey(a.path!) && exactness(b) > exactness(a)) ? { ...a, installed: false, running: false, path: null } : a));
+    return [...single, ...discovered];
   };
 }
 
@@ -288,7 +305,8 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
       // The plan's WebView2 variable allows every web origin; only the port's own loopback origin is passed on.
       const env = planEnv === undefined ? undefined : Object.fromEntries(Object.entries(planEnv).map(([k, v]) => [k, v.replace(/--remote-allow-origins=\*/g, "--remote-allow-origins=http://127.0.0.1:" + wvPort)]));
       const exeName = app.exe ?? app.path;
-      const windowsOf = () => driver.listWindows({ exe: path.basename(app.path!) }).catch(() => []);
+      const twin = appList().some((a) => a.id !== app.id && a.path != null && path.basename(a.path).toLowerCase() === path.basename(app.path!).toLowerCase());
+      const windowsOf = () => driver.listWindows({ exe: path.basename(app.path!), ...(twin ? { path: app.path! } : {}) }).catch(() => []);
       // Seen before to ignore the flag or to end with it: started the ordinary way at once.
       if (!app.running && refusesPort.has(app.path)) return startBehind(driver, app.path, "it takes no DevTools port", lean);
       // Out of sight: an app opened for a prompt never appears in front of the user. A copy the user already has open is untouched.
@@ -311,7 +329,7 @@ export function createDesktopManager(w: DesktopWiring): DesktopManager {
         if (hidden && r.pid !== undefined && driver.veilWindows === undefined && driver.hideWindows !== undefined) await driver.hideWindows([r.pid], front?.hwnd, { behind: true }).catch(() => undefined);
         return { ok: true, status: "launched", reason: r.reason, ...(r.pid !== undefined ? { pid: r.pid } : {}) };
       }
-      if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.exe ?? app.path });
+      if (r.ok && r.port !== undefined) cdp.remember(app.exe ?? app.path, { port: r.port, pid: r.pid ?? 0, exe: app.path });
       await early;
       if (r.ok && hidden && r.pid !== undefined && driver.veilWindows === undefined) await hideStarted(driver, r.pid, front?.hwnd, { waitMs: 3000 });
       // It ignores the DevTools flag: started the ordinary way, shown, and driven through Windows UI Automation.

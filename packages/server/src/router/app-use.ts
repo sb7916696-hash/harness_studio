@@ -53,24 +53,25 @@ export function appUseView(ctx: Ctx, scan: ScanSource): AppUseView {
   const apps: AppUseRow[] = [
     ...clis.map((a): AppUseRow => {
       const on = s.mayUse("cli", a.id);
-      return { kind: "cli", id: a.id, name: a.name, on, decided: !s.appsAsk || s.useChoice("cli", a.id) !== undefined, running: false, note: cliNote(ctx, a, on) };
+      return { kind: "cli", id: a.id, name: a.name, on, decided: on || !s.appsAsk || s.useChoice("cli", a.id) !== undefined, running: false, note: cliNote(ctx, a, on) };
     }),
     ...ctx.desktop.view().filter((a) => a.installed === true).map((a): AppUseRow => {
       const on = s.mayUse("window", a.id);
       const about = ctx.desktop.app(a.id)?.desktop.askFirst;
-      return { kind: "window", id: a.id, name: a.name, on, decided: !s.appsAsk || s.useChoice("window", a.id) !== undefined, running: a.running, note: on ? a.statusText : about ?? "Its window. Types your prompt there, out of sight, on your own account." };
+      return { kind: "window", id: a.id, name: a.name, on, decided: on || !s.appsAsk || s.useChoice("window", a.id) !== undefined, running: a.running, note: on ? a.statusText : about ?? "Its window. Types your prompt there, out of sight, on your own account." };
     }),
   ].sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
   return { scanned: scan.finished(), ask: s.appsAsk && scan.finished() && apps.some((a) => !a.decided), apps };
 }
 
-/** The user's yes or no for one app. A yes connects a command line at once; a no stops what is running there. */
-export function setAppUse(ctx: Ctx, scan: ScanSource, kind: AppKindOfUse, id: string, on: boolean): void {
+/** The user's yes or no for one app (`byHand: false`: only left unanswered). A yes connects a command line at once; a no stops what is running there. */
+export function setAppUse(ctx: Ctx, scan: ScanSource, kind: AppKindOfUse, id: string, on: boolean, byHand = true): void {
   const s = ctx.routerSettings;
+  if (byHand) s.setByHand(kind, id, on);
   if (kind === "window") {
     if (on && !s.desktopConsent) {
       // The general switch was off: turning it on for this app must not bring back others the user had on before.
-      for (const a of ctx.desktop.view()) if (s.useChoice("window", a.id) === true) s.setDesktopAllowed(a.id, false);
+      for (const a of ctx.desktop.view()) if (s.everyApp || s.useChoice("window", a.id) === true) s.setDesktopAllowed(a.id, false);
       s.setDesktopConsent(true);
     }
     // A window is opened when a prompt needs it only while automatic connecting is on; every app has its own yes by now.
@@ -96,7 +97,10 @@ export function keepWhatWasUsed(ctx: Ctx, scan: ScanSource): void {
     const verdict = ctx.connections.promptVerdict(a.id);
     // One on the built-in never-use list, or never allowed, was not in use: it waits for an answer.
     if (verdict === null || verdict.allowed) s.setAgentUse(a.id, true);
-    else if (verdict.basis === "denied") s.setAgentUse(a.id, false);
+    else if (verdict.basis === "denied") {
+      s.setAgentUse(a.id, false);
+      s.setByHand("cli", a.id, false);
+    }
   }
   for (const a of ctx.desktop.view()) {
     if (a.installed !== true || s.useChoice("window", a.id) !== undefined) continue;
@@ -119,7 +123,7 @@ export function registerAppUseRoutes(app: FastifyInstance, ctx: Ctx, scan: ScanS
     const rows = appUseView(ctx, scan).apps;
     // Only apps that are really here: an answer for anything else is dropped.
     for (const a of body.apps) if (rows.some((r) => r.kind === a.kind && r.id === a.id)) setAppUse(ctx, scan, a.kind, a.id, a.on);
-    if (body.done === true) for (const r of appUseView(ctx, scan).apps) if (!r.decided) setAppUse(ctx, scan, r.kind, r.id, false);
+    if (body.done === true) for (const r of appUseView(ctx, scan).apps) if (!r.decided) setAppUse(ctx, scan, r.kind, r.id, false, false);
     return reply.send(appUseView(ctx, scan));
   });
 }

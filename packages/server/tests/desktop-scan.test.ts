@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { APP_REGISTRY, looksLikeAi, matchApp, scanDesktopApps } from "../src/desktop-scan.js";
+import { APP_REGISTRY, looksLikeAi, matchApp, powershellJson, rowsOf, scanDesktopApps, widerPath } from "../src/desktop-scan.js";
 
 function fakeMachine(): { env: NodeJS.ProcessEnv; home: string; local: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "thevel-scan-"));
@@ -126,5 +126,33 @@ describe("desktop scan", () => {
     expect(looksLikeAi("C:\\x\\FooGPT\\foo.exe")).toBeNull();
     expect(looksLikeAi("C:\\x\\My Ollama Panel")).toBe("ollama");
     expect(new Set(APP_REGISTRY.map((a) => a.id)).size).toBe(APP_REGISTRY.length);
+  });
+});
+
+describe("the scan on a computer unlike this one", () => {
+  it.runIf(process.platform === "win32")("keeps the programs it read when one registry place does not exist there", async () => {
+    // Windows' own programs folder is always there; the second key never is. PowerShell ends with code 1.
+    const rows = await powershellJson<{ PSChildName: string }>("Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*','HKCU:\\Software\\NoSuchKeyOfHarnessStudio\\*' -ErrorAction SilentlyContinue | Select-Object PSChildName");
+    expect(rows.length).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("reads one row, many rows, and nothing from a broken list", () => {
+    expect(rowsOf('{"a":1}')).toEqual([{ a: 1 }]);
+    expect(rowsOf(' [{"a":1},{"a":2}]\r\n')).toHaveLength(2);
+    expect(rowsOf("")).toEqual([]);
+    expect(rowsOf('[{"a":1},{"a"')).toEqual([]);
+  });
+
+  it("adds the folders a command line was installed into since the start, once, behind the others", () => {
+    expect(widerPath("C:\\a;C:\\b\\", ["c:\\B", "C:\\new", " C:\\new\\ ", ""], ";")).toBe("C:\\a;C:\\b\\;C:\\new");
+    expect(widerPath("", ["C:\\new"], ";")).toBe("C:\\new");
+  });
+
+  it("knows the Store versions by package name and program", () => {
+    const store = (name: string, file: string) => matchApp(name + " | C:\\Program Files\\WindowsApps\\" + file)?.id;
+    expect(store("Claude", "Claude_1.0_x64__pzs8sxrjxfjjc\\app\\Claude.exe")).toBe("claude");
+    expect(store("OpenAI.ChatGPT-Desktop", "OpenAI.ChatGPT-Desktop_1.0_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe")).toBe("chatgpt");
+    expect(store("OpenAI.Codex", "OpenAI.Codex_1.0_x64__2p2nqsd0c76g0\\app\\Codex.exe")).toBe("codex-desktop");
+    expect(store("Microsoft.Copilot", "Microsoft.Copilot_1.0_x64__8wekyb3d8bbwe\\Copilot.exe")).toBe("copilot");
   });
 });

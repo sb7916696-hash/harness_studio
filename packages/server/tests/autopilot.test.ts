@@ -268,11 +268,15 @@ describe("autopilot run", () => {
     ];
     const on = await reconcile(f.deps, off.state, {}, { trigger: "manual", force: true, signal: live() });
     expect(step(on, "desktop-wiring").status).toBe("ok");
-    expect(f.calls.desktopConnect).toEqual(["chatbox"]);
-    // not retried within the hour
-    const again = await reconcile(f.deps, on.state, {}, { trigger: "manual", force: true, signal: live() });
-    expect(step(again, "desktop-wiring").status).toBe("skipped");
-    expect(f.calls.desktopConnect).toEqual(["chatbox"]);
+    // Run now also opens one that is closed; one the user switched off is left alone and named as such.
+    expect(f.calls.desktopConnect).toEqual(["chatbox", "closed"]);
+    expect(step(on, "desktop-wiring").summary).toMatch(/1 switched off in Routing > Apps/);
+    // The user asked again: tried again at once. By itself it waits an hour, and leaves a closed app closed.
+    await reconcile(f.deps, on.state, {}, { trigger: "manual", force: true, signal: live() });
+    expect(f.calls.desktopConnect).toEqual(["chatbox", "closed", "chatbox", "closed"]);
+    const timer = await reconcile(f.deps, on.state, {}, { trigger: "schedule", force: true, signal: live() });
+    expect(step(timer, "desktop-wiring").status).toBe("skipped");
+    expect(f.calls.desktopConnect).toHaveLength(4);
   });
 
   it("reports the desktop driver as not available when there is none, and dry run only says what it would do", async () => {

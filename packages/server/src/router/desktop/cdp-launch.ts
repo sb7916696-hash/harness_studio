@@ -92,7 +92,7 @@ export async function discoverDebugEndpoints(target: { exe?: string; pids?: numb
     if (m === null) continue;
     // Helper processes (--type=renderer ...) repeat the flag in some builds; only the main process counts.
     if (/--type=/.test(p.cmd)) continue;
-    out.push({ port: Number(m[1]), pid: p.pid, exe: p.name });
+    out.push({ port: Number(m[1]), pid: p.pid, exe: p.path ?? p.name });
   }
   return out;
 }

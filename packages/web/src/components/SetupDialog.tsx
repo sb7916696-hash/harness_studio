@@ -77,6 +77,10 @@ export function SetupDialog() {
   const set = (key: keyof SetupChoices, on: boolean): void =>
     setChoices((c) => ({ ...c, [key]: on, ...(key === "findApps" && !on ? { connectApps: false, desktopApps: false, agentsEdit: false } : {}) }));
 
+  // Some allowed and some not is a choice; nothing touched, or all allowed, is not.
+  const picked = Object.values(choices).filter(Boolean).length;
+  const someByHand = picked > 0 && picked < Object.keys(choices).length;
+
   const primary = "h-8 rounded-md bg-accent px-3 text-[12px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-40";
   const quiet = "h-8 rounded-md border border-line bg-surface-2 px-3 text-[12px] text-fg hover:border-line-strong disabled:opacity-40";
 
@@ -156,7 +160,7 @@ export function SetupDialog() {
             </p>
             {keyNow ? (
               <div className="mt-4">
-                <BrainKeyForm onSaved={() => setOpen(null)} />
+                <BrainKeyForm onSaved={() => setOpen(null)} offerEverything={!someByHand} />
               </div>
             ) : (
               <p className="mt-2 text-[11.5px] leading-[17px] text-faint">Without a key the router and its settings stay locked. You can add one later in Settings &gt; Routing.</p>

@@ -43,7 +43,7 @@ export function desktopServiceFrom(manager: DesktopManager): DesktopService {
       return r === null ? null : { connectability: r.connectability, reason: r.reason, authState: r.authState };
     },
     connect: async (id, signal) => {
-      const r = await manager.connect(id, signal !== undefined ? { signal } : {});
+      const r = await manager.connect(id, { trackStarted: true, ...(signal !== undefined ? { signal } : {}) }).finally(() => manager.release(id));
       return { ok: r.ok, reason: r.reason };
     },
   };
