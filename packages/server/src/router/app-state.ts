@@ -26,7 +26,7 @@ export function verdictOf(c: Connection, command: string | null): Verdict | null
       return { status: "ready", reasonCode: "READY_NOT_TESTED", humanReason: c.note, fixHint: "" };
     case "not signed in":
     case "needs sign-in":
-      return attention("NOT_LOGGED_IN", "It is not signed in" + (said !== "" ? " (it said: " + said + ")" : "") + ". " + run + " and sign in. " + RETEST);
+      return attention("NOT_LOGGED_IN", "It is not signed in" + (said !== "" ? " (it said: " + said + ")" : "") + ". " + run + " and sign in. " + RETEST, run + " and sign in. " + RETEST);
     case "uses an API key":
       return attention("NOT_LOGGED_IN", c.note);
     case "quota exhausted":

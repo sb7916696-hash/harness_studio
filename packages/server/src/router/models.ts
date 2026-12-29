@@ -13,6 +13,7 @@
  * a dropped connection), it rests and the next model takes the same step with the whole
  * conversation, tool calls and results included.
  */
+import type { Blocker } from "./blockers.js";
 import fs from "node:fs";
 import path from "node:path";
 import { layoutSection } from "@harness-studio/harness";
@@ -711,6 +712,12 @@ export class ModelRouter {
     return this.policy.mayActDirectly(agentId);
   }
 
+  private blockers: () => Blocker[] = () => [];
+  /** What is in the way of the apps on this computer (blockers.ts), for the message when nothing can take a prompt. */
+  setBlockers(read: () => Blocker[]): void {
+    this.blockers = read;
+  }
+
   /** Replaces how CLI agents are run in text-command mode (tests). */
   setCliRunner(run: Runner): void {
     this.cliRun = run;
@@ -1172,7 +1179,8 @@ export class ModelRouter {
           const app = state.onlyApp;
           const rest = this.router.resting().find((r) => r.key.split("/")[0] === app);
           const why = rest !== undefined ? this.shortReason(rest.reason) + " (back at " + new Date(rest.until).toLocaleTimeString() + ")" : !this.mayUseAgent(app) && this.desktop?.allowed?.(app) !== true ? "it is switched off (Settings > Routing > Apps)" : isBlocked(this.blocked, app) && !this.chosenApp("cli", app) && !this.chosenApp("window", app) ? "it is on your never-use list" : (this.rejectionOf(app) ?? this.desktop?.view().find((a) => a.id === app)?.lastConnect?.reason ?? "it is not connected right now, or it gave no usable answer");
-          yield { type: "error", error: { kind: "invalid_request", detail: (this.nameOfApp(app) ?? app) + " can't take this: " + why + ".\n\nYou picked this app yourself, so no other one was asked. Choose Auto to let the router move on, or look at the app under Settings > Routing > Apps." } };
+          const fix = this.blockers().find((b) => b.app === app)?.fix;
+          yield { type: "error", error: { kind: "invalid_request", detail: (this.nameOfApp(app) ?? app) + " can't take this: " + why.replace(/\.$/, "") + "." + (fix !== undefined ? "\n\nWhat to do: " + fix : "") + "\n\nYou picked this app yourself, so no other one was asked. Choose Auto to let the router move on, or look at the app under Settings > Routing > Apps." } };
           return;
         }
         // Every reason on its own line: one model per line with its real reason, so the message is read instead of scrolled past.
@@ -1186,7 +1194,9 @@ export class ModelRouter {
         if ([...(state.unreached?.values() ?? [])].some((n) => n >= 2)) detail.push("", "Your internet connection looks slow or down: " + [...state.unreached!.keys()].join(", ") + " could not be reached.");
         if (restingLines !== "") detail.push("", "Resting after a limit or failure:", restingLines);
         if (because !== "") detail.push("", "Left out:", because);
-        detail.push("", "Add a working provider key, sign in to an app, or retry after a rest ends.");
+        const blocking = this.blockers().slice(0, 6);
+        if (blocking.length > 0) detail.push("", "What is blocking, and what to do:", ...blocking.map((b) => "• " + b.what + " " + b.fix));
+        detail.push("", "Add a working provider key, sign in to an app, or retry after a rest ends. The whole list, with a copy button, is under Settings > Routing > Apps.");
         yield { type: "error", error: { kind: "invalid_request", detail: detail.join("\n") } };
         return;
       }

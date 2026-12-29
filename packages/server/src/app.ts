@@ -18,6 +18,7 @@ import { registerRoutes } from "./routes/index.js";
 import { AuthGuard, HARDENED_DECORATOR, isLoopbackAddress } from "./middleware/auth.js";
 import { registerStaticUi } from "./static.js";
 import { MAX_UPLOAD_BYTES } from "./uploads.js";
+import { noteFault } from "./router/blockers.js";
 import { globalRedactor } from "./vault/redactor.js";
 import { shutdownLaunchedDebuggables } from "./router/desktop/index.js";
 
@@ -119,7 +120,8 @@ export function buildApp(opts: BuildAppOptions): BuiltApp {
     // Never leak stack traces, file paths or secret-bearing messages.
     const message = fastifyError.message ?? "Unknown error";
     ctx.log("error", `${request.method} ${request.url} failed: ${message}`);
-    const body: ApiErrorBody = { error: { code: "internal.error", message: "Internal server error" } };
+    noteFault(`${request.method} ${request.url.split("?")[0]}: ${message}`);
+    const body: ApiErrorBody = { error: { code: "internal.error", message: "Harness-Studio itself had a fault. What it was is listed under Settings > Routing > Apps, in \"What is blocking\"." } };
     return reply.code(500).send(body);
   });
 

@@ -104,6 +104,9 @@ export function isOwnerActionRequired(e: unknown): e is ApiError {
   return e instanceof ApiError && e.code === "auth.owner_action_required";
 }
 
+/** The page is open, but the program behind it is not there. */
+const notAnswering = (cause: unknown): string => "Harness-Studio is not answering on this computer (" + (cause as Error).message + "). It was closed or is still starting: start it with \"harness-studio\", then reload this page.";
+
 async function parseResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   let parsed: unknown = null;
@@ -111,7 +114,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
     try {
       parsed = JSON.parse(text) as unknown;
     } catch {
-      throw new ApiError(response.status, "response.not_json", text.slice(0, 200));
+      throw new ApiError(response.status, "response.not_json", "Harness-Studio gave an answer that can't be read (HTTP " + response.status + "): " + text.slice(0, 200));
     }
   }
 
@@ -120,7 +123,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
     throw new ApiError(
       response.status,
       envelope?.error?.code ?? "http." + response.status,
-      envelope?.error?.message ?? response.statusText,
+      envelope?.error?.message ?? "Harness-Studio refused this without a reason (HTTP " + response.status + (response.statusText !== "" ? " " + response.statusText : "") + "). Reload the page and try again.",
     );
   }
   return parsed as T;
@@ -173,7 +176,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       }
     }
   } catch (cause) {
-    throw new ApiError(0, "network.unreachable", (cause as Error).message);
+    throw new ApiError(0, "network.unreachable", notAnswering(cause));
   }
   if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
 
@@ -190,7 +193,7 @@ function query(params: Record<string, string | number | undefined>): string {
 }
 
 import type {
-  AutopilotView, BenchmarkRunBody, BenchmarkRunReport, BenchmarksResponse, DesktopView, InventoryCandidatesResponse,
+  AutopilotView, BenchmarkRunBody, BenchmarkRunReport, BlockerView, BenchmarksResponse, DesktopView, InventoryCandidatesResponse,
   InventoryReportView, OpenClawPutBody, OpenClawView, OutcomesResponse, PerformanceResponse, RankingResponse, ReliabilityResponse,
 } from "./routing-types";
 
@@ -343,7 +346,7 @@ export const api = {
         body: file,
       });
     } catch (cause) {
-      throw new ApiError(0, "network.unreachable", (cause as Error).message);
+      throw new ApiError(0, "network.unreachable", notAnswering(cause));
     }
     return parseResponse<SessionUploadResponse>(response);
   },
@@ -443,6 +446,7 @@ export const api = {
   setLevelOverride: (key: string, level: string | null) => call<{ overrides: Record<string, string> }>("PUT", "/api/router/levels", { key, level }),
   ranking: (level: "easy" | "medium" | "hard") => call<RankingResponse>("GET", "/api/router/ranking" + query({ level })),
   desktop: () => call<DesktopView>("GET", "/api/router/desktop"),
+  blockers: () => call<{ blockers: BlockerView[]; report: string }>("GET", "/api/router/blockers"),
   setDesktopConsent: (consent: boolean) => call<DesktopView>("PUT", "/api/router/desktop-consent", { consent }),
   setDesktopAllowed: (id: string, allowed: boolean) => call<DesktopView>("PUT", "/api/router/desktop/" + encodeURIComponent(id), { allowed }),
   connectDesktop: (id: string) => call<DesktopView>("POST", "/api/router/desktop/" + encodeURIComponent(id) + "/connect"),

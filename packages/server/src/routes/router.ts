@@ -16,6 +16,7 @@ import { connectMcpApp, MCP_APPS, mcpAppConnected, mcpAppPresent, type FoundCliA
 import { verdictOf } from "../router/app-state.js";
 import { APP_REGISTRY, lastAgents, refreshPath, scanDesktopApps, testLocalHttp, type DiscoveredApp, type Handshake } from "../desktop-scan.js";
 import { desktopControlFor, setDesktopScanSource, VERDICTS_FILE } from "../router/desktop/index.js";
+import { blockerOfCli, blockerOfWindow, registerBlockerRoutes } from "../router/blockers.js";
 import { registerEverythingOnRoutes, turnEverythingOn } from "../router/everything-on.js";
 import { brainPick } from "../router/desktop/brain-choice.js";
 import { mirageEyes } from "../router/desktop/vlm-eyes.js";
@@ -215,6 +216,7 @@ function agentStateOf(ctx: ServerContext, app: DiscoveredApp): Partial<Discovere
   const last = c.tried.at(-1);
   return {
     ...verdict,
+    fixHint: blockerOfCli(c, app.path ?? undefined)?.fix ?? verdict.fixHint,
     ...(c.transport !== null ? { transport: c.transport as DiscoveredApp["transport"] } : {}),
     ways: c.tried.length > 0 ? c.tried.map((t) => ({ way: t.transport as DiscoveredApp["ways"][number]["way"], result: t.ok ? "ok" as const : "failed" as const, detail: t.way + (t.error !== undefined && t.error !== "" ? ": " + t.error.replace(/\s+/g, " ").slice(0, 200) : "") })) : app.ways,
     ...(last !== undefined && c.state !== "testing" ? { handshake: { ok: answered, at: c.at, ms: last.ms, pid: null, model: c.answeredModel, excerpt: "" } } : {}),
@@ -281,7 +283,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
     platform: ctx.desktop.driver.supported(),
     consent: ctx.desktop.consent,
     consentText: "The general switch for windows. While it is on, Harness-Studio may type into the windows of the apps you switched on (Electron DevTools, else UI Automation) and type one short test message into each to connect them. Turn it off and none is used, whatever its own switch says.",
-    apps: ctx.desktop.view().map((a) => ({ ...a, models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) } })),
+    apps: ctx.desktop.view().map((a) => ({ ...a, blocker: blockerOfWindow(a), models: a.models === null ? null : { at: a.models.at, models: a.models.models.map((m) => { const r = levelResolver.resolve({ key: a.id + "/" + m.id, modelId: m.id, legacyTier: "balanced" }); return { ...m, level: r.level, levelBasis: r.basis, ...(r.basis === "benchmark" && r.score !== null ? { levelScore: r.score } : {}) }; }) } })),
   });
   const desktopApp = (request: { params: unknown }) => {
     const { id } = parseParams(z.object({ id: z.string().min(1).max(80) }), request.params);
@@ -303,7 +305,8 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   });
   app.post("/api/router/desktop/:id/connect", async (request, reply) => {
     const id = desktopApp(request);
-    const result = await ctx.desktop.connect(id);
+    // Whatever goes wrong here is an answer about the app, with its reason, never a bare server error.
+    const result = await ctx.desktop.connect(id).catch((e: unknown) => ctx.desktop.noteFailed(id, (e as Error).message));
     return reply.send({ result: { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages }, ...desktopView() });
   });
   // Reads the app's model picker (opens and closes it, clicks no option). Needs the app to be allowed and connected.
@@ -388,6 +391,7 @@ export function registerRouterRoutes(app: FastifyInstance, ctx: ServerContext): 
   });
 
   registerEverythingOnRoutes(app, ctx);
+  registerBlockerRoutes(app, ctx, { ...scanSource, running: () => scan.running });
 
   // ---- the router's brain key: one key, any provider ----
   // The user pastes one key; its shape (or the provider they chose) says whom to ask. The first

@@ -86,7 +86,8 @@ export interface DesktopAppView {
   grantText: string;
   platform: { supported: boolean; reason: string };
   profile: null | { insert: string; send: string; input: string; quietMs: number; calibratedAt: number; verifiedAt: number; appVersion: string | null; newChatShortcut: string | null; hasModelPicker: boolean };
-  lastConnect: null | { ok: boolean; status: string; reason: string; at: number; stages: Stage[] };
+  /** `code`: what kind of failure it was (a DesktopRunError's code). */
+  lastConnect: null | { ok: boolean; status: string; reason: string; at: number; stages: Stage[]; code?: string };
   busy: boolean;
   /** The app's own model list as last read (read-only: nothing was clicked), or null when never read or the app has no picker. */
   models: null | { at: number; models: AppModel[] };
@@ -1049,7 +1050,7 @@ export class DesktopManager {
     const app = this.app(id);
     if (app === undefined) throw new Error("Not a desktop app Harness-Studio knows: " + id);
     const support = this.o.driver.supported();
-    const fail = (status: CalibrationResult["status"], reason: string): CalibrationResult => ({ ok: false, status, reason, stages: [], at: Date.now() });
+    const fail = (status: CalibrationResult["status"], reason: string, code?: string): CalibrationResult => ({ ok: false, status, reason, stages: [], at: Date.now(), ...(code !== undefined ? { code } : {}) });
     let result: CalibrationResult;
     if (!support.ok) return fail("unsupported", support.reason);
     else if (!this.allowed(id)) return fail("failed", "switched off by you (Allow desktop control, or this app's own switch): nothing was done");
@@ -1120,7 +1121,7 @@ export class DesktopManager {
             });
           } catch (e) {
             const code = e instanceof DesktopRunError ? e.code : "ERROR";
-            return fail(code === "NOT_RUNNING" ? "not-running" : code === "STOPPED" ? "stopped" : "failed", (e as Error).message);
+            return fail(code === "NOT_RUNNING" ? "not-running" : code === "STOPPED" ? "stopped" : "failed", (e as Error).message, code);
           }
         });
       } catch (e) {
@@ -1133,7 +1134,7 @@ export class DesktopManager {
       const keep = this.o.profiles.get(id);
       this.o.profiles.set({ ...result.profile, ...(this.ways.get(id) !== undefined ? { way: this.ways.get(id)!.way } : {}), ...(keep?.modelPicker !== undefined ? { modelPicker: keep.modelPicker } : {}), ...(keep?.effortControl !== undefined ? { effortControl: keep.effortControl } : {}), ...(keep?.models !== undefined ? { models: keep.models } : {}),...(keep?.newChatButton !== undefined ? { newChatButton: keep.newChatButton } : {}), ...(keep?.chats !== undefined ? { chats: keep.chats } : {}), ...(keep?.chat !== undefined && result.profile.chat === undefined ? { chat: keep.chat } : {}) });
     }
-    this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages });
+    this.lastConnect.set(id, { ok: result.ok, status: result.status, reason: result.reason, at: result.at, stages: result.stages, ...(result.code !== undefined ? { code: result.code } : {}) });
     this.changed();
     // With automatic connections the app's model list is read too (the picker is opened and closed; nothing is chosen). Never fatal.
     // A quick connect (before a real prompt) does not wait for it: the prompt's step matters more than the picker.
@@ -1142,6 +1143,14 @@ export class DesktopManager {
       if (opts.quick === true) void listing; else await listing;
     }
     return result;
+  }
+
+  /** Records a connection that ended in a fault instead of a result, so the app's row says why. */
+  noteFailed(id: string, reason: string): CalibrationResult {
+    const at = Date.now();
+    this.lastConnect.set(id, { ok: false, status: "failed", reason, at, stages: [], code: "ERROR" });
+    this.changed();
+    return { ok: false, status: "failed", reason, at, stages: [], code: "ERROR" };
   }
 
   // ---------- a routed prompt ----------
@@ -1231,7 +1240,7 @@ export class DesktopManager {
       }
       if (!connected.ok) {
         // Out of time is a failure like any other: the next prompt does not spend as long on it again.
-        if (budget.aborted) this.lastConnect.set(id, { ok: false, status: "failed", reason: "it was not ready after " + Math.round(CONNECT_FOR_PROMPT_MS / 1000) + " s", at: Date.now(), stages: connected.stages });
+        if (budget.aborted) this.lastConnect.set(id, { ok: false, status: "failed", reason: "it was not ready after " + Math.round(CONNECT_FOR_PROMPT_MS / 1000) + " s", at: Date.now(), stages: connected.stages, code: "TIMEOUT" });
         this.closeIfStarted(id);
         yield { type: "error", error: { kind: "invalid_request", detail: id + " could not be connected: " + connected.reason } };
         return;
@@ -1500,10 +1509,12 @@ export class DesktopManager {
         const { [project]: _full, ...chats } = this.o.profiles.get(id)?.chats ?? {};
         this.o.profiles.update(id, { chat: undefined, chats });
       }
-      this.lastConnect.set(id, { ok: false, status: err.code === "NOT_INSPECTABLE" ? "not-inspectable" : err.code === "NOT_RUNNING" ? "not-running" : "failed", reason: err.message, at: Date.now(), stages: [] });
+      this.lastConnect.set(id, { ok: false, status: err.code === "NOT_INSPECTABLE" ? "not-inspectable" : err.code === "NOT_RUNNING" ? "not-running" : "failed", reason: err.message, at: Date.now(), stages: [], code: err.code });
       yield { type: "error", error: { kind: err.code === "TIMEOUT" || err.code === "NO_REPLY" ? "network" : err.code === "LIMIT" ? limitKind(err.message) : "invalid_request", detail: err.message } };
       return;
     }
+    // It answered: what failed before is over.
+    if (this.lastConnect.get(id)?.ok === false) this.lastConnect.delete(id);
     this.titles.delete(id);
     if (opts.conversation !== undefined) this.inChat.set(id, { conversation: opts.conversation, messages: req.messages.map((m) => m.id) });
     // "open app, type prompt, use answer, close": the one this prompt started goes away again; one the user had open stays.

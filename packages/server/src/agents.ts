@@ -367,6 +367,24 @@ function withNoBrowser(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Programs that gave no help even the second time: not asked twice again while the harness runs. */
+const tooSlow = new Set<string>();
+let secondTries: Promise<unknown> = Promise.resolve();
+
+/**
+ * A program's help, asked a second time when it ran out of time without a word: on a busy or slow computer many are started at once, and
+ * one that merely was late must not be taken for one that isn't there. The second tries go one after another, with more time.
+ */
+export async function askForHelp(key: string, ask: (timeoutMs: number) => Promise<{ text: string; late: boolean }>): Promise<string> {
+  const first = await ask(15_000);
+  if (!first.late || first.text.trim() !== "" || tooSlow.has(key)) return first.text;
+  const again = secondTries.then(() => ask(30_000));
+  secondTries = again.catch(() => undefined);
+  const second = await again;
+  if (second.late && second.text.trim() === "") tooSlow.add(key);
+  return second.text;
+}
+
 async function helpOf(file: string, args: string[]): Promise<string> {
   const key = process.env.VITEST === undefined ? helpKey(file, args) : null;
   if (key !== null) {
@@ -380,20 +398,21 @@ async function helpOf(file: string, args: string[]): Promise<string> {
     const cached = helpDisk[key];
     if (cached !== undefined) return cached;
   }
-  let text: string;
   // Reading help needs no keys: the base variables plus the program's own vendor's (security plan F10).
   // The browser guard goes on too: a probe must never open a page, even for an agent whose help screen
   // shows a first-run menu (filteredEnv keeps only the base set, so BROWSER/NODE_OPTIONS must be re-added).
   const env = withNoBrowser(filteredEnv(process.env, file));
-  try {
-    const { stdout, stderr } = isShim(file)
-      ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout: 15_000, windowsHide: true, env, shell: process.env.ComSpec ?? "cmd.exe" } as never)
-      : await run(file, args, { encoding: "utf-8", timeout: 15_000, windowsHide: true, env });
-    text = String(stdout) + String(stderr);
-  } catch (e) {
-    const err = e as { stdout?: string; stderr?: string };
-    text = String(err.stdout ?? "") + String(err.stderr ?? "");
-  }
+  const text = await askForHelp(file, async (timeout) => {
+    try {
+      const { stdout, stderr } = isShim(file)
+        ? await run(cmdJoin(file, args), { encoding: "utf-8", timeout, windowsHide: true, env, shell: process.env.ComSpec ?? "cmd.exe" } as never)
+        : await run(file, args, { encoding: "utf-8", timeout, windowsHide: true, env });
+      return { text: String(stdout) + String(stderr), late: false };
+    } catch (e) {
+      const err = e as { stdout?: string; stderr?: string; killed?: boolean };
+      return { text: String(err.stdout ?? "") + String(err.stderr ?? ""), late: err.killed === true };
+    }
+  });
   if (key !== null && helpDisk !== null && text.trim() !== "") {
     helpDisk[key] = text.slice(0, 60_000);
     try {
@@ -716,7 +735,7 @@ export async function findCliAgents(): Promise<FoundCliAgent[]> {
     const acp = def.acp !== undefined && chooseAcpArgs(def.acp, acpHelp);
     const missing = def.acpOnly === true ? [] : def.requires.filter((flag) => !help.includes(flag));
     const ready = def.acpOnly === true ? acp : missing.length === 0;
-    return { id: def.id, name: def.name, path: file, acp, ready: ready || acp, ...(offPath !== null ? { offPath: true } : {}), ...(!ready && !acp ? { problem: "This version's help doesn't list " + missing.join(", ") } : {}) };
+    return { id: def.id, name: def.name, path: file, acp, ready: ready || acp, ...(offPath !== null ? { offPath: true } : {}), ...(!ready && !acp ? { problem: help.trim() === "" && tooSlow.has(file) ? "It gave no answer within 30 seconds" : help.trim() === "" ? "It printed nothing when it was started, so it may not run here" : "This version's help doesn't list " + missing.join(", ") } : {}) };
   }));
   return results.filter((r): r is FoundCliAgent => r !== null);
 }

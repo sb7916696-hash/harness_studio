@@ -1,6 +1,6 @@
 /** Two desktop apps with nearly the same name (ChatGPT and ChatGPT Classic) are two apps: found, listed and driven apart. Nothing is started. */
 import { describe, expect, it } from "vitest";
-import { APP_REGISTRY, appsFrom, matchApp, type DiscoveredApp, type Found } from "../src/desktop-scan.js";
+import { APP_REGISTRY, appsFrom, matchApp, storeName, type DiscoveredApp, type Found } from "../src/desktop-scan.js";
 import { desktopAppsFrom } from "../src/router/desktop/index.js";
 import { HybridDesktopDriver } from "../src/router/desktop/hybrid-driver.js";
 import { installsOf, isProgramOf, ownWindows, plainName, programKey } from "../src/same-name.js";
@@ -65,6 +65,11 @@ describe("another program that only shares a known app's name", () => {
 });
 
 describe("names and paths", () => {
+  it("a Store app is called what Windows shows, not its package", () => {
+    expect(storeName("ChatGPT Classic", "OpenAI.ChatGPT-Desktop")).toBe("ChatGPT Classic");
+    expect(storeName("ms-resource:AppName", "OpenAI.ChatGPT-Desktop")).toBe("ChatGPT-Desktop");
+    expect(storeName(null, "Claude")).toBe("Claude");
+  });
   it("an update does not make it another program", () => {
     expect(programKey(NEW)).toBe(programKey(NEW.replace("26.715.8383.0", "27.1.0.0")));
     expect(programKey("C:\\x\\Foo\\app-1.2.3\\foo.exe")).toBe(programKey("C:/x/Foo/app-1.3.0/Foo.exe"));

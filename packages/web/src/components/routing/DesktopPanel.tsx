@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import type { DesktopAppView, DesktopState, DesktopView } from "../../lib/routing-types";
 import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
+import { BlockerText } from "./BlockersPanel";
 import { BUTTON } from "./shared";
 
 const TONE: Record<DesktopState, "ok" | "accent" | "warn" | "neutral" | "danger"> = {
@@ -87,7 +88,8 @@ function DesktopCard({ app, disabled, act }: { app: DesktopAppView; disabled: bo
         </button>
         <button type="button" className={BUTTON} disabled={!working} onClick={() => act(api.stopDesktop(app.id))} data-testid={"desktop-stop-" + app.id}>Stop</button>
       </div>
-      <div className="mt-0.5 text-[11px] text-muted" data-testid={"desktop-status-" + app.id}>{app.statusText}</div>
+      <div className="mt-0.5 text-[11px] text-muted" data-testid={"desktop-status-" + app.id}>{app.blocker != null ? app.blocker.what : app.statusText}</div>
+      {app.blocker != null && <BlockerText blocker={app.blocker} />}
       {app.profile !== null && (
         <div className="mt-0.5 font-mono text-[10px] text-faint" data-testid={"desktop-profile-" + app.id}>
           calibrated {new Date(app.profile.calibratedAt).toLocaleString()} · input {app.profile.input} · sends with {app.profile.send} · inserts by {app.profile.insert} · quiet {app.profile.quietMs} ms{app.profile.appVersion !== null ? " · version " + app.profile.appVersion : ""}

@@ -119,7 +119,7 @@ async function main() {
     const url = new URL(request.url());
     const method = request.method();
     const delay = method === "GET" ? slow.get(url.pathname) : undefined;
-    if (delay !== undefined) await sleep(delay);
+    if (delay !== undefined) await (typeof delay === "number" ? sleep(delay) : delay);
     answered.push(url.pathname);
     const body = standIn(url.pathname, method, url);
     if (body !== undefined) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => undefined);
@@ -145,8 +145,11 @@ async function main() {
   let failed = false;
   try {
     // ---- the shell does not wait for the slow lists ----
-    slow.set("/api/providers", 6_000);
-    slow.set("/api/mcp", 9_000);
+    // Held back until their loading states were seen, however slow the computer is.
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    slow.set("/api/providers", held);
+    slow.set("/api/mcp", held);
     slow.set("/api/sessions", 2_000);
     const started = Date.now();
     await page.goto("http://127.0.0.1:" + PORT + "/#/s/" + sessionId);
@@ -165,6 +168,7 @@ async function main() {
     await T("providers-skeleton").waitFor();
     await T("settings-tab-extensions").click();
     await T("mcp-skeleton").waitFor();
+    answer();
     await T("mcp-skeleton").waitFor({ state: "detached" });
     check((await T("mcp-add").count()) === 1, "the MCP form appears once the list is here");
     await T("settings-tab-providers").click();
@@ -273,10 +277,11 @@ async function main() {
       await address.fill(text);
       await address.press("Enter");
     };
+    // All three show only until the page is there: watched for together from before it is asked for, or a quick page hides the last one.
+    const signs = Promise.all(["browser-loading", "browser-progress", "browser-skeleton"].map((name) => T(name).waitFor()));
+    signs.catch(() => undefined);
     await go(pages.base + "a");
-    await T("browser-loading").waitFor();
-    await T("browser-progress").waitFor();
-    await T("browser-skeleton").waitFor();
+    await signs;
     await page.screenshot({ path: path.join(shots, "browser-loading.png") });
     await T("browser-frame").waitFor();
     await T("browser-loading").waitFor({ state: "detached" });

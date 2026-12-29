@@ -232,6 +232,18 @@ export interface AutopilotView {
   waiting: Array<{ kind: "sign-in" | "payment" | "desktop-consent" | "source-failing"; text: string; appId?: string }>;
 }
 
+/** GET /api/router/blockers (server router/blockers.ts): what is in the way of an app, and what to do about it. */
+export interface BlockerView {
+  app: string;
+  name: string;
+  kind: "computer" | "cli" | "window";
+  code: string;
+  what: string;
+  fix: string;
+  said?: string;
+  at?: number;
+}
+
 /** GET /api/router/desktop (router/desktop on the server): chatbots and desktop apps driven through their windows. */
 export type DesktopState = "unsupported" | "not-installed" | "ungranted" | "granted" | "calibrating" | "ready" | "running" | "not-running" | "not-inspectable" | "failed";
 
@@ -259,6 +271,8 @@ export interface DesktopAppView {
   platform: { supported: boolean; reason: string };
   profile: null | { insert: string; send: string; input: string; quietMs: number; calibratedAt: number; verifiedAt: number; appVersion: string | null; newChatShortcut: string | null; hasModelPicker: boolean };
   lastConnect: null | { ok: boolean; status: string; reason: string; at: number; stages: Array<{ stage: string; ok: boolean; detail: string; ms: number }> };
+  /** What is in the way of it, and what to do; null while nothing is. */
+  blocker?: BlockerView | null;
   busy: boolean;
   models: null | { at: number; models: DesktopModelView[] };
 }

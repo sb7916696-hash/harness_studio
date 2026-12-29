@@ -169,14 +169,28 @@ export function rowsOf<T>(stdout: string): T[] {
  * Runs a PowerShell list and reads its rows. PowerShell ends with code 1 when any one place it was given does not exist (a registry key
  * most computers have and this one lacks), although it printed everything else: the rows count, not the code.
  */
+let psProblem: string | null = null;
+/** Why the last PowerShell list could not be read at all (blocked by a policy or a security program, or missing); null while it works. */
+export const powershellProblem = (): string | null => psProblem;
+/** Words for a failed run that printed nothing; one that printed rows, or simply found none, did run. */
+export function whyNoRows(e: { stdout?: string; stderr?: string; message?: string; killed?: boolean; code?: unknown }): string | null {
+  if ((e.stdout ?? "").trim() !== "") return null;
+  if (e.killed === true) return "Windows PowerShell did not finish within a minute";
+  const said = (e.stderr ?? "").replace(/\s+/g, " ").trim();
+  if (typeof e.code === "string") return "Windows PowerShell could not be started (" + e.code + ")";
+  return said === "" ? null : said.slice(0, 300);
+}
+
 export async function powershellJson<T>(script: string): Promise<T[]> {
   if (process.platform !== "win32") return [];
   // UTF-8, or a user folder with a letter outside the console's old code page comes back as another path.
   const utf8 = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}; ";
   try {
     const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", utf8 + script + " | ConvertTo-Json -Depth 3 -Compress"], { encoding: "utf-8", windowsHide: true, timeout: 60_000, maxBuffer: 16_000_000 });
+    psProblem = null;
     return rowsOf<T>(stdout);
   } catch (e) {
+    psProblem = whyNoRows(e as Parameters<typeof whyNoRows>[0]);
     return rowsOf<T>((e as { stdout?: string }).stdout ?? "");
   }
 }
@@ -217,12 +231,22 @@ async function fromShortcuts(env: NodeJS.ProcessEnv): Promise<Found[]> {
   return rows.filter((r) => typeof r.Name === "string").map((r) => ({ where: "Start Menu", text: r.Name + " | " + (r.Target ?? ""), file: r.Target || null }));
 }
 
+/**
+ * The name a Store app shows: its own, unless the manifest only points at a translation; then the package's name without its publisher
+ * ("OpenAI.ChatGPT-Desktop").
+ */
+export function storeName(shown: string | null | undefined, packageName: string): string {
+  const own = (shown ?? "").trim();
+  return own !== "" && !/^ms-resource:/i.test(own) ? own : packageName.replace(/^[^.]+\.(?=.)/, "");
+}
+
 /** Apps from the Microsoft Store (ChatGPT, Claude, Copilot, …): no uninstall entry, and a shortcut that names no program. Their own manifest does. */
 async function fromStore(): Promise<Found[]> {
-  const rows = await powershellJson<{ Name: string | null; File: string | null }>(
-    "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' -and $_.InstallLocation } | ForEach-Object { $p = $_; $m = $null; try { $m = [xml](Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Raw -ErrorAction Stop) } catch {}; foreach ($a in @($m.Package.Applications.Application)) { if ($a.Executable) { [pscustomobject]@{ Name = $p.Name; File = (Join-Path $p.InstallLocation $a.Executable) } } } }",
+  // Entries Windows keeps out of the Start Menu (a share target, a helper) are no apps of their own.
+  const rows = await powershellJson<{ Name: string | null; Shown: string | null; File: string | null }>(
+    "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' -and $_.InstallLocation } | ForEach-Object { $p = $_; $m = $null; try { $m = [xml](Get-Content -LiteralPath (Join-Path $p.InstallLocation 'AppxManifest.xml') -Raw -ErrorAction Stop) } catch {}; foreach ($a in @($m.Package.Applications.Application)) { if ($a.Executable -and $a.VisualElements.AppListEntry -ne 'none') { [pscustomobject]@{ Name = $p.Name; Shown = [string]$a.VisualElements.DisplayName; File = (Join-Path $p.InstallLocation $a.Executable) } } } }",
   );
-  return rows.filter((r) => typeof r.Name === "string" && typeof r.File === "string" && /\.exe$/i.test(r.File)).map((r) => ({ where: "Microsoft Store", text: r.Name + " | " + r.File, file: r.File }));
+  return rows.filter((r) => typeof r.Name === "string" && typeof r.File === "string" && /\.exe$/i.test(r.File)).map((r) => ({ where: "Microsoft Store", text: storeName(r.Shown, r.Name!) + " | " + r.Name + " | " + r.File, file: r.File }));
 }
 
 /** PATH with every folder of `more` it lacks added at the end, so what was found before is still found first. */

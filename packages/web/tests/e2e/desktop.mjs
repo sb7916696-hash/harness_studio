@@ -145,6 +145,27 @@ async function main() {
     await id("desktop-app-antigravity").getByRole("button", { name: /details/i }).click();
     check(/snapshot: not inspectable/.test(await text(id("desktop-app-antigravity"))), "stages did not open");
 
+    // what is blocking: the reason, what to do and the app's own words, on the app and in one list that can be copied
+    const blocker = { app: "antigravity", name: "Antigravity", kind: "window", code: "NO_INPUT", what: "Antigravity shows no message box to type into. It is probably on a sign-in, welcome or update screen.", fix: "Open Antigravity, sign in and close any welcome or update message, then press Connect again.", said: "no message box found in the window: nothing was typed" };
+    const blockers = [{ app: "computer", name: "This computer", kind: "computer", code: "SWITCHED_OFF", what: "Switched off, so never used: Codex (command line).", fix: "Leave them off, or switch on the ones you want." }, blocker];
+    await page.route("**/api/router/blockers", (route) => json(route, { blockers, report: "REPORT Fix: " + blocker.fix }));
+    state.apps[3].blocker = blocker;
+    await id("blocker-window-antigravity").waitFor();
+    check(/no message box to type into/.test(await text(id("blocker-window-antigravity"))) && /What to do: Open Antigravity, sign in/.test(await text(id("blocker-window-antigravity"))), "the list must say what is blocking and what to do");
+    check(/Switched off, so never used: Codex/.test(await text(id("blocker-computer-computer"))), "what is switched off is named");
+    await page.waitForFunction(() => /What to do: Open Antigravity/.test(document.querySelector('[data-testid="desktop-app-antigravity"]').innerText));
+    await id("blocker-window-antigravity").locator("summary").click();
+    check(/nothing was typed/.test(await text(id("blocker-window-antigravity"))), "the exact message opens");
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await id("blockers-panel").getByTestId("copy-button").click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).startsWith("REPORT Fix: Open Antigravity"));
+    check((await overflowing()).length === 0, "the list must not overflow: " + (await overflowing()).join("; "));
+    await id("blockers-panel").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(shots, "blockers.png") });
+    blockers.length = 0;
+    delete state.apps[3].blocker;
+    await id("blockers-none").waitFor();
+
     // the model list: usable, locked, selected, level
     const models = id("desktop-models-copilot").locator('[data-testid="desktop-model"]');
     check((await models.count()) === 3, "three models expected");

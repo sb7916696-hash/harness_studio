@@ -7,6 +7,7 @@ import { errorText, useApp } from "../../store/app";
 import { Badge, Skeleton } from "../primitives";
 import { BUTTON } from "./shared";
 import { AppUsePanel } from "../AppUse";
+import { BlockersPanel } from "./BlockersPanel";
 import { DesktopPanel } from "./DesktopPanel";
 
 type ScannedApp = RouterView["scan"]["apps"][number];
@@ -119,8 +120,7 @@ function ScannedAppCard({ app, onTest }: { app: ScannedApp; onTest: () => void }
       <div className="mt-0.5 text-[11px] text-muted">
         {app.humanReason}
       </div>
-      {/* Fix hints are not shown: Harness-Studio retries by itself instead of handing the user a to-do.
-      {app.fixHint !== "" && <div className="text-[11px] text-fg">Fix: {app.fixHint}</div>} */}
+      {app.status === "needs attention" && app.fixHint !== "" && !app.humanReason.includes(app.fixHint) && <div className="text-[11px] text-fg" data-testid={"router-scanned-fix-" + app.id}>What to do: {app.fixHint}</div>}
       {app.handshake !== undefined && (
         <div className={"mt-0.5 font-mono text-[10px] " + (app.handshake.ok ? "text-ok" : "text-fg")}>
           {app.handshake.ok ? "answered" : "failed"} in {Math.round(app.handshake.ms / 1000)}s{app.handshake.pid !== null ? " · pid " + app.handshake.pid : ""}{app.handshake.model !== null ? " · " + app.handshake.model : ""} · {new Date(app.handshake.at).toLocaleTimeString()}
@@ -336,6 +336,7 @@ export function LevelControl({ modelKey, modelId, level, basis, score }: { model
 export function AppsTab({ view, onScan, onChanged }: { view: RouterView; onScan: () => void; onChanged: () => void }) {
   return (
     <div className="flex flex-col gap-3">
+      <BlockersPanel />
       <AppUsePanel />
       <ScanPanel view={{ ...view, scan: { ...view.scan, apps: view.scan.apps.filter((a) => a.kind === "cli") } }} onChanged={onChanged} onScan={onScan} />
       <DesktopPanel />
